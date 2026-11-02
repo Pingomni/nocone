@@ -15,6 +15,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
@@ -44,7 +45,7 @@ func testServerWith(t *testing.T, configure func(*Server, *pgxpool.Pool)) *httpt
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, device_groups CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {
@@ -68,6 +69,8 @@ func testServerWith(t *testing.T, configure func(*Server, *pgxpool.Pool)) *httpt
 		t.Fatal(err)
 	}
 	server.UseDiscovery(disc, lib)
+	server.UseChecks(checks.NewService(pool))
+	server.ExposeMetrics("", pool)
 	t.Cleanup(func() {
 		stop()
 		disc.Wait()

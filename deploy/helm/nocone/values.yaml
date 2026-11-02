@@ -1,0 +1,7 @@
+image: {repository: nocone, tag: latest, pullPolicy: IfNotPresent}
+# PostgreSQL and VictoriaMetrics are expected to run separately, such as under their own operators.
+databaseUrlSecret: {name: nocone-database, key: url}
+secretKeySecret: {name: nocone-key, key: key}
+victoriaUrl: http://victoria-metrics:8428
+api: {replicas: 2}
+workers: {replicas: 2, roles: "poller,alerts,ingest,checks"}

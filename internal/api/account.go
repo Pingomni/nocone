@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/device"
 )
 
 func (s *Server) accountRoutes(r chi.Router) {
@@ -16,13 +17,21 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Post("/account/2fa/setup", s.handleTwoFactorSetup)
 	r.Post("/account/2fa/enable", s.handleTwoFactorEnable)
 	r.Post("/account/2fa/disable", s.handleTwoFactorDisable)
+	r.Get("/account/tokens", s.handleListTokens)
+	r.Post("/account/tokens", s.handleCreateToken)
+	r.With(validParam("tokenID")).Delete("/account/tokens/{tokenID}", s.handleRevokeToken)
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/groups", s.handleListGroups)
+		r.Post("/groups", s.handleSaveGroup)
+		r.With(validParam("groupID")).Put("/groups/{groupID}", s.handleSaveGroup)
+		r.With(validParam("groupID")).Delete("/groups/{groupID}", s.handleDeleteGroup)
 		r.Get("/users", s.handleListUsers)
 		r.Post("/users", s.handleCreateUser)
 		r.Route("/users/{userID}", func(r chi.Router) {
 			r.Use(validUserID)
 			r.Patch("/", s.handleUpdateUser)
+			r.Put("/scope", s.handleUserScope)
 			r.Post("/password", s.handleResetPassword)
 			r.Delete("/2fa", s.handleResetTwoFactor)
 		})
@@ -67,6 +76,114 @@ func accountError(w http.ResponseWriter, what string, err error) {
 		slog.Error(what, "error", err)
 		writeError(w, http.StatusInternalServerError, "Something went wrong. Try again.")
 	}
+}
+
+func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {
+	tokens, err := s.auth.ListTokens(r.Context(), userFrom(r.Context()))
+	if err != nil {
+		accountError(w, "list tokens", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tokens)
+}
+
+func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r.Context())
+	if user.ViaToken {
+		writeError(w, http.StatusForbidden, "Tokens can't create more tokens.")
+		return
+	}
+	var req struct {
+		Name     string `json:"name"`
+		ReadOnly bool   `json:"read_only"`
+		Days     int    `json:"days"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	token, err := s.auth.CreateToken(r.Context(), user, req.Name, req.ReadOnly, req.Days, clientOf(r).IP)
+	if err != nil {
+		accountError(w, "create token", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"token": token})
+}
+
+func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
+	if err := s.auth.RevokeToken(r.Context(), userFrom(r.Context()), chi.URLParam(r, "tokenID"), clientOf(r).IP); err != nil {
+		accountError(w, "revoke token", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
+	groups, err := s.devices.Groups(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		accountError(w, "list groups", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, groups)
+}
+
+func (s *Server) handleSaveGroup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name    string   `json:"name"`
+		Devices []string `json:"devices"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	for _, id := range req.Devices {
+		if !uuidPattern.MatchString(id) {
+			writeError(w, http.StatusBadRequest, "Unknown device.")
+			return
+		}
+	}
+	err := s.devices.SaveGroup(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "groupID"), req.Name, req.Devices)
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Group not found.")
+		return
+	}
+	if err != nil {
+		accountError(w, "save group", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
+	err := s.devices.DeleteGroup(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "groupID"))
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Group not found.")
+		return
+	}
+	if err != nil {
+		accountError(w, "delete group", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleUserScope(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Scoped bool     `json:"scoped"`
+		Groups []string `json:"groups"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	for _, id := range req.Groups {
+		if !uuidPattern.MatchString(id) {
+			writeError(w, http.StatusBadRequest, "Unknown group.")
+			return
+		}
+	}
+	if err := s.auth.SetUserScope(r.Context(), userFrom(r.Context()), chi.URLParam(r, "userID"), req.Scoped, req.Groups, clientOf(r).IP); err != nil {
+		accountError(w, "set user scope", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func sessionToken(r *http.Request) string {

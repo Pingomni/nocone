@@ -19,6 +19,7 @@ func (s *Server) alertRoutes(r chi.Router) {
 	r.With(requireWrite, validParam("alertID")).Post("/alerts/{alertID}/ack", s.handleAckAlert)
 	r.Get("/alert-rules", s.handleListRules)
 	r.With(requireWrite).Post("/alert-rules", s.handleCreateRule)
+	r.Post("/alert-rules/preview", s.handlePreviewRule)
 	r.With(requireWrite, validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
 	r.With(requireWrite, validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
 	r.Group(func(r chi.Router) {
@@ -99,6 +100,26 @@ func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rules)
+}
+
+func (s *Server) handlePreviewRule(w http.ResponseWriter, r *http.Request) {
+	var rule alert.Rule
+	if !decodeJSON(w, r, &rule) {
+		return
+	}
+	if rule.Name == "" {
+		rule.Name = "Preview"
+	}
+	if err := rule.Validate(); err != nil {
+		alertError(w, "validate rule", err)
+		return
+	}
+	matches, err := s.alerts.Preview(r.Context(), userFrom(r.Context()).TenantID, rule)
+	if err != nil {
+		alertError(w, "preview rule", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
 }
 
 func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {

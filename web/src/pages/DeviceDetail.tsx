@@ -23,7 +23,8 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: 10_000 })
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`${base}/events`), refetchInterval: 15_000 })
-  const traffic = useQuery({ queryKey: ['device-traffic', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
+  const [compare, setCompare] = useState(false)
+  const traffic = useQuery({ queryKey: ['device-traffic', id, range, compare], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}${compare ? '&compare=1' : ''}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const cpu = useQuery({ queryKey: ['device-cpu', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=cpu&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const alerts = useQuery({ queryKey: ['device-alerts', id], queryFn: () => api.get<Alert[]>(`/alerts?device=${id}`), refetchInterval: 15_000 })
   const portTraffic = useQuery({
@@ -96,14 +97,14 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
         <Tile label="Inbound now" value={bits(inTotal)} detail="All ports" />
         <Tile label="Outbound now" value={bits(outTotal)} detail="All ports" />
 
-        <Card className="s8" title="Device traffic" action={<RangeSelect value={range} onChange={setRange} />}>
-          <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label="Device traffic over time" /></div>
+        <Card className="s8" title="Device traffic" action={<><label className="check" style={{ fontWeight: 400 }}><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} /> Compare with previous period</label><RangeSelect value={range} onChange={setRange} /></>}>
+          <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2', '--series-3', '--axis']} fmt={bits} area showPercentile label="Device traffic over time" /></div>
         </Card>
         <Card className="s4" title="Recent events"><Events events={events.data ?? []} /></Card>
 
         {selected && (
           <Card className="s12" title={`Port ${selected.name || `#${selected.if_index}`}`} note={selected.alias} action={<button className="btn small" onClick={() => setSelectedPort(null)}>Close</button>}>
-            <div className="chart"><UPlotChart data={portTraffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label={`Traffic on port ${selected.name}`} /></div>
+            <div className="chart"><UPlotChart data={portTraffic.data} colors={['--series-1', '--series-2']} fmt={bits} area showPercentile label={`Traffic on port ${selected.name}`} /></div>
           </Card>
         )}
         <Card className="s12" title="Ports" note={`${count(portList.length)}, busiest first. Select a port to see its graph.`}>

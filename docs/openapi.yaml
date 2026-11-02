@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: NOCOne API
+  version: 0.1.0
+  description: |
+    Authenticate with `Authorization: Bearer noc_...`, created under Your account. Read-only tokens act as a viewer.
+    Errors are `{"error": "message"}`. Each token or client address is limited to 50 requests a second, with bursts of 200,
+    and `429` means slow down. `limit` and `offset` work on list endpoints marked paged, which report their size in `X-Total-Count`.
+servers: [{url: /api/v1}]
+security: [{bearer: []}]
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    limit: {name: limit, in: query, schema: {type: integer}}
+    offset: {name: offset, in: query, schema: {type: integer}}
+    range: {name: range, in: query, schema: {type: string, enum: ['1h', '6h', '24h', '7d', '30d']}}
+paths:
+  /overview: {get: {summary: Network summary, responses: {'200': {description: OK}}}}
+  /overview/traffic: {get: {summary: Total traffic over time, parameters: [{$ref: '#/components/parameters/range'}], responses: {'200': {description: 'Times and series'}}}}
+  /devices:
+    get: {summary: List devices (paged), parameters: [{$ref: '#/components/parameters/limit'}, {$ref: '#/components/parameters/offset'}], responses: {'200': {description: OK}}}
+    post: {summary: Add a device; tests the connection unless force is true, responses: {'201': {description: Created}, '409': {description: Already monitored}, '422': {description: Didn't answer}}}
+  /devices/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get: {summary: Get a device, responses: {'200': {description: OK}, '404': {description: Not found}}}
+    patch: {summary: Edit a device, responses: {'200': {description: OK}}}
+    delete: {summary: Delete a device, responses: {'204': {description: Deleted}}}
+  /devices/{id}/ports: {parameters: [{$ref: '#/components/parameters/id'}], get: {summary: List ports, responses: {'200': {description: OK}}}}
+  /devices/{id}/entities: {parameters: [{$ref: '#/components/parameters/id'}], get: {summary: 'List collected items: sensors, inventory, routing peers and more', responses: {'200': {description: OK}}}}
+  /devices/{id}/events: {parameters: [{$ref: '#/components/parameters/id'}], get: {summary: List events, responses: {'200': {description: OK}}}}
+  /devices/{id}/metrics:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get:
+      summary: Time series for a device
+      parameters:
+        - {$ref: '#/components/parameters/range'}
+        - {name: kind, in: query, schema: {type: string, enum: [traffic, cpu, latency, entity]}}
+        - {name: port, in: query, schema: {type: string, format: uuid}}
+        - {name: entity, in: query, schema: {type: string, format: uuid}}
+        - {name: compare, in: query, schema: {type: integer, enum: [1]}}
+      responses: {'200': {description: 'Times and series'}}
+  /devices/{id}/poll: {parameters: [{$ref: '#/components/parameters/id'}], post: {summary: Poll now, responses: {'202': {description: Accepted}}}}
+  /devices/{id}/maintenance: {parameters: [{$ref: '#/components/parameters/id'}], post: {summary: Start or end a maintenance window, responses: {'204': {description: Done}}}}
+  /ports: {get: {summary: List ports across devices (paged), responses: {'200': {description: OK}}}}
+  /entities: {get: {summary: List collected items across devices (paged), responses: {'200': {description: OK}}}}
+  /events: {get: {summary: Event log, responses: {'200': {description: OK}}}}
+  /logs: {get: {summary: Search syslog, responses: {'200': {description: OK}}}}
+  /traps: {get: {summary: Recent SNMP traps, responses: {'200': {description: OK}}}}
+  /search: {get: {summary: Global search, responses: {'200': {description: OK}}}}
+  /topology: {get: {summary: Network map, responses: {'200': {description: OK}}}}
+  /profiles: {get: {summary: Supported device families, responses: {'200': {description: OK}}}}
+  /discovery:
+    get: {summary: Recent scans, responses: {'200': {description: OK}}}
+    post: {summary: Start a scan, responses: {'202': {description: Started}}}
+  /discovery/neighbours: {post: {summary: Scan unmonitored neighbours, responses: {'202': {description: Started}}}}
+  /checks:
+    get: {summary: Service checks, responses: {'200': {description: OK}}}
+    post: {summary: Add a service check, responses: {'201': {description: Created}}}
+  /alerts: {get: {summary: Firing alerts, responses: {'200': {description: OK}}}}
+  /alerts/history: {get: {summary: Resolved alerts, responses: {'200': {description: OK}}}}
+  /alerts/{id}/ack: {parameters: [{$ref: '#/components/parameters/id'}], post: {summary: Acknowledge an alert, responses: {'204': {description: Done}}}}
+  /alert-rules:
+    get: {summary: Alert rules, responses: {'200': {description: OK}}}
+    post: {summary: Add a rule, responses: {'201': {description: Created}}}
+  /alert-rules/preview: {post: {summary: What a rule would catch now, responses: {'200': {description: OK}}}}
+  /channels:
+    get: {summary: Notification channels (administrators), responses: {'200': {description: OK}}}
+    post: {summary: Add a channel (administrators), responses: {'201': {description: Created}}}
+  /users:
+    get: {summary: Users (administrators), responses: {'200': {description: OK}}}
+    post: {summary: Add a user (administrators), responses: {'201': {description: Created}}}
+  /groups:
+    get: {summary: Device groups (administrators), responses: {'200': {description: OK}}}
+    post: {summary: Add a group (administrators), responses: {'204': {description: Created}}}
+  /audit: {get: {summary: Audit log (administrators), responses: {'200': {description: OK}}}}

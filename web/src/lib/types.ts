@@ -79,6 +79,8 @@ export interface Account {
   two_factor_enabled: boolean
   must_change_password: boolean
   last_login_at: string | null
+  scoped: boolean
+  groups: string[]
 }
 
 export interface AuditEntry {
@@ -106,7 +108,7 @@ export interface Alert {
   acked_by: string
 }
 
-export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state'
+export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed'
 
 export interface AlertRule {
   id: string
@@ -118,12 +120,13 @@ export interface AlertRule {
   enabled: boolean
   open_alerts: number
   escalate_after_s: number
+  pattern: string
 }
 
 export interface Channel {
   id: string
   name: string
-  kind: 'webhook' | 'slack' | 'telegram' | 'email'
+  kind: 'webhook' | 'slack' | 'telegram' | 'email' | 'ntfy' | 'pagerduty'
   target: string
   min_severity: Alert['severity']
   enabled: boolean
@@ -175,6 +178,57 @@ export interface ProfileInfo {
   type: string
   items: number
   provenance: string[]
+}
+
+export interface APIToken {
+  id: string
+  name: string
+  read_only: boolean
+  expires_at: string | null
+  last_used_at: string | null
+}
+
+export interface DeviceGroup {
+  id: string
+  name: string
+  devices: string[]
+}
+
+export interface FleetEntity extends Entity {
+  device_name: string
+}
+
+export interface LogEntry {
+  id: number
+  device_id: string
+  device_name: string
+  severity: number
+  app: string
+  message: string
+  at: string
+}
+
+export interface TrapEntry {
+  id: number
+  device_id: string
+  device_name: string
+  trap_oid: string
+  vars: Record<string, string>
+  at: string
+}
+
+export interface ServiceCheck {
+  id: string
+  name: string
+  kind: 'http' | 'tcp' | 'dns' | 'tls'
+  target: string
+  interval_s: number
+  expect: string
+  status: 'unknown' | 'ok' | 'failed'
+  detail: string
+  latency_ms: number | null
+  cert_expires: string | null
+  last_run_at: string | null
 }
 
 export const deviceName = (d: Device) => d.display_name || d.sys_name || d.host

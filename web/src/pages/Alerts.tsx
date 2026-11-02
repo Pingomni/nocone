@@ -11,10 +11,14 @@ const KIND: Record<RuleKind, string> = {
   device_down: 'Device is down',
   snmp_down: 'Device is online but SNMP is not answering',
   entity_state: 'Hardware, routing or other collected item is critical',
+  syslog_match: 'A log message contains',
+  trap_match: 'An SNMP trap starts with OID',
+  check_failed: 'A service check fails',
   device_cpu: 'Device CPU is above',
   port_down: 'A described port is down',
   port_use: 'Port use is above',
 }
+const usesPattern = (kind: RuleKind) => kind === 'syslog_match' || kind === 'trap_match'
 const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use'
 
 function waitText(seconds: number) {
@@ -41,7 +45,7 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
           {alerts.map(a => (
             <tr key={a.id}>
               <td><Status kind={a.severity}>{LABEL[a.severity]}</Status></td>
-              {!hideDevice && <td className="nw"><Link to={`/devices/${a.device_id}`}>{a.device_name}</Link></td>}
+              {!hideDevice && <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : a.device_name}</td>}
               <td>{a.message}</td>
               <td className="dim nw">{a.rule_name}</td>
               <td className="num nw" title={new Date(a.started_at).toLocaleString()}>{ago(a.started_at).replace(' ago', '')}</td>
@@ -95,7 +99,7 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
                   {history.data.map(a => (
                     <tr key={a.id}>
                       <td><Status kind={a.severity}>{LABEL[a.severity]}</Status></td>
-                      <td className="nw"><Link to={`/devices/${a.device_id}`}>{a.device_name}</Link></td>
+                      <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : a.device_name}</td>
                       <td>{a.message}</td>
                       <td className="dim nw">{a.rule_name}</td>
                       <td className="num nw">{ago(a.resolved_at)}</td>
@@ -119,11 +123,19 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
   const [wait, setWait] = useState(String(rule?.for_seconds ?? 300))
   const [severity, setSeverity] = useState<AlertRule['severity']>(rule?.severity ?? 'warning')
   const [escalate, setEscalate] = useState(String(rule?.escalate_after_s ?? 0))
+  const [pattern, setPattern] = useState(rule?.pattern ?? '')
+  const [preview, setPreview] = useState<string[] | null>(null)
+  const body = () => ({ name: name || 'Preview', kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true, escalate_after_s: Number(escalate), pattern: usesPattern(kind) ? pattern : '' })
+  const runPreview = useMutation({
+    mutationFn: () => api.post<{ matches: string[] }>('/alert-rules/preview', body()),
+    onSuccess: result => { setPreview(result.matches); setError('') },
+    onError: e => { setPreview(null); setError(e.message) },
+  })
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: () => {
-      const body = { name, kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true, escalate_after_s: Number(escalate) }
-      return rule ? api.patch(`/alert-rules/${rule.id}`, body) : api.post('/alert-rules', body)
+      const data = { ...body(), name }
+      return rule ? api.patch(`/alert-rules/${rule.id}`, data) : api.post('/alert-rules', data)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
@@ -146,10 +158,11 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
             {Object.entries(KIND).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
           </select>
         </label>
+        {usesPattern(kind) && <label className="field">{kind === 'trap_match' ? 'OID' : 'Text'}<input className="input" required maxLength={200} spellCheck={false} value={pattern} onChange={e => setPattern(e.target.value)} /></label>}
         {usesThreshold(kind) && <label className="field">Percent<input className="input" required type="number" min={1} max={100} value={threshold} onChange={e => setThreshold(e.target.value)} /></label>}
       </div>
       <div className="row even">
-        <label className="field">Wait before alerting (s)<input className="input" required type="number" min={0} max={86400} value={wait} onChange={e => setWait(e.target.value)} /></label>
+        <label className="field">{usesPattern(kind) ? 'Look back over (s)' : 'Wait before alerting (s)'}<input className="input" required type="number" min={0} max={86400} value={wait} onChange={e => setWait(e.target.value)} /></label>
         <label className="field">Severity
           <select className="input" value={severity} onChange={e => setSeverity(e.target.value as AlertRule['severity'])}>
             {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
@@ -159,8 +172,14 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
       <label className="field">Escalate if not acknowledged after (s) <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
         <input className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} />
       </label>
+      {preview && (
+        <div className="saved" role="status">
+          {preview.length === 0 ? 'Nothing matches this rule right now.' : <>Right now this would catch {preview.length}:<ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{preview.slice(0, 10).map(m => <li key={m}>{m}</li>)}</ul></>}
+        </div>
+      )}
       <div className="form-actions">
         <button className="btn primary" disabled={save.isPending}>{rule ? 'Save rule' : 'Add rule'}</button>
+        <button type="button" className="btn" disabled={runPreview.isPending} onClick={() => runPreview.mutate()}>Preview</button>
         {rule && <button type="button" className="btn" onClick={onDone}>Cancel</button>}
       </div>
     </form>
@@ -229,7 +248,7 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
   )
 }
 
-const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram' } as const
+const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram', ntfy: 'ntfy', pagerduty: 'PagerDuty' } as const
 
 function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -242,13 +261,13 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   useEffect(() => { ref.current?.showModal() }, [])
   const save = useMutation({
     mutationFn: () => {
-      const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' ? JSON.parse(settings) : { url: settings }
+      const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
       return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, config })
     },
     onSuccess: onClose,
     onError: e => setError(e instanceof SyntaxError ? "Those mail settings aren't valid JSON." : e.message),
   })
-  const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : 'The full webhook URL.'
+  const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : channel.kind === 'pagerduty' ? 'The routing key.' : 'The full address.'
   return (
     <dialog ref={ref} onCancel={onClose}>
       <h2>Edit {channel.name}</h2>
@@ -280,6 +299,7 @@ export function Channels() {
   const [name, setName] = useState('')
   const [minSeverity, setMinSeverity] = useState<Channel['min_severity']>('warning')
   const [escalationOnly, setEscalationOnly] = useState(false)
+  const [template, setTemplate] = useState('')
   const [editing, setEditing] = useState<Channel | null>(null)
   const [url, setUrl] = useState('')
   const [signing, setSigning] = useState('')
@@ -301,8 +321,9 @@ export function Channels() {
       const config = kind === 'email'
         ? { smtp_host: smtpHost, smtp_port: Number(smtpPort), username, password, from, to }
         : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
+        : kind === 'pagerduty' ? { routing_key: botToken }
         : { url, secret: kind === 'webhook' ? signing : '' }
-      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, config })
+      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, config: { ...config, template } })
     },
     onSuccess: () => {
       setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setError('')
@@ -382,7 +403,8 @@ export function Channels() {
                 </div>
               </>
             )}
-            {(kind === 'webhook' || kind === 'slack') && <label className="field">Webhook URL<input className="input" required type="url" spellCheck={false} placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} /></label>}
+            {kind === 'pagerduty' && <label className="field">Routing key<input className="input" required type="password" autoComplete="off" value={botToken} onChange={e => setBotToken(e.target.value)} /></label>}
+            {(kind === 'webhook' || kind === 'slack' || kind === 'ntfy') && <label className="field">Webhook URL<input className="input" required type="url" spellCheck={false} placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} /></label>}
             {kind === 'webhook' && <label className="field">Signing secret <span className="hint">Optional. Signs each request in the X-NOCOne-Signature header.</span><input className="input" type="password" autoComplete="new-password" value={signing} onChange={e => setSigning(e.target.value)} /></label>}
             {kind === 'telegram' && (
               <div className="row even">
@@ -390,6 +412,7 @@ export function Channels() {
                 <label className="field">Chat ID<input className="input" required spellCheck={false} value={chatId} onChange={e => setChatId(e.target.value)} /></label>
               </div>
             )}
+            {kind !== 'webhook' && <label className="field">Message template <span className="hint">Optional. For example: [{'{{'}.Severity{'}}'}] {'{{'}.Device{'}}'}: {'{{'}.Text{'}}'}</span><input className="input" spellCheck={false} maxLength={2000} value={template} onChange={e => setTemplate(e.target.value)} /></label>}
             <label className="field">Send alerts of at least
               <select className="input" value={minSeverity} onChange={e => setMinSeverity(e.target.value as Channel['min_severity'])}>
                 {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}

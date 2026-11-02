@@ -1,0 +1,246 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gosnmp/gosnmp"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/snmp"
+)
+
+func TestParse(t *testing.T) {
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name, line    string
+		facility, sev int
+		app, text     string
+		at            time.Time
+	}{
+		{"RFC 5424 example", `<165>1 2026-11-03T11:00:00.003Z host.example su 77 ID47 - 'su root' failed`, 20, 5, "su", "'su root' failed", time.Date(2026, 11, 3, 11, 0, 0, 3e6, time.UTC)},
+		{"5424 structured data", `<165>1 2026-11-03T11:00:00Z h app - - [ex@1 k="a]b"][y@2 z="1"] body here`, 20, 5, "app", "body here", time.Date(2026, 11, 3, 11, 0, 0, 0, time.UTC)},
+		{"5424 no text", `<14>1 2026-11-03T11:00:00Z h - - - -`, 1, 6, "", "", time.Date(2026, 11, 3, 11, 0, 0, 0, time.UTC)},
+		{"RFC 3164 example", `<34>Nov  3 11:30:15 mymachine su: 'su root' failed`, 4, 2, "su", "'su root' failed", time.Date(2026, 11, 3, 11, 30, 15, 0, time.UTC)},
+		{"3164 with pid", `<13>Nov  3 11:30:15 box sshd[99]: login ok`, 1, 5, "sshd", "login ok", time.Date(2026, 11, 3, 11, 30, 15, 0, time.UTC)},
+		{"3164 December read in January", `<13>Dec 31 23:59:00 box app: x`, 1, 5, "app", "x", time.Time{}},
+		{"priority only", `<187>interface down`, 23, 3, "", "interface down", now},
+		{"no priority", `plain text line`, 1, 5, "", "plain text line", now},
+		{"bad priority", `<999>text`, 1, 5, "", "<999>text", now},
+		{"unclosed priority", `<13 text`, 1, 5, "", "<13 text", now},
+		{"wild clock", `<13>1 1999-01-01T00:00:00Z h a - - - old`, 1, 5, "a", "old", now},
+		{"invalid UTF-8", "<13>\xff\xfe text", 1, 5, "", "� text", now},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			parseNow := now
+			if strings.Contains(c.name, "January") {
+				parseNow = time.Date(2027, 1, 1, 0, 5, 0, 0, time.UTC)
+				c.at = time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)
+			}
+			got := Parse([]byte(c.line), parseNow)
+			if got.Facility != c.facility || got.Severity != c.sev || got.App != c.app || got.Text != c.text || !got.At.Equal(c.at) {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+type fixture struct {
+	pool   *pgxpool.Pool
+	user   auth.User
+	device device.Device
+	box    *secret.Box
+}
+
+func setup(t *testing.T) fixture {
+	t.Helper()
+	url := os.Getenv("NOCONE_TEST_DATABASE_URL")
+	if url == "" {
+		t.Fatal("NOCONE_TEST_DATABASE_URL is not set; run `make dev-up` and `source .dev/env`")
+	}
+	ctx := context.Background()
+	if err := db.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := auth.NewService(pool, box, time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _, err := svc.Login(ctx, "admin", "correct horse battery", auth.Client{IP: "192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := device.NewStore(pool, box).Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "trap-secret"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixture{pool, user, d, box}
+}
+
+func waitForLogs(t *testing.T, f fixture, query string, want int) []LogEntry {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got, err := SearchLogs(context.Background(), f.pool, f.user.TenantID, LogFilter{Query: query, MaxSeverity: 7, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) >= want {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("query %q: got %d of %d", query, len(got), want)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestSyslogOverUDPAndTCP(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := NewSyslog(f.pool, NewResolver(f.pool))
+	go s.Writer(ctx)
+
+	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	udpAddr := udp.LocalAddr().String()
+	udp.Close()
+	go func() { _ = s.ServeUDP(ctx, udpAddr) }()
+	tcpListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcpAddr := tcpListener.Addr().String()
+	tcpListener.Close()
+	go func() { _ = s.ServeTCP(ctx, tcpAddr, nil) }()
+	time.Sleep(100 * time.Millisecond)
+
+	conn, err := net.Dial("udp", udpAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprint(conn, "<187>Nov  3 11:30:15 sw linkd: udp-marker link down")
+
+	stream, err := net.Dial("tcp", tcpAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted := "<14>1 2026-11-03T11:00:00Z h app - - - tcp-counted-marker"
+	fmt.Fprintf(stream, "%d %s", len(counted), counted)
+	fmt.Fprint(stream, "<14>tcp-line-marker one\n<14>tcp-line-marker two\n")
+	stream.Close()
+
+	got := waitForLogs(t, f, "udp-marker", 1)
+	if got[0].Severity != 3 || got[0].App != "linkd" || got[0].DeviceID != f.device.ID {
+		t.Fatalf("udp %+v", got[0])
+	}
+	waitForLogs(t, f, "tcp-counted-marker", 1)
+	waitForLogs(t, f, "tcp-line-marker", 2)
+
+	// A % typed by a user is a literal character, not a wildcard.
+	none, err := SearchLogs(ctx, f.pool, f.user.TenantID, LogFilter{Query: "%", MaxSeverity: 7, Limit: 10})
+	if err != nil || len(none) != 0 {
+		t.Fatalf("wildcard %+v %v", none, err)
+	}
+	crit, err := SearchLogs(ctx, f.pool, f.user.TenantID, LogFilter{MaxSeverity: 3, Limit: 100})
+	if err != nil || len(crit) != 1 {
+		t.Fatalf("severity filter %+v %v", crit, err)
+	}
+}
+
+func TestSyslogDropsUnknownSources(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	s := NewSyslog(f.pool, NewResolver(f.pool))
+	s.accept(ctx, "203.0.113.9", []byte("<14>from a stranger"), time.Now())
+	if s.Unknown.Load() != 1 || len(s.queue) != 0 {
+		t.Fatalf("unknown=%d queued=%d", s.Unknown.Load(), len(s.queue))
+	}
+}
+
+func TestOldSyslogPartitionsAreDropped(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	s := NewSyslog(f.pool, NewResolver(f.pool))
+	old := time.Now().AddDate(0, 0, -60).UTC()
+	item := queued{ref: deviceRef{f.user.TenantID, f.device.ID}, source: "127.0.0.1", msg: Message{Text: "ancient", At: old}}
+	if err := s.write(ctx, []queued{item}); err != nil {
+		t.Fatal(err)
+	}
+	item.msg = Message{Text: "fresh", At: time.Now()}
+	if err := s.write(ctx, []queued{item}); err != nil {
+		t.Fatal(err)
+	}
+	if err := DropOldPartitions(ctx, f.pool, 30*24*time.Hour, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	logs, err := SearchLogs(ctx, f.pool, f.user.TenantID, LogFilter{MaxSeverity: 7, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := json.Marshal(logs)
+	if strings.Contains(string(text), "ancient") || !strings.Contains(string(text), "fresh") {
+		t.Fatalf("logs %s", text)
+	}
+}
+
+func TestTrapsNeedAKnownDeviceAndItsCommunity(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	traps := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	packet := func(community string) *gosnmp.SnmpPacket {
+		return &gosnmp.SnmpPacket{Version: gosnmp.Version2c, Community: community, Variables: []gosnmp.SnmpPDU{
+			{Name: "." + snmpTrapOID, Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.6.3.1.1.5.3"},
+			{Name: ".1.3.6.1.2.1.2.2.1.1.7", Type: gosnmp.Integer, Value: 7},
+			{Name: ".1.3.6.1.2.1.2.2.1.2.7", Type: gosnmp.OctetString, Value: []byte("Eth7")},
+		}}
+	}
+	for _, bad := range []struct{ community, ip string }{{"wrong", "127.0.0.1"}, {"trap-secret", "203.0.113.9"}} {
+		if err := traps.Handle(ctx, packet(bad.community), bad.ip); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := ListTraps(ctx, f.pool, f.user.TenantID, 10); err != nil || len(got) != 0 {
+		t.Fatalf("forged trap stored: %+v %v", got, err)
+	}
+	if err := traps.Handle(ctx, packet("trap-secret"), "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ListTraps(ctx, f.pool, f.user.TenantID, 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("traps %+v %v", got, err)
+	}
+	if got[0].TrapOID != "1.3.6.1.6.3.1.1.5.3" || got[0].Vars["1.3.6.1.2.1.2.2.1.2.7"] != "Eth7" {
+		t.Fatalf("trap %+v", got[0])
+	}
+}

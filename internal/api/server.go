@@ -24,6 +24,8 @@ import (
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/checks"
+	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/metrics"
@@ -46,18 +48,23 @@ type Server struct {
 	metrics      *metrics.Client
 	alerts       *alert.Store
 	discovery    *discovery.Service
+	checks       *checks.Service
 	profiles     *profile.Library
 	cookieSecure bool
 	ui           fs.FS
 	proxies      []netip.Prefix
 	metricsToken string
 	pool         *pgxpool.Pool
+	limits       *rateLimiter
 	requests     atomic.Int64
 	serverErrors atomic.Int64
 }
 
 // TrustProxies sets the load balancers whose X-Forwarded-For header is believed.
 func (s *Server) TrustProxies(proxies []netip.Prefix) { s.proxies = proxies }
+
+// UseChecks attaches service checks.
+func (s *Server) UseChecks(c *checks.Service) { s.checks = c }
 
 // UseDiscovery attaches network discovery and the profile library.
 func (s *Server) UseDiscovery(d *discovery.Service, profiles *profile.Library) {
@@ -104,7 +111,7 @@ func (s *Server) trusted(host string) bool {
 
 // New builds a Server. ui is the built web app, or nil to serve only the API.
 func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Client, alerts *alert.Store, cookieSecure bool, ui fs.FS) *Server {
-	return &Server{auth: authSvc, devices: devices, metrics: metricsClient, alerts: alerts, cookieSecure: cookieSecure, ui: ui}
+	return &Server{limits: newRateLimiter(50, 200), auth: authSvc, devices: devices, metrics: metricsClient, alerts: alerts, cookieSecure: cookieSecure, ui: ui}
 }
 
 // Handler returns the full route tree.
@@ -112,7 +119,7 @@ func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(middleware.SetHeader("Cache-Control", "no-store"))
+		r.Use(middleware.SetHeader("Cache-Control", "no-store"), s.limits.middleware)
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/login/verify", s.handleLoginVerify)
 		r.Group(func(r chi.Router) {
@@ -226,6 +233,21 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			user, err := s.auth.AuthenticateToken(r.Context(), bearer)
+			if errors.Is(err, auth.ErrUnauthenticated) {
+				writeError(w, http.StatusUnauthorized, "That API token isn't valid.")
+				return
+			}
+			if err != nil {
+				slog.Error("authenticate token", "error", err)
+				writeError(w, http.StatusInternalServerError, "Couldn't check your token.")
+				return
+			}
+			ctx := db.WithDeviceScope(context.WithValue(r.Context(), userKey, user), user.DeviceScope())
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
 		cookie, err := r.Cookie(s.cookieName())
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "Sign in to continue.")
@@ -250,6 +272,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), userKey, user)
 		ctx = context.WithValue(ctx, tokenKey, cookie.Value)
+		ctx = db.WithDeviceScope(ctx, user.DeviceScope())
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

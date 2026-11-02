@@ -2,11 +2,13 @@ package device
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
 )
 
@@ -45,6 +47,56 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 		return rows.Err()
 	})
 	return out, err
+}
+
+// AllEntities lists collected items across devices, with problems first.
+func (s *Store) AllEntities(ctx context.Context, tenantID, kind, state string) ([]FleetEntity, error) {
+	out := []FleetEntity{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT e.id::text, e.device_id::text, e.kind, e.name, e.value, e.unit, e.state, e.state_text, e.attrs, e.last_seen,
+				COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host)
+			FROM entities e JOIN devices d ON d.id = e.device_id
+			WHERE ($1 = '' OR e.kind = $1) AND ($2 = '' OR e.state = $2)
+			ORDER BY CASE e.state WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, e.value DESC NULLS LAST, e.name
+			LIMIT 2000`, kind, state)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e FleetEntity
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen, &e.DeviceName); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// FleetEntity is an entity with the device it belongs to.
+type FleetEntity struct {
+	Entity
+	DeviceName string `json:"device_name"`
+}
+
+// Dashboard returns a user's saved dashboard layout as JSON.
+func (s *Store) Dashboard(ctx context.Context, user auth.User) ([]byte, error) {
+	var layout []byte
+	err := s.pool.QueryRow(ctx, `SELECT dashboard FROM users WHERE id = $1`, user.ID).Scan(&layout)
+	return layout, err
+}
+
+// SaveDashboard stores a user's dashboard layout.
+func (s *Store) SaveDashboard(ctx context.Context, user auth.User, layout any) error {
+	data, err := json.Marshal(layout)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE users SET dashboard = $2 WHERE id = $1`, user.ID, data)
+	return err
 }
 
 // EntityBelongs reports whether an entity is on a device the tenant can see.

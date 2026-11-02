@@ -8,13 +8,17 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
 )
@@ -32,12 +36,20 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
 	r.Get("/search", s.handleSearch)
+	r.Get("/logs", s.handleLogs)
+	r.Get("/traps", s.handleTraps)
+	r.Get("/checks", s.handleListChecks)
+	r.With(requireWrite, requireUnscoped).Post("/checks", s.handleCreateCheck)
+	r.With(requireWrite, requireUnscoped, validParam("checkID")).Delete("/checks/{checkID}", s.handleDeleteCheck)
+	r.Get("/entities", s.handleAllEntities)
+	r.Get("/account/dashboard", s.handleGetDashboard)
+	r.Put("/account/dashboard", s.handleSaveDashboard)
 	r.Get("/topology", s.handleTopology)
 	r.Get("/profiles", s.handleProfiles)
 	r.Get("/discovery", s.handleDiscoveryJobs)
-	r.With(requireWrite).Post("/discovery", s.handleDiscoveryStart)
-	r.With(requireWrite).Post("/discovery/neighbours", s.handleDiscoveryNeighbours)
-	r.With(requireWrite).Post("/devices", s.handleAddDevice)
+	r.With(requireWrite, requireUnscoped).Post("/discovery", s.handleDiscoveryStart)
+	r.With(requireWrite, requireUnscoped).Post("/discovery/neighbours", s.handleDiscoveryNeighbours)
+	r.With(requireWrite, requireUnscoped).Post("/devices", s.handleAddDevice)
 	r.Route("/devices/{id}", func(r chi.Router) {
 		r.Use(validDeviceID)
 		r.Get("/", s.handleGetDevice)
@@ -56,6 +68,18 @@ func requireWrite(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if userFrom(r.Context()).Role == "viewer" {
 			writeError(w, http.StatusForbidden, "Your role can view devices but not change them.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireUnscoped blocks adding devices for users limited to device groups, because a new device
+// belongs to no group yet and they couldn't see it.
+func requireUnscoped(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if userFrom(r.Context()).Scoped {
+			writeError(w, http.StatusForbidden, "Your access is limited to certain device groups, so an administrator needs to add this.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -98,7 +122,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "list devices", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, devices)
+	writeJSON(w, http.StatusOK, paginate(w, r, devices))
 }
 
 func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
@@ -280,7 +304,21 @@ func (s *Server) handleOverviewTraffic(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Unknown time range.")
 		return
 	}
-	selector := fmt.Sprintf(`tenant="%s"`, userFrom(r.Context()).TenantID)
+	user := userFrom(r.Context())
+	selector := fmt.Sprintf(`tenant="%s"`, user.TenantID)
+	if user.Scoped {
+		// Metrics live outside PostgreSQL, so a scoped user's limit must be added to the query.
+		ids, err := s.devices.VisibleDeviceIDs(r.Context(), user.TenantID)
+		if err != nil {
+			s.fail(w, "list visible devices", err)
+			return
+		}
+		if len(ids) == 0 {
+			writeJSON(w, http.StatusOK, metrics.RangeResult{Times: []int64{}, Series: []metrics.Series{}})
+			return
+		}
+		selector += fmt.Sprintf(`,device=~"%s"`, strings.Join(ids, "|"))
+	}
 	s.writeRange(w, r, trafficQueries(selector, rate), start, end, step)
 }
 
@@ -306,7 +344,14 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 			}
 			selector += fmt.Sprintf(`,port="%s"`, port)
 		}
-		s.writeRange(w, r, trafficQueries(selector, rate), start, end, step)
+		queries := trafficQueries(selector, rate)
+		if r.URL.Query().Get("compare") == "1" {
+			offset := int(end.Sub(start).Seconds())
+			for _, q := range trafficQueries(selector, rate) {
+				queries = append(queries, metrics.NamedQuery{Name: q.Name + ", previous period", Query: strings.Replace(q.Query, "s])", fmt.Sprintf("s] offset %ds)", offset), 1)})
+			}
+		}
+		s.writeRange(w, r, queries, start, end, step)
 	case "cpu":
 		query := fmt.Sprintf(`avg_over_time(nocone_device_cpu_percent{%s}[%ds])`, selector, int(rate.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "CPU", Query: query}}, start, end, step)
@@ -346,18 +391,134 @@ func (s *Server) handleDeviceEntities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, entities)
 }
 
+func (s *Server) dbPool() *pgxpool.Pool { return s.pool }
+
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	severity, err := strconv.Atoi(r.URL.Query().Get("severity"))
+	if err != nil || severity < 0 || severity > 7 {
+		severity = 7
+	}
+	deviceID := r.URL.Query().Get("device")
+	if deviceID != "" && !uuidPattern.MatchString(deviceID) {
+		writeError(w, http.StatusBadRequest, "Unknown device.")
+		return
+	}
+	logs, err := ingest.SearchLogs(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, ingest.LogFilter{Query: r.URL.Query().Get("q"), MaxSeverity: severity, DeviceID: deviceID, Limit: 500})
+	if err != nil {
+		s.fail(w, "search logs", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) handleTraps(w http.ResponseWriter, r *http.Request) {
+	traps, err := ingest.ListTraps(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, 500)
+	if err != nil {
+		s.fail(w, "list traps", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, traps)
+}
+
+func (s *Server) handleListChecks(w http.ResponseWriter, r *http.Request) {
+	list, err := s.checks.List(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "list checks", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleCreateCheck(w http.ResponseWriter, r *http.Request) {
+	var c checks.Check
+	if !decodeJSON(w, r, &c) {
+		return
+	}
+	err := s.checks.Create(r.Context(), userFrom(r.Context()), clientOf(r).IP, c)
+	var form auth.FormError
+	if errors.As(err, &form) {
+		writeError(w, http.StatusBadRequest, form.Error())
+		return
+	}
+	if err != nil {
+		s.fail(w, "create check", err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (s *Server) handleDeleteCheck(w http.ResponseWriter, r *http.Request) {
+	err := s.checks.Delete(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "checkID"))
+	if errors.Is(err, checks.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Not found.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "delete check", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAllEntities(w http.ResponseWriter, r *http.Request) {
+	entities, err := s.devices.AllEntities(r.Context(), userFrom(r.Context()).TenantID, r.URL.Query().Get("kind"), r.URL.Query().Get("state"))
+	if err != nil {
+		s.fail(w, "list entities", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, paginate(w, r, entities))
+}
+
+func (s *Server) handleGetDashboard(w http.ResponseWriter, r *http.Request) {
+	layout, err := s.devices.Dashboard(r.Context(), userFrom(r.Context()))
+	if err != nil {
+		s.fail(w, "read dashboard", err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(layout)
+}
+
+func (s *Server) handleSaveDashboard(w http.ResponseWriter, r *http.Request) {
+	var layout []struct {
+		ID     string `json:"id"`
+		Widget string `json:"widget"`
+		X      int    `json:"x"`
+		Y      int    `json:"y"`
+		W      int    `json:"w"`
+		H      int    `json:"h"`
+	}
+	if !decodeJSON(w, r, &layout) {
+		return
+	}
+	if len(layout) > 40 {
+		writeError(w, http.StatusBadRequest, "A dashboard can have at most 40 widgets.")
+		return
+	}
+	if err := s.devices.SaveDashboard(r.Context(), userFrom(r.Context()), layout); err != nil {
+		s.fail(w, "save dashboard", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleAllPorts(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	if state != "" && state != "up" && state != "down" && state != "disabled" {
 		writeError(w, http.StatusBadRequest, "Unknown port state.")
 		return
 	}
-	ports, err := s.devices.AllPorts(r.Context(), userFrom(r.Context()).TenantID, device.PortFilter{Query: r.URL.Query().Get("q"), State: state, Limit: 500})
+	ports, err := s.devices.AllPorts(r.Context(), userFrom(r.Context()).TenantID, device.PortFilter{Query: r.URL.Query().Get("q"), State: state, Limit: 5000})
 	if err != nil {
 		s.fail(w, "list all ports", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ports)
+	if r.URL.Query().Get("limit") == "" {
+		q := r.URL.Query()
+		q.Set("limit", "500")
+		r.URL.RawQuery = q.Encode()
+	}
+	writeJSON(w, http.StatusOK, paginate(w, r, ports))
 }
 
 func (s *Server) handleAllEvents(w http.ResponseWriter, r *http.Request) {
@@ -450,6 +611,18 @@ func (s *Server) startDiscovery(w http.ResponseWriter, _ *http.Request, start fu
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
+}
+
+// paginate applies optional limit and offset parameters and reports the full size in a header.
+func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) []T {
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(items)))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	offset = min(max(offset, 0), len(items))
+	items = items[offset:]
+	if limit, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && limit >= 0 && limit < len(items) {
+		items = items[:limit]
+	}
+	return items
 }
 
 func capitalize(s string) string {

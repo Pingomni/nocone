@@ -352,6 +352,87 @@ func TestEscalationRepeatsUntilAcknowledged(t *testing.T) {
 	}
 }
 
+func TestLogAndCheckRules(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	start := time.Now()
+	f.evaluate(t, start)
+	logRule := Rule{Name: "BGP flap", Kind: "syslog_match", Pattern: "BGP-5-ADJCHANGE", ForSeconds: 300, Severity: "serious", Enabled: true}
+	trapRule := Rule{Name: "Link traps", Kind: "trap_match", Pattern: "1.3.6.1.6.3.1.1.5", ForSeconds: 300, Severity: "warning", Enabled: true}
+	checkRule := Rule{Name: "Service down", Kind: "check_failed", Severity: "critical", Enabled: true}
+	for _, r := range []Rule{logRule, trapRule, checkRule} {
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.CreateRule(ctx, f.user, "", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (&Rule{Name: "x", Kind: "syslog_match", Severity: "warning"}).Validate(); err == nil {
+		t.Fatal("a log rule needs a pattern")
+	}
+	at := start.Add(time.Minute)
+	day := at.UTC().Truncate(24 * time.Hour)
+	f.exec(t, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS syslog_messages_%s PARTITION OF syslog_messages FOR VALUES FROM ('%s') TO ('%s')`,
+		day.Format("20060102"), day.Format(time.RFC3339), day.AddDate(0, 0, 1).Format(time.RFC3339)))
+	f.exec(t, `INSERT INTO syslog_messages (tenant_id, device_id, source, facility, severity, message, at) VALUES ($1, $2, 'x', 1, 5, '%BGP-5-ADJCHANGE: neighbor Down', $3)`, f.user.TenantID, f.device.ID, at)
+	f.exec(t, `INSERT INTO snmp_traps (tenant_id, device_id, source, trap_oid, at) VALUES ($1, $2, 'x', '1.3.6.1.6.3.1.1.5.3', $3)`, f.user.TenantID, f.device.ID, at)
+	f.exec(t, `INSERT INTO service_checks (tenant_id, name, kind, target, status, detail) VALUES ($1, 'Website', 'http', 'https://x', 'failed', 'Status 500')`, f.user.TenantID)
+	f.evaluate(t, at.Add(time.Second))
+	got := f.firing(t)
+	joined := ""
+	for _, a := range got {
+		joined += a.Message + " | "
+	}
+	if len(got) != 3 || !strings.Contains(joined, "BGP-5-ADJCHANGE") || !strings.Contains(joined, "1.3.6.1.6.3.1.1.5.3") || !strings.Contains(joined, "Website: Status 500") {
+		t.Fatalf("firing: %s", joined)
+	}
+	// The log alerts clear once the window has passed with no new match.
+	f.exec(t, `UPDATE service_checks SET status = 'ok'`)
+	f.evaluate(t, at.Add(10*time.Minute))
+	if got := f.firing(t); len(got) != 0 {
+		t.Fatalf("should have cleared: %+v", got)
+	}
+}
+
+func TestOnlyOneEvaluatorRunsAtATime(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	conn, err := f.pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	var held bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, evaluatorLock).Scan(&held); err != nil || !held {
+		t.Fatalf("lock: %v %v", held, err)
+	}
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	if err := f.engine.Evaluate(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var rules int
+	if err := db.InTenant(ctx, f.pool, f.user.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM alert_rules`).Scan(&rules)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rules != 0 {
+		t.Fatalf("a second evaluator ran while the first held the lock: %d rules", rules)
+	}
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, evaluatorLock); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.engine.Evaluate(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InTenant(ctx, f.pool, f.user.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM alert_rules`).Scan(&rules)
+	}); err != nil || rules == 0 {
+		t.Fatalf("evaluation didn't resume: %d %v", rules, err)
+	}
+}
+
 func TestTenantIsolation(t *testing.T) {
 	f := setup(t)
 	f.exec(t, `UPDATE devices SET status = 'down'`)
@@ -532,6 +613,73 @@ func TestSenderFormats(t *testing.T) {
 		t.Fatalf("error leaks token: %v", err)
 	}
 }
+
+func TestNtfyPagerDutyAndTemplates(t *testing.T) {
+	var path, title string
+	sink := &captured{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, title = r.URL.Path, r.Header.Get("Title")
+		sink.handler(w, r)
+	}))
+	defer srv.Close()
+	s := NewSender()
+	s.PagerDutyAPI = srv.URL
+	m := Message{AlertID: "abc", Event: "firing", Severity: "critical", Device: "Core", Rule: "Device down", Text: "Core is down", StartedAt: time.Now()}
+	if err := s.Send(context.Background(), "ntfy", ChannelConfig{URL: srv.URL + "/noc"}, m); err != nil {
+		t.Fatal(err)
+	}
+	if sink.bodies[0] != "Critical: Core is down" || title != "NOCOne: Core" {
+		t.Fatalf("ntfy %q %q", sink.bodies[0], title)
+	}
+	if err := s.Send(context.Background(), "pagerduty", ChannelConfig{RoutingKey: "key"}, m); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v2/enqueue" || !strings.Contains(sink.bodies[1], `"event_action":"trigger"`) || !strings.Contains(sink.bodies[1], `"dedup_key":"nocone-abc"`) {
+		t.Fatalf("pagerduty %s %s", path, sink.bodies[1])
+	}
+	m.Event = "resolved"
+	if err := s.Send(context.Background(), "pagerduty", ChannelConfig{RoutingKey: "key"}, m); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sink.bodies[2], `"event_action":"resolve"`) || !strings.Contains(sink.bodies[2], `"dedup_key":"nocone-abc"`) {
+		t.Fatalf("resolve %s", sink.bodies[2])
+	}
+	m.Event = "firing"
+	custom := ChannelConfig{URL: srv.URL, Template: "[{{.Severity}}] {{.Device}}: {{.Text}}"}
+	if err := s.Send(context.Background(), "slack", custom, m); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sink.bodies[3], "[critical] Core: Core is down") {
+		t.Fatalf("template %s", sink.bodies[3])
+	}
+	// A template that fails while running still delivers the alert.
+	broken := ChannelConfig{URL: srv.URL, Template: "{{.NoSuchField}}"}
+	if err := s.Send(context.Background(), "slack", broken, m); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sink.bodies[4], "Critical: Core is down") {
+		t.Fatalf("fallback %s", sink.bodies[4])
+	}
+	if err := (ChannelConfig{URL: srv.URL, Template: "{{.Broken"}).Validate("slack"); err == nil {
+		t.Fatal("invalid template accepted")
+	}
+}
+
+func TestPreviewShowsWhatARuleWouldCatch(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.exec(t, `UPDATE devices SET status = 'up', cpu_percent = 95`)
+	got, err := f.store.Preview(ctx, f.user.TenantID, Rule{Name: "x", Kind: "device_cpu", Threshold: ptr(90), Severity: "warning"})
+	if err != nil || len(got) != 1 || !strings.Contains(got[0], "95%") {
+		t.Fatalf("preview %+v %v", got, err)
+	}
+	got, err = f.store.Preview(ctx, f.user.TenantID, Rule{Name: "x", Kind: "device_cpu", Threshold: ptr(99), Severity: "warning"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("preview above %+v %v", got, err)
+	}
+}
+
+func ptr(v float64) *float64 { return &v }
 
 func TestChannelValidation(t *testing.T) {
 	bad := []struct {

@@ -1,0 +1,411 @@
+// Package ingest receives syslog messages and SNMP traps from devices.
+package ingest
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/db"
+)
+
+const (
+	maxMessage = 64 * 1024
+	queueSize  = 20000
+	batchSize  = 500
+)
+
+// Message is one parsed syslog line.
+type Message struct {
+	Facility, Severity int
+	App, Text          string
+	At                 time.Time
+}
+
+var months = map[string]time.Month{"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6, "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+
+// Parse understands RFC 5424 and RFC 3164. Devices send many near-misses of both, so anything
+// unparseable is kept as plain text rather than dropped.
+func Parse(line []byte, now time.Time) Message {
+	text := strings.ToValidUTF8(strings.TrimRight(string(line), "\r\n\x00"), "�")
+	m := Message{Facility: 1, Severity: 5, Text: text, At: now}
+	if !strings.HasPrefix(text, "<") {
+		return m
+	}
+	end := strings.IndexByte(text, '>')
+	if end < 2 || end > 4 {
+		return m
+	}
+	pri, err := strconv.Atoi(text[1:end])
+	if err != nil || pri < 0 || pri > 191 {
+		return m
+	}
+	m.Facility, m.Severity = pri/8, pri%8
+	rest := text[end+1:]
+	m.Text = rest
+	if strings.HasPrefix(rest, "1 ") {
+		parse5424(rest[2:], &m, now)
+		return m
+	}
+	parse3164(rest, &m, now)
+	return m
+}
+
+func parse5424(rest string, m *Message, now time.Time) {
+	// TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA MSG
+	fields := strings.SplitN(rest, " ", 6)
+	if len(fields) < 6 {
+		return
+	}
+	if at, err := time.Parse(time.RFC3339Nano, fields[0]); err == nil && plausible(at, now) {
+		m.At = at
+	}
+	if fields[2] != "-" {
+		m.App = fields[2]
+	}
+	body := fields[5]
+	if strings.HasPrefix(body, "-") {
+		body = strings.TrimPrefix(strings.TrimPrefix(body, "-"), " ")
+	} else if strings.HasPrefix(body, "[") {
+		body = skipStructuredData(body)
+	}
+	m.Text = strings.TrimPrefix(body, "\xEF\xBB\xBF")
+}
+
+func skipStructuredData(s string) string {
+	depth, escaped, quoted := 0, false, false
+	for i := 0; i < len(s); i++ {
+		switch {
+		case escaped:
+			escaped = false
+		case s[i] == '\\':
+			escaped = true
+		case s[i] == '"':
+			quoted = !quoted
+		case quoted:
+			// Brackets inside a quoted value aren't structure.
+		case s[i] == '[':
+			depth++
+		case s[i] == ']':
+			depth--
+			if depth == 0 && (i+1 == len(s) || s[i+1] == ' ') {
+				return strings.TrimPrefix(s[i+1:], " ")
+			}
+		}
+	}
+	return s
+}
+
+func parse3164(rest string, m *Message, now time.Time) {
+	// "Oct 11 22:14:15 host app[123]: text"
+	if len(rest) >= 16 && rest[3] == ' ' && rest[6] == ' ' && rest[15] == ' ' {
+		if month, ok := months[rest[:3]]; ok {
+			day, _ := strconv.Atoi(strings.TrimSpace(rest[4:6]))
+			hour, _ := strconv.Atoi(rest[7:9])
+			minute, _ := strconv.Atoi(rest[10:12])
+			second, _ := strconv.Atoi(rest[13:15])
+			// This format has no year, and a December message read in January belongs to last year.
+			at := time.Date(now.Year(), month, day, hour, minute, second, 0, now.Location())
+			if at.After(now.Add(24 * time.Hour)) {
+				at = at.AddDate(-1, 0, 0)
+			}
+			if plausible(at, now) {
+				m.At = at
+			}
+			rest = rest[16:]
+			if _, after, ok := strings.Cut(rest, " "); ok {
+				rest = after // the hostname
+			}
+		}
+	}
+	m.Text = rest
+	if tag, body, ok := strings.Cut(rest, ": "); ok && !strings.ContainsAny(tag, " \t") && len(tag) <= 48 {
+		if i := strings.IndexByte(tag, '['); i > 0 {
+			tag = tag[:i]
+		}
+		m.App, m.Text = tag, body
+	}
+}
+
+// plausible rejects device clocks that are wildly wrong, which would file messages in the wrong
+// partition or nowhere at all. The time they arrived is used instead.
+func plausible(at, now time.Time) bool {
+	return at.After(now.AddDate(0, 0, -7)) && at.Before(now.Add(24*time.Hour))
+}
+
+// Resolver maps a source address to the device it belongs to.
+type Resolver struct {
+	pool *pgxpool.Pool
+	mu   sync.RWMutex
+	byIP map[string]deviceRef
+	at   time.Time
+}
+
+type deviceRef struct{ tenantID, deviceID string }
+
+// NewResolver creates a Resolver.
+func NewResolver(pool *pgxpool.Pool) *Resolver { return &Resolver{pool: pool} }
+
+// lookup refreshes its table at most every 30 seconds, because messages arrive far faster than devices change.
+func (r *Resolver) lookup(ctx context.Context, ip string) (deviceRef, bool) {
+	r.mu.RLock()
+	fresh := time.Since(r.at) < 30*time.Second
+	ref, ok := r.byIP[ip]
+	r.mu.RUnlock()
+	if fresh {
+		return ref, ok
+	}
+	table := map[string]deviceRef{}
+	err := db.AsSystem(ctx, r.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT host, tenant_id::text, id::text FROM devices`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var host string
+			var d deviceRef
+			if err := rows.Scan(&host, &d.tenantID, &d.deviceID); err != nil {
+				return err
+			}
+			table[host] = d
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		slog.Warn("refresh device addresses", "error", err)
+		return ref, ok
+	}
+	r.mu.Lock()
+	r.byIP, r.at = table, time.Now()
+	r.mu.Unlock()
+	ref, ok = table[ip]
+	return ref, ok
+}
+
+type queued struct {
+	ref    deviceRef
+	source string
+	msg    Message
+}
+
+// Syslog receives messages and stores them in batches. Messages from unknown addresses are
+// dropped: storing them would let anyone who can reach the port fill the disk.
+type Syslog struct {
+	pool     *pgxpool.Pool
+	resolver *Resolver
+	queue    chan queued
+	Received atomic.Int64
+	Dropped  atomic.Int64
+	Unknown  atomic.Int64
+}
+
+// NewSyslog creates a Syslog receiver.
+func NewSyslog(pool *pgxpool.Pool, resolver *Resolver) *Syslog {
+	return &Syslog{pool: pool, resolver: resolver, queue: make(chan queued, queueSize)}
+}
+
+func (s *Syslog) accept(ctx context.Context, sourceIP string, line []byte, now time.Time) {
+	s.Received.Add(1)
+	ref, ok := s.resolver.lookup(ctx, sourceIP)
+	if !ok {
+		s.Unknown.Add(1)
+		return
+	}
+	select {
+	case s.queue <- queued{ref: ref, source: sourceIP, msg: Parse(line, now)}:
+	default:
+		s.Dropped.Add(1) // losing messages is better than the whole server falling over
+	}
+}
+
+// ServeUDP receives datagrams until ctx is cancelled.
+func (s *Syslog) ServeUDP(ctx context.Context, addr string) error {
+	conn, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		return err
+	}
+	go func() {
+		<-ctx.Done()
+		conn.Close()
+	}()
+	buf := make([]byte, maxMessage)
+	for {
+		n, from, err := conn.ReadFrom(buf)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		if host, _, err := net.SplitHostPort(from.String()); err == nil {
+			s.accept(ctx, host, buf[:n], time.Now())
+		}
+	}
+}
+
+// ServeTCP receives streams until ctx is cancelled. With a TLS config it serves RFC 5425.
+func (s *Syslog) ServeTCP(ctx context.Context, addr string, tlsConfig *tls.Config) error {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	if tlsConfig != nil {
+		listener = tls.NewListener(listener, tlsConfig)
+	}
+	go func() {
+		<-ctx.Done()
+		listener.Close()
+	}()
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		go s.handleStream(ctx, conn)
+	}
+}
+
+// handleStream reads both framings of RFC 6587: a length prefix or a line ending.
+func (s *Syslog) handleStream(ctx context.Context, conn net.Conn) {
+	defer conn.Close()
+	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
+	if err != nil {
+		return
+	}
+	reader := bufio.NewReaderSize(conn, maxMessage)
+	for ctx.Err() == nil {
+		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Minute)); err != nil {
+			return
+		}
+		first, err := reader.Peek(1)
+		if err != nil {
+			return
+		}
+		var frame []byte
+		if first[0] >= '1' && first[0] <= '9' {
+			frame, err = readCounted(reader)
+		} else {
+			frame, err = readLine(reader)
+		}
+		if err != nil {
+			return
+		}
+		if len(bytes.TrimSpace(frame)) > 0 {
+			s.accept(ctx, host, frame, time.Now())
+		}
+	}
+}
+
+func readCounted(r *bufio.Reader) ([]byte, error) {
+	text, err := r.ReadString(' ')
+	if err != nil {
+		return nil, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || n <= 0 || n > maxMessage {
+		return nil, errors.New("bad syslog frame length")
+	}
+	frame := make([]byte, n)
+	_, err = io.ReadFull(r, frame)
+	return frame, err
+}
+
+func readLine(r *bufio.Reader) ([]byte, error) {
+	line, err := r.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		// Keep what fits and discard the rest of the over-long line.
+		kept := append([]byte(nil), line...)
+		for errors.Is(err, bufio.ErrBufferFull) {
+			_, err = r.ReadSlice('\n')
+		}
+		return kept, err
+	}
+	return line, err
+}
+
+// Writer stores queued messages until ctx is cancelled, then writes what's left.
+func (s *Syslog) Writer(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	batch := make([]queued, 0, batchSize)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		writeCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := s.write(writeCtx, batch); err != nil {
+			slog.Error("store syslog", "error", err, "lost", len(batch))
+			s.Dropped.Add(int64(len(batch)))
+		}
+		batch = batch[:0]
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			for {
+				select {
+				case item := <-s.queue:
+					batch = append(batch, item)
+				default:
+					flush()
+					return
+				}
+			}
+		case item := <-s.queue:
+			batch = append(batch, item)
+			if len(batch) >= batchSize {
+				flush()
+			}
+		case <-ticker.C:
+			flush()
+		}
+	}
+}
+
+func (s *Syslog) write(ctx context.Context, batch []queued) error {
+	return db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		days := map[string]time.Time{}
+		for _, item := range batch {
+			days[item.msg.At.UTC().Format("20060102")] = item.msg.At.UTC()
+		}
+		for name, at := range days {
+			if err := EnsurePartition(ctx, tx, name, at); err != nil {
+				return err
+			}
+		}
+		// COPY isn't allowed on tables with row-level security, so this is a batch of inserts.
+		queries := &pgx.Batch{}
+		for _, item := range batch {
+			queries.Queue(`INSERT INTO syslog_messages (tenant_id, device_id, source, facility, severity, app, message, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+				item.ref.tenantID, item.ref.deviceID, item.source, item.msg.Facility, item.msg.Severity, item.msg.App, strings.ReplaceAll(item.msg.Text, "\x00", ""), item.msg.At)
+		}
+		return tx.SendBatch(ctx, queries).Close()
+	})
+}
+
+// EnsurePartition creates the partition for one UTC day if it isn't there yet.
+func EnsurePartition(ctx context.Context, tx pgx.Tx, name string, at time.Time) error {
+	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC)
+	_, err := tx.Exec(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS syslog_messages_%s PARTITION OF syslog_messages FOR VALUES FROM ('%s') TO ('%s')`,
+		name, day.Format(time.RFC3339), day.AddDate(0, 0, 1).Format(time.RFC3339)))
+	return err
+}

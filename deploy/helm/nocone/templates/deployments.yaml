@@ -1,0 +1,42 @@
+{{- range $name, $config := dict "api" (dict "replicas" .Values.api.replicas "roles" "api") "workers" (dict "replicas" .Values.workers.replicas "roles" .Values.workers.roles) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+spec:
+  replicas: {{ $config.replicas }}
+  selector:
+    matchLabels: {app: {{ $.Release.Name }}-{{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $.Release.Name }}-{{ $name }}}
+    spec:
+      securityContext: {runAsNonRoot: true}
+      containers:
+        - name: nocone
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true}
+          env:
+            - {name: NOCONE_ROLES, value: {{ $config.roles | quote }}}
+            - {name: NOCONE_VM_URL, value: {{ $.Values.victoriaUrl | quote }}}
+            - {name: NOCONE_LISTEN, value: "0.0.0.0:8080"}
+            - name: NOCONE_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ $.Values.databaseUrlSecret.name }}, key: {{ $.Values.databaseUrlSecret.key }}}}
+            - name: NOCONE_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: {{ $.Values.secretKeySecret.name }}, key: {{ $.Values.secretKeySecret.key }}}}
+          {{- if eq $name "api" }}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /readyz, port: 8080}}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
+          {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-api
+spec:
+  selector: {app: {{ .Release.Name }}-api}
+  ports: [{port: 80, targetPort: 8080}]

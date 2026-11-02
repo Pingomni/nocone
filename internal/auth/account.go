@@ -253,13 +253,16 @@ type Account struct {
 	MustChange       bool       `json:"must_change_password"`
 	LastLoginAt      *time.Time `json:"last_login_at"`
 	CreatedAt        time.Time  `json:"created_at"`
+	Scoped           bool       `json:"scoped"`
+	Groups           []string   `json:"groups"`
 }
 
 // ListUsers returns the accounts in the admin's tenant. The users table has no row-level
 // security because sign-in reads it before a tenant is known, so every query here filters by tenant.
 func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]Account, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, username, display_name, role, disabled_at IS NOT NULL, totp_secret IS NOT NULL, must_change_password, last_login_at, created_at
+		SELECT id::text, username, display_name, role, disabled_at IS NOT NULL, totp_secret IS NOT NULL, must_change_password, last_login_at, created_at, scoped,
+			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = users.id)
 		FROM users WHERE tenant_id = $1 ORDER BY username`, tenantID)
 	if err != nil {
 		return nil, err
@@ -268,7 +271,7 @@ func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]Account, er
 	out := []Account{}
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Role, &a.Disabled, &a.TwoFactorEnabled, &a.MustChange, &a.LastLoginAt, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Role, &a.Disabled, &a.TwoFactorEnabled, &a.MustChange, &a.LastLoginAt, &a.CreatedAt, &a.Scoped, &a.Groups); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -359,6 +362,35 @@ func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, r
 			}
 		}
 		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.update", username, ip, map[string]any{"role": role, "disabled": disabled})
+	})
+}
+
+// SetUserScope limits a user to some device groups, or lifts the limit. Administrators can't be
+// scoped, because they manage the groups themselves.
+func (s *Service) SetUserScope(ctx context.Context, admin User, id string, scoped bool, groups []string, ip string) error {
+	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		var username, role string
+		err := tx.QueryRow(ctx, `SELECT username, role FROM users WHERE id = $1 AND tenant_id = $2`, id, admin.TenantID).Scan(&username, &role)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if scoped && role == "admin" {
+			return FormError("Administrators always see every device.")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET scoped = $2, updated_at = now() WHERE id = $1`, id, scoped); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM user_group_access WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		// Selecting through device_groups means row-level security rejects another tenant's groups.
+		if _, err := tx.Exec(ctx, `INSERT INTO user_group_access (user_id, group_id) SELECT $1, g.id FROM device_groups g WHERE g.id = ANY($2::uuid[])`, id, groups); err != nil {
+			return err
+		}
+		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.scope", username, ip, map[string]any{"scoped": scoped, "groups": len(groups)})
 	})
 }
 

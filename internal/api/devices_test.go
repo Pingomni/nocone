@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
@@ -267,6 +268,171 @@ func TestDiscoveryFindsDevicesAndSearchAndMapFindThem(t *testing.T) {
 	}
 	if text := readAll(t, get(t, srv.URL+"/api/v1/profiles", cookie)); !strings.Contains(text, `"id":"mikrotik"`) {
 		t.Fatalf("profiles: %s", text)
+	}
+}
+
+func TestDeviceGroupsLimitWhatUsersSee(t *testing.T) {
+	srv := testServer(t)
+	addUser(t, "Acme", "limited", "operator")
+	admin := loginAs(t, srv.URL, "admin")
+	add := func(host string) string {
+		t.Helper()
+		res := post(t, srv.URL+"/api/v1/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, admin)
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	inside, outside := add("192.0.2.31"), add("192.0.2.32")
+	if res := post(t, srv.URL+"/api/v1/groups", `{"name":"Branch","devices":["`+inside+`"]}`, nil, admin); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("create group: %d", res.StatusCode)
+	}
+	var groups []struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(get(t, srv.URL+"/api/v1/groups", admin).Body).Decode(&groups); err != nil || len(groups) != 1 {
+		t.Fatalf("groups %+v %v", groups, err)
+	}
+	var users []struct {
+		ID       string `json:"id"`
+		Username string `json:"username"`
+	}
+	if err := json.NewDecoder(get(t, srv.URL+"/api/v1/users", admin).Body).Decode(&users); err != nil {
+		t.Fatal(err)
+	}
+	var limitedID, adminID string
+	for _, u := range users {
+		if u.Username == "limited" {
+			limitedID = u.ID
+		}
+		if u.Username == "admin" {
+			adminID = u.ID
+		}
+	}
+	put := func(url, body string) int {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPut, url, strings.NewReader(body))
+		req.AddCookie(admin)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := put(srv.URL+"/api/v1/users/"+adminID+"/scope", `{"scoped":true,"groups":[]}`); code != http.StatusBadRequest {
+		t.Fatalf("scoped an admin: %d", code)
+	}
+	if code := put(srv.URL+"/api/v1/users/"+limitedID+"/scope", `{"scoped":true,"groups":["`+groups[0].ID+`"]}`); code != http.StatusNoContent {
+		t.Fatalf("set scope: %d", code)
+	}
+	limited := loginAs(t, srv.URL, "limited")
+	text := readAll(t, get(t, srv.URL+"/api/v1/devices", limited))
+	if !strings.Contains(text, inside) || strings.Contains(text, outside) {
+		t.Fatalf("scoped list: %s", text)
+	}
+	if res := get(t, srv.URL+"/api/v1/devices/"+outside, limited); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("read outside scope: %d", res.StatusCode)
+	}
+	if res := post(t, srv.URL+"/api/v1/devices/"+outside+"/poll", "", nil, limited); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("poll outside scope: %d", res.StatusCode)
+	}
+	if res := post(t, srv.URL+"/api/v1/devices", `{"host":"192.0.2.33","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, limited); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("scoped user added a device: %d", res.StatusCode)
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/overview", limited)); !strings.Contains(text, `"devices_total":1,`) {
+		t.Fatalf("overview counts outside scope: %s", text)
+	}
+	if res := get(t, srv.URL+"/api/v1/overview/traffic?range=1h", limited); res.StatusCode != http.StatusOK {
+		t.Fatalf("scoped traffic: %d", res.StatusCode)
+	}
+	// With no groups at all, a scoped user sees nothing.
+	if code := put(srv.URL+"/api/v1/users/"+limitedID+"/scope", `{"scoped":true,"groups":[]}`); code != http.StatusNoContent {
+		t.Fatalf("clear groups: %d", code)
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/devices", limited)); strings.TrimSpace(text) != "[]" {
+		t.Fatalf("no groups should mean nothing visible: %s", text)
+	}
+}
+
+func TestAPITokensOverHTTP(t *testing.T) {
+	srv := testServer(t)
+	admin := loginAs(t, srv.URL, "admin")
+	create := func(body string) string {
+		t.Helper()
+		res := post(t, srv.URL+"/api/v1/account/tokens", body, nil, admin)
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("create: %d", res.StatusCode)
+		}
+		var out struct {
+			Token string `json:"token"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Token
+	}
+	do := func(method, path, token, body string) int {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	reader := create(`{"name":"read","read_only":true}`)
+	if code := do(http.MethodGet, "/api/v1/devices", reader, ""); code != http.StatusOK {
+		t.Fatalf("read with token: %d", code)
+	}
+	device := `{"host":"192.0.2.40","force":true,"snmp":{"version":"2c","community":"x"}}`
+	if code := do(http.MethodPost, "/api/v1/devices", reader, device); code != http.StatusForbidden {
+		t.Fatalf("read-only token wrote: %d", code)
+	}
+	if code := do(http.MethodGet, "/api/v1/users", reader, ""); code != http.StatusForbidden {
+		t.Fatalf("read-only token reached admin route: %d", code)
+	}
+	writer := create(`{"name":"write","read_only":false}`)
+	if code := do(http.MethodPost, "/api/v1/devices", writer, device); code != http.StatusCreated {
+		t.Fatalf("write with token: %d", code)
+	}
+	if code := do(http.MethodPost, "/api/v1/account/tokens", writer, `{"name":"x"}`); code != http.StatusForbidden {
+		t.Fatalf("token made a token: %d", code)
+	}
+	if code := do(http.MethodGet, "/api/v1/devices", "noc_bad", ""); code != http.StatusUnauthorized {
+		t.Fatalf("bad token: %d", code)
+	}
+	res := get(t, srv.URL+"/api/v1/devices?limit=0", admin)
+	if res.Header.Get("X-Total-Count") != "1" || strings.TrimSpace(readAll(t, res)) != "[]" {
+		t.Fatalf("pagination: %v", res.Header)
+	}
+}
+
+func TestRateLimiter(t *testing.T) {
+	limiter := newRateLimiter(1, 3)
+	h := limiter.middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	call := func(addr string) int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = addr
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := range 3 {
+		if code := call("192.0.2.1:1"); code != http.StatusNoContent {
+			t.Fatalf("call %d: %d", i, code)
+		}
+	}
+	if code := call("192.0.2.1:1"); code != http.StatusTooManyRequests {
+		t.Fatalf("over the limit: %d", code)
+	}
+	if code := call("192.0.2.2:1"); code != http.StatusNoContent {
+		t.Fatalf("another client was limited: %d", code)
 	}
 }
 

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago } from '../lib/format'
-import type { Account } from '../lib/types'
+import type { Account, DeviceGroup } from '../lib/types'
 
 const ROLES = [['admin', 'Administrator'], ['operator', 'Operator'], ['viewer', 'Viewer']] as const
 
@@ -45,10 +45,25 @@ function PasswordDialog({ user, onClose, onSaved }: { user: Account | null; onCl
   )
 }
 
+function DeviceAccess({ user, groups, onSaved }: { user: Account; groups: DeviceGroup[]; onSaved: () => void }) {
+  const save = useMutation({
+    mutationFn: (groupId: string) => api.put(`/users/${user.id}/scope`, groupId ? { scoped: true, groups: [groupId] } : { scoped: false, groups: [] }),
+    onSettled: onSaved,
+  })
+  if (user.role === 'admin') return <span className="dim">All devices</span>
+  return (
+    <select className="input compact" aria-label={`Devices ${user.username} can see`} value={user.scoped ? user.groups[0] ?? '' : ''} disabled={save.isPending} onChange={e => save.mutate(e.target.value)}>
+      <option value="">All devices</option>
+      {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+    </select>
+  )
+}
+
 export function Users({ me }: { me: User }) {
   usePageTitle('Users')
   const queryClient = useQueryClient()
   const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<Account[]>('/users') })
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<DeviceGroup[]>('/groups') })
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [role, setRole] = useState<Account['role']>('operator')
@@ -92,12 +107,13 @@ export function Users({ me }: { me: User }) {
           {users.data && (
             <div className="tbl">
               <table>
-                <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Two-factor</th><th className="num">Last sign-in</th><th /></tr></thead>
+                <thead><tr><th>User</th><th>Role</th><th>Sees</th><th>Status</th><th>Two-factor</th><th className="num">Last sign-in</th><th /></tr></thead>
                 <tbody>
                   {users.data.map(u => (
                     <tr key={u.id} className={u.disabled ? 'muted-row' : ''}>
                       <td className="nw"><strong>{u.username}</strong>{u.display_name && <span className="dim"> · {u.display_name}</span>}{u.id === me.id && <span className="dim"> (you)</span>}</td>
                       <td><RoleSelect label={`Role for ${u.username}`} value={u.role} onChange={next => update.mutate({ ...u, role: next })} /></td>
+                      <td><DeviceAccess user={u} groups={groups.data ?? []} onSaved={refresh} /></td>
                       <td>{u.disabled ? <Status kind="off">Disabled</Status> : u.must_change_password ? <Status kind="warning">Must change password</Status> : <Status kind="good">Active</Status>}</td>
                       <td>{u.two_factor_enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}</td>
                       <td className="num nw">{ago(u.last_login_at)}</td>

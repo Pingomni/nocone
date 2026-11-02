@@ -13,6 +13,13 @@ interface Props {
   yMax?: number
   area?: boolean
   label: string
+  /** Shows each series' 95th percentile over the visible period, as traffic billing uses. */
+  showPercentile?: boolean
+}
+
+function percentile95(values: (number | null)[]): number {
+  const known = values.filter((v): v is number => v != null).sort((a, b) => a - b)
+  return known.length ? known[Math.min(known.length - 1, Math.ceil(known.length * 0.95) - 1)] : 0
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -33,7 +40,7 @@ function aligned(data: RangeResult): uPlot.AlignedData {
   return [data.times, ...data.series.map(s => s.values)] as uPlot.AlignedData
 }
 
-export function UPlotChart({ data, colors, fmt, tick, yMax, area, label }: Props) {
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile }: Props) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -122,6 +129,18 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
+  function exportCsv() {
+    if (!data) return
+    const rows = [['Time', ...data.series.map(s => s.name)].join(',')]
+    data.times.forEach((t, i) => rows.push([new Date(t * 1000).toISOString(), ...data.series.map(s => s.values[i] ?? '')].join(',')))
+    const url = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${label.replaceAll(/[^A-Za-z0-9]+/g, '-').toLowerCase()}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <div className="chart-wrap">
       <div className="legend-row">
@@ -131,9 +150,11 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label }: Props
               <i style={{ background: `var(${colors[i]})` }} />
               {s.name}
               <b ref={node => { legend.current[i] = node }} />
+              {showPercentile && <small className="dim"> 95th {fmt(percentile95(s.values))}</small>}
             </span>
           ))}
         </div>
+        {hasData && <button className="btn small" onClick={exportCsv}>CSV</button>}
         {hasData && <button className="btn small" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Chart' : 'Table'}</button>}
       </div>
       {showTable && data ? (

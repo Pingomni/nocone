@@ -9,6 +9,7 @@ import { AddDevice, EditDevice } from './pages/AddDevice'
 import { AlertRules, Alerts, Channels } from './pages/Alerts'
 import type { Alert as AlertType } from './lib/types'
 import { Audit } from './pages/Audit'
+import { Fleet, Groups, Logs, MyDashboard, Services } from './pages/Operations'
 import { Discovery, EventLog, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
@@ -55,12 +56,17 @@ function Shell({ user, children }: { user: User; children: React.ReactNode }) {
         <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
         <nav className="nav" aria-label="Main">
           <NavLink to="/" end>Overview</NavLink>
+          <NavLink to="/dashboard">My dashboard</NavLink>
           <NavLink to="/devices">Devices</NavLink>
           <NavLink to="/ports">Ports</NavLink>
           <NavLink to="/map">Map</NavLink>
           <NavLink to="/alerts">Alerts{!!firing && <span className="badge" aria-label={`${firing} active`}>{firing}</span>}</NavLink>
+          <NavLink to="/fleet">Health</NavLink>
+          <NavLink to="/logs">Logs</NavLink>
+          <NavLink to="/services">Services</NavLink>
           <NavLink to="/events">Events</NavLink>
           {user.role === 'admin' && <NavLink to="/users">Users</NavLink>}
+          {user.role === 'admin' && <NavLink to="/groups">Groups</NavLink>}
           {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
         <SearchBox />
@@ -114,6 +120,10 @@ export default function App() {
         <Route path="/devices/:id/edit" element={canWrite ? <EditDevice /> : <Navigate to="/devices" replace />} />
         <Route path="/devices/discover" element={canWrite ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
+        <Route path="/fleet" element={<Fleet />} />
+        <Route path="/logs" element={<Logs />} />
+        <Route path="/services" element={<Services canWrite={canWrite} />} />
+        <Route path="/dashboard" element={<MyDashboard />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
         <Route path="/events" element={<EventLog />} />
         <Route path="/search" element={<Search />} />
@@ -122,6 +132,7 @@ export default function App() {
         <Route path="/alerts/rules" element={<AlertRules canWrite={canWrite} isAdmin={isAdmin} />} />
         <Route path="/alerts/channels" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
+        <Route path="/groups" element={isAdmin ? <Groups /> : <Navigate to="/" replace />} />
         <Route path="/users" element={isAdmin ? <Users me={me.data} /> : <Navigate to="/" replace />} />
         <Route path="/audit" element={isAdmin ? <Audit /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

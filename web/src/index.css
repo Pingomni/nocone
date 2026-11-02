@@ -204,3 +204,12 @@ select.btn{appearance:auto}
 .progress{height:6px;border-radius:3px;background:var(--track);overflow:hidden;min-width:90px}
 .progress span{display:block;height:100%;background:var(--series-1)}
 @media (max-width:1100px){.top form[role=search]{display:none}}
+.widget{height:100%}
+.widget-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.fill-chart{flex:1;min-height:0;display:flex;flex-direction:column}
+.plain{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.checks{border:0;margin:0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.checks legend{font-size:12px;font-weight:600;padding:0;margin-bottom:6px}
+.top .nav{scrollbar-width:thin}
+.react-grid-item.react-grid-placeholder{background:var(--accent);opacity:.15;border-radius:10px}
+.react-resizable-handle::after{border-color:var(--axis)!important}

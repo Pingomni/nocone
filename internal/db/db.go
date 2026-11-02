@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,11 +45,23 @@ func Migrate(ctx context.Context, url string) error {
 	return nil
 }
 
+type scopeKey struct{}
+
+// WithDeviceScope limits every query made with this context to devices in these groups. Nil
+// means no limit. It is applied in the database, so no query can forget it.
+func WithDeviceScope(ctx context.Context, groups []string) context.Context {
+	if groups == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, scopeKey{}, strings.Join(groups, ","))
+}
+
 // InTenant runs fn in a transaction whose row-level security is scoped to one tenant.
 // An empty tenantID means no tenant, which can read no tenant-owned rows.
 func InTenant(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {
+	scope, _ := ctx.Value(scopeKey{}).(string)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.device_scope', $2, true)`, tenantID, scope); err != nil {
 			return fmt.Errorf("scope tenant: %w", err)
 		}
 		return fn(tx)

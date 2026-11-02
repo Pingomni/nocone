@@ -1,0 +1,5 @@
+apiVersion: v2
+name: nocone
+description: NOCOne network monitoring. Written for release, but not yet deployed to a cluster.
+version: 0.1.0
+appVersion: "0.1.0"

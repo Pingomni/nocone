@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,10 +38,13 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 }
 
+const evaluatorLock = 7240001
+
 type rule struct {
 	id, tenantID, name, kind, severity string
 	threshold                          *float64
 	forSeconds, escalateAfter          int
+	pattern                            string
 	enabled                            bool
 }
 
@@ -50,19 +54,41 @@ type violation struct {
 
 // Evaluate runs every rule once. now is passed in so tests can move time forward.
 func (e *Engine) Evaluate(ctx context.Context, now time.Time) error {
+	// With several servers, only one evaluates at a time. If it dies, its lock goes with its
+	// connection and another takes over on the next cycle.
+	conn, err := e.pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire connection: %w", err)
+	}
+	defer conn.Release()
+	var leader bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, evaluatorLock).Scan(&leader); err != nil {
+		return fmt.Errorf("take evaluator lock: %w", err)
+	}
+	if !leader {
+		return nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, evaluatorLock); err != nil {
+			slog.Warn("release evaluator lock", "error", err)
+			conn.Conn().Close(unlockCtx)
+		}
+	}()
 	if err := seedDefaults(ctx, e.pool); err != nil {
 		return fmt.Errorf("seed rules: %w", err)
 	}
 	var rules []rule
-	err := db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled FROM alert_rules`)
+	err = db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern FROM alert_rules`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r rule
-			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled); err != nil {
+			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern); err != nil {
 				return err
 			}
 			rules = append(rules, r)
@@ -164,6 +190,34 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
 			FROM entities e JOIN devices d ON d.id = e.device_id
 			WHERE d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "syslog_match":
+		// The wait is the look-back here: the alert clears once no match has arrived for that long.
+		return logViolations(ctx, tx, `
+			SELECT d.id::text, d.id::text, `+deviceLabel+` || ' logged: ' || left(max(m.message), 160)
+			FROM syslog_messages m JOIN devices d ON d.id = m.device_id
+			WHERE m.at > $3 AND m.message ILIKE $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			GROUP BY d.id`, r, now)
+	case "trap_match":
+		return logViolations(ctx, tx, `
+			SELECT d.id::text, d.id::text, `+deviceLabel+` || ' sent trap ' || max(t.trap_oid)
+			FROM snmp_traps t JOIN devices d ON d.id = t.device_id
+			WHERE t.at > $3 AND t.trap_oid LIKE $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			GROUP BY d.id`, r, now)
+	case "check_failed":
+		rows, err := tx.Query(ctx, `SELECT c.id::text, c.name || ': ' || c.detail FROM service_checks c WHERE c.status = 'failed'`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []violation
+		for rows.Next() {
+			var v violation
+			if err := rows.Scan(&v.key, &v.message); err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		return out, rows.Err()
 	case "port_use":
 		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' is at ' || round((greatest(p.in_bps, p.out_bps) / p.speed_bps * 100)::numeric, 0) || '% of its speed'
 			FROM ports p JOIN devices d ON d.id = p.device_id
@@ -177,6 +231,30 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		query = "WITH unused AS (SELECT $1::double precision) " + query
 	}
 	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []violation
+	for rows.Next() {
+		var v violation
+		if err := rows.Scan(&v.key, &v.deviceID, &v.message); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func logViolations(ctx context.Context, tx pgx.Tx, query string, r rule, now time.Time) ([]violation, error) {
+	pattern := r.pattern
+	if r.kind == "trap_match" {
+		pattern += "%"
+	} else {
+		pattern = "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(r.pattern) + "%"
+	}
+	window := now.Add(-time.Duration(max(r.forSeconds, 60)) * time.Second)
+	rows, err := tx.Query(ctx, query, pattern, now, window)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +291,7 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	rows, err := tx.Query(ctx, `
 		SELECT a.id::text, a.entity_key, a.state, a.started_at, COALESCE(d.maintenance_until > $2, false) OR `+behindFailure+`,
 			a.fired_at, a.last_escalated_at, a.acked_at IS NOT NULL
-		FROM alerts a JOIN devices d ON d.id = a.device_id
+		FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
 		WHERE a.rule_id = $1 AND a.state <> 'resolved'`, r.id, now)
 	if err != nil {
 		return err
@@ -233,6 +311,9 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	}
 
 	hold := time.Duration(r.forSeconds) * time.Second
+	if r.kind == "syslog_match" || r.kind == "trap_match" {
+		hold = 0 // for these, the wait is how far back to look
+	}
 	seen := make(map[string]bool, len(existing))
 	for _, o := range existing {
 		seen[o.key] = true
@@ -288,7 +369,7 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 		err := tx.QueryRow(ctx, `
 			INSERT INTO alerts (tenant_id, rule_id, device_id, entity_key, state, severity, message, started_at, fired_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text`,
-			r.tenantID, r.id, v.deviceID, v.key, state, r.severity, v.message, now, firedAt).Scan(&id)
+			r.tenantID, r.id, nullable(v.deviceID), v.key, state, r.severity, v.message, now, firedAt).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -312,6 +393,13 @@ func escalationDue(r rule, acked bool, fired, lastEscalated *time.Time, now time
 		since = lastEscalated
 	}
 	return since != nil && now.Sub(*since) >= time.Duration(r.escalateAfter)*time.Second
+}
+
+func nullable(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
 }
 
 var severityRank = map[string]int{"warning": 1, "serious": 2, "critical": 3}

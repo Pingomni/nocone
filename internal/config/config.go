@@ -26,6 +26,10 @@ type Config struct {
 	TLSCert, TLSKey string
 	// MetricsToken protects the Prometheus endpoint. Empty leaves the endpoint off.
 	MetricsToken string
+	// Listen addresses for receiving from devices. Empty leaves a listener off.
+	SyslogUDP, SyslogTCP, SyslogTLS, TrapListen string
+	// Roles chooses what this instance runs, so that busy parts can run on their own servers.
+	Roles map[string]bool
 }
 
 // Load reads settings from the environment and reports every problem at once.
@@ -44,6 +48,22 @@ func Load() (Config, error) {
 	cfg.TLSCert = os.Getenv("NOCONE_TLS_CERT")
 	cfg.TLSKey = os.Getenv("NOCONE_TLS_KEY")
 	cfg.MetricsToken = os.Getenv("NOCONE_METRICS_TOKEN")
+	cfg.SyslogUDP = os.Getenv("NOCONE_SYSLOG_UDP")
+	cfg.SyslogTCP = os.Getenv("NOCONE_SYSLOG_TCP")
+	cfg.SyslogTLS = os.Getenv("NOCONE_SYSLOG_TLS")
+	cfg.TrapListen = os.Getenv("NOCONE_TRAP_LISTEN")
+	if cfg.SyslogTLS != "" && cfg.TLSCert == "" {
+		errs = append(errs, errors.New("NOCONE_SYSLOG_TLS needs NOCONE_TLS_CERT and NOCONE_TLS_KEY"))
+	}
+	cfg.Roles = map[string]bool{}
+	known := map[string]bool{"api": true, "poller": true, "alerts": true, "ingest": true, "checks": true}
+	for _, role := range strings.Split(envOr("NOCONE_ROLES", "api,poller,alerts,ingest,checks"), ",") {
+		role = strings.TrimSpace(role)
+		if !known[role] {
+			errs = append(errs, fmt.Errorf("NOCONE_ROLES: unknown role %q", role))
+		}
+		cfg.Roles[role] = true
+	}
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		errs = append(errs, errors.New("NOCONE_TLS_CERT and NOCONE_TLS_KEY must be set together"))
 	}

@@ -1,0 +1,21 @@
+# Builds deb and rpm packages: nfpm pkg --config deploy/nfpm.yaml --packager deb --target dist/
+name: nocone
+arch: amd64
+platform: linux
+version: ${VERSION}
+maintainer: PingOmni <support@pingomni.com>
+description: Self-hosted network monitoring
+homepage: https://pingomni.com/
+license: Proprietary
+depends: []
+recommends: [postgresql, fping]
+contents:
+  - src: bin/nocone
+    dst: /usr/bin/nocone
+    file_info: {mode: 0755}
+  - src: deploy/systemd/nocone.service
+    dst: /lib/systemd/system/nocone.service
+  - src: deploy/nocone.env.example
+    dst: /etc/nocone/nocone.env.example
+scripts:
+  preinstall: deploy/preinstall.sh

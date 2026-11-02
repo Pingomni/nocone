@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"text/template"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,12 +41,28 @@ type ChannelConfig struct {
 	Password string `json:"password,omitempty"`
 	From     string `json:"from,omitempty"`
 	To       string `json:"to,omitempty"`
+	// RoutingKey is a PagerDuty Events API v2 integration key.
+	RoutingKey string `json:"routing_key,omitempty"`
+	// Template replaces the default notification text, using Go text/template syntax.
+	Template string `json:"template,omitempty"`
 }
 
 // Validate checks the settings for a kind of channel, with messages fit for a form.
 func (c ChannelConfig) Validate(kind string) error {
+	if c.Template != "" {
+		if _, err := template.New("message").Parse(c.Template); err != nil {
+			return errors.New("the message template isn't valid: " + err.Error())
+		}
+		if len(c.Template) > 2000 {
+			return errors.New("the message template must be at most 2000 characters")
+		}
+	}
 	switch kind {
-	case "webhook", "slack":
+	case "pagerduty":
+		if c.RoutingKey == "" {
+			return errors.New("enter the PagerDuty routing key")
+		}
+	case "webhook", "slack", "ntfy":
 		u, err := url.Parse(c.URL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return errors.New("enter a full URL starting with https://")
@@ -73,7 +90,9 @@ func (c ChannelConfig) Validate(kind string) error {
 // Target returns a label for the channel that is safe to display, with no secrets.
 func (c ChannelConfig) Target(kind string) string {
 	switch kind {
-	case "webhook", "slack":
+	case "pagerduty":
+		return "PagerDuty service"
+	case "webhook", "slack", "ntfy":
 		if u, err := url.Parse(c.URL); err == nil {
 			return u.Host
 		}
@@ -87,6 +106,7 @@ func (c ChannelConfig) Target(kind string) string {
 
 // Message is the content of one notification.
 type Message struct {
+	AlertID    string     `json:"alert_id"`
 	Event      string     `json:"event"`
 	Severity   string     `json:"severity"`
 	Rule       string     `json:"rule"`
@@ -108,15 +128,33 @@ func (m Message) subject() string {
 	return strings.ToUpper(m.Severity[:1]) + m.Severity[1:] + ": " + m.Text
 }
 
+// render uses a channel's template if it has one. A template failing at send time falls back to
+// the default text, because a broken template must never lose an alert.
+func (m Message) render(cfg ChannelConfig) string {
+	if cfg.Template == "" {
+		return m.subject()
+	}
+	tmpl, err := template.New("message").Parse(cfg.Template)
+	if err != nil {
+		return m.subject()
+	}
+	var b strings.Builder
+	if err := tmpl.Execute(&b, m); err != nil || b.Len() == 0 {
+		return m.subject()
+	}
+	return b.String()
+}
+
 // Sender delivers messages. Its URLs can be replaced in tests.
 type Sender struct {
-	HTTP        *http.Client
-	TelegramAPI string
+	HTTP         *http.Client
+	TelegramAPI  string
+	PagerDutyAPI string
 }
 
 // NewSender creates a Sender with a bounded timeout.
 func NewSender() *Sender {
-	return &Sender{HTTP: &http.Client{Timeout: 10 * time.Second}, TelegramAPI: "https://api.telegram.org"}
+	return &Sender{HTTP: &http.Client{Timeout: 10 * time.Second}, TelegramAPI: "https://api.telegram.org", PagerDutyAPI: "https://events.pagerduty.com"}
 }
 
 // Send delivers one message. Errors never include the URL, which can contain a secret token.
@@ -135,17 +173,44 @@ func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Mes
 		}
 		return s.post(ctx, cfg.URL, body, headers)
 	case "slack":
-		body, err := json.Marshal(map[string]string{"text": m.subject()})
+		body, err := json.Marshal(map[string]string{"text": m.render(cfg)})
 		if err != nil {
 			return err
 		}
 		return s.post(ctx, cfg.URL, body, nil)
 	case "telegram":
-		body, err := json.Marshal(map[string]string{"chat_id": cfg.ChatID, "text": "NOCOne\n" + m.subject()})
+		body, err := json.Marshal(map[string]string{"chat_id": cfg.ChatID, "text": "NOCOne\n" + m.render(cfg)})
 		if err != nil {
 			return err
 		}
 		return s.post(ctx, s.TelegramAPI+"/bot"+cfg.BotToken+"/sendMessage", body, nil)
+	case "ntfy":
+		priority := map[string]string{"critical": "urgent", "serious": "high", "warning": "default"}[m.Severity]
+		if m.Event == "resolved" {
+			priority = "low"
+		}
+		return s.post(ctx, cfg.URL, []byte(m.render(cfg)), map[string]string{"Title": "NOCOne: " + sanitizeHeader(m.Device), "Priority": priority, "Content-Type": "text/plain; charset=utf-8"})
+	case "pagerduty":
+		action := "trigger"
+		if m.Event == "resolved" {
+			action = "resolve"
+		}
+		severity := map[string]string{"critical": "critical", "serious": "error", "warning": "warning"}[m.Severity]
+		if severity == "" {
+			severity = "info"
+		}
+		body, err := json.Marshal(map[string]any{
+			"routing_key":  cfg.RoutingKey,
+			"event_action": action,
+			"dedup_key":    "nocone-" + m.AlertID, // ties the resolve to its trigger
+			"payload": map[string]string{
+				"summary": m.render(cfg), "source": m.Device, "severity": severity, "component": m.Rule,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		return s.post(ctx, s.PagerDutyAPI+"/v2/enqueue", body, nil)
 	case "email":
 		return sendEmail(ctx, cfg, m)
 	}
@@ -190,7 +255,7 @@ func sendEmail(ctx context.Context, cfg ChannelConfig, m Message) error {
 	recipients := strings.FieldsFunc(cfg.To, func(r rune) bool { return r == ',' || r == ';' || r == ' ' })
 	body := fmt.Sprintf("Device: %s\nRule: %s\nStarted: %s\n\n%s\n", m.Device, m.Rule, m.StartedAt.UTC().Format(time.RFC1123), m.Text)
 	msg := "From: " + cfg.From + "\r\nTo: " + strings.Join(recipients, ", ") +
-		"\r\nSubject: " + mime.QEncoding.Encode("utf-8", sanitizeHeader(m.subject())) +
+		"\r\nSubject: " + mime.QEncoding.Encode("utf-8", sanitizeHeader(m.render(cfg))) +
 		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
 		strings.ReplaceAll(body, "\n", "\r\n")
@@ -262,20 +327,20 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 				UPDATE notifications x SET next_attempt_at = now() + interval '2 minutes', attempts = x.attempts + 1
 				FROM due WHERE x.id = due.id RETURNING x.*
 			)
-			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, c.attempts, c.event,
-			       a.severity, r.name, a.device_id::text, `+deviceLabel+`, a.message, a.started_at, a.fired_at, a.resolved_at
+			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, c.attempts, c.event, a.id::text,
+			       a.severity, r.name, COALESCE(a.device_id::text, ''), COALESCE(`+deviceLabel+`, 'Service check'), a.message, a.started_at, a.fired_at, a.resolved_at
 			FROM claimed c
 			JOIN notification_channels ch ON ch.id = c.channel_id
 			JOIN alerts a ON a.id = c.alert_id
 			JOIN alert_rules r ON r.id = a.rule_id
-			JOIN devices d ON d.id = a.device_id`)
+			LEFT JOIN devices d ON d.id = a.device_id`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var d delivery
-			if err := rows.Scan(&d.id, &d.tenantID, &d.channelID, &d.kind, &d.sealed, &d.attempts, &d.msg.Event,
+			if err := rows.Scan(&d.id, &d.tenantID, &d.channelID, &d.kind, &d.sealed, &d.attempts, &d.msg.Event, &d.msg.AlertID,
 				&d.msg.Severity, &d.msg.Rule, &d.msg.DeviceID, &d.msg.Device, &d.msg.Text, &d.msg.StartedAt, &d.msg.FiredAt, &d.msg.ResolvedAt); err != nil {
 				return err
 			}

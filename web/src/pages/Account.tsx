@@ -1,8 +1,10 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { BrandMark, Wordmark } from '../components/Brand'
 import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
+import { ago } from '../lib/format'
+import type { APIToken } from '../lib/types'
 
 const ROLE: Record<User['role'], string> = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' }
 
@@ -137,6 +139,52 @@ function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void 
   )
 }
 
+function TokensCard({ user }: { user: User }) {
+  const queryClient = useQueryClient()
+  const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<APIToken[]>('/account/tokens') })
+  const [name, setName] = useState('')
+  const [readOnly, setReadOnly] = useState(true)
+  const [days, setDays] = useState('90')
+  const [created, setCreated] = useState('')
+  const [error, setError] = useState('')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['tokens'] })
+  const create = useMutation({
+    mutationFn: () => api.post<{ token: string }>('/account/tokens', { name, read_only: readOnly, days: Number(days) }),
+    onSuccess: result => { setCreated(result.token); setName(''); setError(''); refresh() },
+    onError: e => setError(e.message),
+  })
+  const revoke = useMutation({ mutationFn: (id: string) => api.delete(`/account/tokens/${id}`), onSettled: refresh })
+  return (
+    <Card title="API tokens" note="For scripts and integrations">
+      <div className="form">
+        {error && <div className="flash" role="alert">{error}</div>}
+        {created && <div className="warn" role="status">Copy this token now. It won't be shown again.<code className="code-key mono">{created}</code></div>}
+        {!!tokens.data?.length && (
+          <div className="tbl"><table>
+            <thead><tr><th>Name</th><th>Access</th><th>Expires</th><th>Last used</th><th /></tr></thead>
+            <tbody>{tokens.data.map(t => (
+              <tr key={t.id}>
+                <td>{t.name}</td><td>{t.read_only ? 'Read only' : 'Read and write'}</td>
+                <td className="nw">{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : 'Never'}</td>
+                <td className="nw">{ago(t.last_used_at)}</td>
+                <td className="num"><button className="btn small danger" disabled={revoke.isPending} onClick={() => revoke.mutate(t.id)}>Revoke</button></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+        <form className="form" onSubmit={e => { e.preventDefault(); setError(''); setCreated(''); create.mutate() }}>
+          <div className="row">
+            <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+            <label className="field">Expires in (days)<input className="input" required type="number" min={0} max={3650} value={days} onChange={e => setDays(e.target.value)} /></label>
+          </div>
+          {user.role !== 'viewer' && <label className="check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read only</label>}
+          <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Create token</button></div>
+        </form>
+      </div>
+    </Card>
+  )
+}
+
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   usePageTitle('Your account')
   return (
@@ -145,6 +193,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
       <div className="stack">
         <Card title="Change password"><PasswordForm onDone={onChanged} submitLabel="Change password" /></Card>
         <TwoFactorCard user={user} onChanged={onChanged} />
+        <TokensCard user={user} />
       </div>
     </>
   )

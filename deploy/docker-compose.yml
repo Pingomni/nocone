@@ -1,0 +1,33 @@
+# Small-site install. Written for release, but not yet run: this machine has no Docker.
+# Before starting: set POSTGRES_PASSWORD and create ./secret.key (32 random bytes, base64).
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nocone
+      POSTGRES_DB: nocone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql/data]
+  victoria:
+    image: victoriametrics/victoria-metrics:v1.155.0
+    restart: unless-stopped
+    command: ["-storageDataPath=/storage", "-retentionPeriod=13"]
+    volumes: [victoria:/storage]
+  nocone:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    restart: unless-stopped
+    depends_on: [postgres, victoria]
+    environment:
+      NOCONE_DATABASE_URL: postgres://nocone:${POSTGRES_PASSWORD}@postgres:5432/nocone?sslmode=disable
+      NOCONE_VM_URL: http://victoria:8428
+      NOCONE_SECRET_KEY_FILE: /run/secrets/nocone_key
+      NOCONE_LISTEN: 0.0.0.0:8080
+      NOCONE_COOKIE_SECURE: "false" # put a TLS proxy in front, then set this to true
+    secrets: [nocone_key]
+    ports: ["8080:8080"]
+secrets:
+  nocone_key: {file: ./secret.key}
+volumes:
+  postgres:
+  victoria:

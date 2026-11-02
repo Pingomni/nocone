@@ -15,16 +15,22 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/api"
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/config"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/housekeeping"
+	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/profile"
@@ -165,22 +171,40 @@ func runServer(ctx context.Context) error {
 	}
 	metricsClient := metrics.New(cfg.VictoriaURL)
 	devices := device.NewStore(pool, box)
-	pollerDone := make(chan struct{})
-	go func() {
-		defer close(pollerDone)
-		poller.New(pool, box, metricsClient, poller.Options{Library: library}).Run(ctx)
-	}()
-	defer func() { <-pollerDone }()
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	start := func(enabled bool, fn func()) {
+		if !enabled {
+			return
+		}
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			fn()
+		}()
+	}
 	sender := alert.NewSender()
-	go alert.NewEngine(pool).Run(ctx)
-	go alert.NewNotifier(pool, box, sender).Run(ctx)
-
+	checker := checks.NewService(pool)
+	start(cfg.Roles["poller"], func() { poller.New(pool, box, metricsClient, poller.Options{Library: library}).Run(ctx) })
+	start(cfg.Roles["alerts"], func() { alert.NewEngine(pool).Run(ctx) })
+	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
+	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
+	start(cfg.Roles["checks"], func() { checker.Run(ctx) })
+	if cfg.Roles["ingest"] {
+		startIngest(ctx, cfg, pool, box, &workers)
+	}
+	if !cfg.Roles["api"] {
+		slog.Info("worker started without the API", "roles", cfg.Roles)
+		<-ctx.Done()
+		return nil
+	}
 	apiServer := api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui)
 	apiServer.TrustProxies(cfg.TrustedProxies)
 	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
 	finder := discovery.New(ctx, pool, devices, poller.Test)
 	defer finder.Wait()
 	apiServer.UseDiscovery(finder, library)
+	apiServer.UseChecks(checker)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           apiServer.Handler(),
@@ -205,6 +229,63 @@ func runServer(ctx context.Context) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, workers *sync.WaitGroup) {
+	resolver := ingest.NewResolver(pool)
+	syslog := ingest.NewSyslog(pool, resolver)
+	serve := func(name string, run func() error) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			if err := run(); err != nil {
+				slog.Error("listener stopped", "listener", name, "error", err)
+			}
+		}()
+	}
+	if cfg.SyslogUDP != "" || cfg.SyslogTCP != "" || cfg.SyslogTLS != "" {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			syslog.Writer(ctx)
+		}()
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := ingest.DropOldPartitions(ctx, pool, 30*24*time.Hour, time.Now()); err != nil && ctx.Err() == nil {
+						slog.Error("drop old syslog", "error", err)
+					}
+				}
+			}
+		}()
+	}
+	if cfg.SyslogUDP != "" {
+		serve("syslog-udp", func() error { return syslog.ServeUDP(ctx, cfg.SyslogUDP) })
+	}
+	if cfg.SyslogTCP != "" {
+		serve("syslog-tcp", func() error { return syslog.ServeTCP(ctx, cfg.SyslogTCP, nil) })
+	}
+	if cfg.SyslogTLS != "" {
+		cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+		if err != nil {
+			slog.Error("load certificate for syslog", "error", err)
+		} else {
+			serve("syslog-tls", func() error {
+				return syslog.ServeTCP(ctx, cfg.SyslogTLS, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+			})
+		}
+	}
+	if cfg.TrapListen != "" {
+		traps := ingest.NewTraps(pool, box, resolver)
+		serve("traps", func() error { return traps.Serve(ctx, cfg.TrapListen) })
+	}
 }
 
 func cleanupLoop(ctx context.Context, svc *auth.Service) {
