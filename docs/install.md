@@ -26,15 +26,23 @@ The last command prints a generated password once. **Back up `/etc/nocone/secret
 
 ## Back up and restore
 
-Tested on 2026-11-02 against the development database, including a restore into an empty database.
+Backups need a database role that bypasses row-level security, because the application's own role can't read tenant rows without a tenant set. A dump made with the application's role fails. Create the role once:
 
-```bash
-source /etc/nocone/nocone.env   # with variables exported
-scripts/backup.sh /var/backups/nocone
-scripts/restore.sh /var/backups/nocone/nocone-TIMESTAMP "$NEW_DATABASE_URL"
+```sql
+CREATE ROLE nocone_backup LOGIN PASSWORD '...' BYPASSRLS;
+GRANT pg_read_all_data TO nocone_backup;
 ```
 
-The script records a VictoriaMetrics snapshot name. Graph history lives in that snapshot, under VictoriaMetrics' data folder, so copy it elsewhere too.
+```bash
+export NOCONE_BACKUP_DATABASE_URL='postgres://nocone_backup:...@127.0.0.1:5432/nocone'
+scripts/backup.sh /var/backups/nocone
+# Into an empty database, as a superuser, on a server where the nocone role exists:
+scripts/restore.sh /var/backups/nocone/nocone-TIMESTAMP "$ADMIN_DATABASE_URL"
+```
+
+Restoring into an empty database was tested on 2026-11-03, including signing in and reading stored device credentials afterwards. The script stops with an error if a dump looks incomplete.
+
+The script records a VictoriaMetrics snapshot name. Graph history lives in that snapshot, under VictoriaMetrics' data folder, so copy it elsewhere too. Restoring graph history hasn't been tested.
 
 ## Upgrade
 
