@@ -1,0 +1,349 @@
+package alert
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"net/smtp"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/secret"
+)
+
+const maxAttempts = 10
+
+// ChannelConfig holds a channel's settings, including secrets. It is encrypted at rest.
+type ChannelConfig struct {
+	URL      string `json:"url,omitempty"`    // webhook, slack
+	Secret   string `json:"secret,omitempty"` // webhook signing secret
+	BotToken string `json:"bot_token,omitempty"`
+	ChatID   string `json:"chat_id,omitempty"`
+	SMTPHost string `json:"smtp_host,omitempty"`
+	SMTPPort int    `json:"smtp_port,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+}
+
+// Validate checks the settings for a kind of channel, with messages fit for a form.
+func (c ChannelConfig) Validate(kind string) error {
+	switch kind {
+	case "webhook", "slack":
+		u, err := url.Parse(c.URL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return errors.New("enter a full URL starting with https://")
+		}
+	case "telegram":
+		if c.BotToken == "" || c.ChatID == "" {
+			return errors.New("enter the bot token and chat ID")
+		}
+	case "email":
+		if c.SMTPHost == "" || c.From == "" || c.To == "" {
+			return errors.New("enter the mail server, from and to addresses")
+		}
+		if c.SMTPPort < 0 || c.SMTPPort > 65535 {
+			return errors.New("mail server port must be between 1 and 65535")
+		}
+		if strings.ContainsAny(c.From+c.To, "\r\n") {
+			return errors.New("addresses can't contain line breaks")
+		}
+	default:
+		return errors.New("choose a channel type")
+	}
+	return nil
+}
+
+// Target returns a label for the channel that is safe to display, with no secrets.
+func (c ChannelConfig) Target(kind string) string {
+	switch kind {
+	case "webhook", "slack":
+		if u, err := url.Parse(c.URL); err == nil {
+			return u.Host
+		}
+	case "telegram":
+		return "Chat " + c.ChatID
+	case "email":
+		return c.To
+	}
+	return ""
+}
+
+// Message is the content of one notification.
+type Message struct {
+	Event      string     `json:"event"`
+	Severity   string     `json:"severity"`
+	Rule       string     `json:"rule"`
+	DeviceID   string     `json:"device_id"`
+	Device     string     `json:"device"`
+	Text       string     `json:"message"`
+	StartedAt  time.Time  `json:"started_at"`
+	FiredAt    *time.Time `json:"fired_at,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+}
+
+func (m Message) subject() string {
+	if m.Event == "resolved" {
+		return "Resolved: " + m.Text
+	}
+	return strings.ToUpper(m.Severity[:1]) + m.Severity[1:] + ": " + m.Text
+}
+
+// Sender delivers messages. Its URLs can be replaced in tests.
+type Sender struct {
+	HTTP        *http.Client
+	TelegramAPI string
+}
+
+// NewSender creates a Sender with a bounded timeout.
+func NewSender() *Sender {
+	return &Sender{HTTP: &http.Client{Timeout: 10 * time.Second}, TelegramAPI: "https://api.telegram.org"}
+}
+
+// Send delivers one message. Errors never include the URL, which can contain a secret token.
+func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Message) error {
+	switch kind {
+	case "webhook":
+		body, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		headers := map[string]string{}
+		if cfg.Secret != "" {
+			mac := hmac.New(sha256.New, []byte(cfg.Secret))
+			mac.Write(body)
+			headers["X-NOCOne-Signature"] = "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		}
+		return s.post(ctx, cfg.URL, body, headers)
+	case "slack":
+		body, err := json.Marshal(map[string]string{"text": m.subject()})
+		if err != nil {
+			return err
+		}
+		return s.post(ctx, cfg.URL, body, nil)
+	case "telegram":
+		body, err := json.Marshal(map[string]string{"chat_id": cfg.ChatID, "text": "NOCOne\n" + m.subject()})
+		if err != nil {
+			return err
+		}
+		return s.post(ctx, s.TelegramAPI+"/bot"+cfg.BotToken+"/sendMessage", body, nil)
+	case "email":
+		return sendEmail(ctx, cfg, m)
+	}
+	return fmt.Errorf("unknown channel type %q", kind)
+}
+
+func (s *Sender) post(ctx context.Context, target string, body []byte, headers map[string]string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("invalid address")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "NOCOne")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	res, err := s.HTTP.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err // drop the URL
+		}
+		return fmt.Errorf("request failed: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		return fmt.Errorf("the server answered with status %d", res.StatusCode)
+	}
+	return nil
+}
+
+func sendEmail(ctx context.Context, cfg ChannelConfig, m Message) error {
+	port := cfg.SMTPPort
+	if port == 0 {
+		port = 587
+	}
+	addr := net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(port))
+	var auth smtp.Auth
+	if cfg.Username != "" {
+		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.SMTPHost)
+	}
+	recipients := strings.FieldsFunc(cfg.To, func(r rune) bool { return r == ',' || r == ';' || r == ' ' })
+	body := fmt.Sprintf("Device: %s\nRule: %s\nStarted: %s\n\n%s\n", m.Device, m.Rule, m.StartedAt.UTC().Format(time.RFC1123), m.Text)
+	msg := "From: " + cfg.From + "\r\nTo: " + strings.Join(recipients, ", ") +
+		"\r\nSubject: " + mime.QEncoding.Encode("utf-8", sanitizeHeader(m.subject())) +
+		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) +
+		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
+		strings.ReplaceAll(body, "\n", "\r\n")
+	// net/smtp has no context support, so cancellation is handled by running it aside.
+	done := make(chan error, 1)
+	go func() { done <- smtp.SendMail(addr, auth, cfg.From, recipients, []byte(msg)) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(30 * time.Second):
+		return errors.New("the mail server didn't respond in time")
+	}
+}
+
+func sanitizeHeader(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+}
+
+// Notifier delivers the outbox.
+type Notifier struct {
+	pool   *pgxpool.Pool
+	box    *secret.Box
+	sender *Sender
+}
+
+// NewNotifier creates a Notifier.
+func NewNotifier(pool *pgxpool.Pool, box *secret.Box, sender *Sender) *Notifier {
+	return &Notifier{pool: pool, box: box, sender: sender}
+}
+
+// Run delivers due notifications every 5 seconds until ctx is cancelled.
+func (n *Notifier) Run(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := n.Deliver(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("deliver notifications", "error", err)
+			}
+		}
+	}
+}
+
+type delivery struct {
+	id                  int64
+	tenantID, channelID string
+	kind                string
+	sealed              []byte
+	attempts            int
+	msg                 Message
+}
+
+// Deliver sends everything that is due. Each row is claimed by moving its next attempt into
+// the future, so a crash mid-send means a later retry and never a lost message.
+func (n *Notifier) Deliver(ctx context.Context) error {
+	var items []delivery
+	err := db.AsSystem(ctx, n.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			WITH due AS (
+				SELECT id FROM notifications
+				WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()
+				ORDER BY next_attempt_at LIMIT 50 FOR UPDATE SKIP LOCKED
+			), claimed AS (
+				UPDATE notifications x SET next_attempt_at = now() + interval '2 minutes', attempts = x.attempts + 1
+				FROM due WHERE x.id = due.id RETURNING x.*
+			)
+			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, c.attempts, c.event,
+			       a.severity, r.name, a.device_id::text, `+deviceLabel+`, a.message, a.started_at, a.fired_at, a.resolved_at
+			FROM claimed c
+			JOIN notification_channels ch ON ch.id = c.channel_id
+			JOIN alerts a ON a.id = c.alert_id
+			JOIN alert_rules r ON r.id = a.rule_id
+			JOIN devices d ON d.id = a.device_id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d delivery
+			if err := rows.Scan(&d.id, &d.tenantID, &d.channelID, &d.kind, &d.sealed, &d.attempts, &d.msg.Event,
+				&d.msg.Severity, &d.msg.Rule, &d.msg.DeviceID, &d.msg.Device, &d.msg.Text, &d.msg.StartedAt, &d.msg.FiredAt, &d.msg.ResolvedAt); err != nil {
+				return err
+			}
+			items = append(items, d)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return err
+	}
+	for _, d := range items {
+		sendErr := n.sendOne(ctx, d)
+		if err := n.record(ctx, d, sendErr); err != nil {
+			slog.Error("record notification", "id", d.id, "error", err)
+		}
+	}
+	return nil
+}
+
+func (n *Notifier) sendOne(ctx context.Context, d delivery) error {
+	cfg, err := openChannelConfig(n.box, d.sealed, d.channelID)
+	if err != nil {
+		return errors.New("stored channel settings can't be read")
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	return n.sender.Send(sendCtx, d.kind, cfg, d.msg)
+}
+
+func (n *Notifier) record(ctx context.Context, d delivery, sendErr error) error {
+	return db.InTenant(ctx, n.pool, d.tenantID, func(tx pgx.Tx) error {
+		if sendErr == nil {
+			if _, err := tx.Exec(ctx, `UPDATE notifications SET sent_at = now() WHERE id = $1`, d.id); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE notification_channels SET last_sent_at = now(), last_error = '' WHERE id = $1`, d.channelID)
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE notification_channels SET last_error = $2 WHERE id = $1`, d.channelID, truncateError(sendErr.Error())); err != nil {
+			return err
+		}
+		if d.attempts >= maxAttempts {
+			_, err := tx.Exec(ctx, `UPDATE notifications SET failed_at = now() WHERE id = $1`, d.id)
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE notifications SET next_attempt_at = now() + $2 * interval '1 second' WHERE id = $1`, d.id, backoffSeconds(d.attempts))
+		return err
+	})
+}
+
+// backoffSeconds doubles from 30 seconds up to an hour.
+func backoffSeconds(attempts int) int {
+	seconds := 30
+	for i := 1; i < attempts && seconds < 3600; i++ {
+		seconds *= 2
+	}
+	return min(seconds, 3600)
+}
+
+func truncateError(s string) string {
+	if len(s) > 300 {
+		return s[:300]
+	}
+	return s
+}
+
+func openChannelConfig(box *secret.Box, sealed []byte, channelID string) (ChannelConfig, error) {
+	var cfg ChannelConfig
+	plain, err := box.Open(sealed, "channel:"+channelID)
+	if err != nil {
+		return cfg, err
+	}
+	return cfg, json.Unmarshal(plain, &cfg)
+}

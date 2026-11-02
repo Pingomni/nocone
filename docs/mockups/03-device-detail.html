@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Device Detail Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Ctitle%3ENOCOne%3C/title%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%2264%22%20y2%3D%2264%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%230d7f78%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23155e75%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url%28%23g%29%22/%3E%3Cg%20transform%3D%22translate%288.3%208.3%29%20scale%28.74%29%22%3E%3Cpath%20d%3D%22M9%2013L31%2032M9%2051L31%2032M9%2032H57%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%227%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Ccircle%20cx%3D%229%22%20cy%3D%2213%22%20r%3D%225%22%20fill%3D%22%23fff%22/%3E%3Ccircle%20cx%3D%229%22%20cy%3D%2232%22%20r%3D%225%22%20fill%3D%22%23fff%22/%3E%3Ccircle%20cx%3D%229%22%20cy%3D%2251%22%20r%3D%225%22%20fill%3D%22%23fff%22/%3E%3Ccircle%20cx%3D%2257%22%20cy%3D%2232%22%20r%3D%226%22%20fill%3D%22%235eead4%22/%3E%3C/g%3E%3C/svg%3E"><style>:root{color-scheme:light;--page:#f3f4f6;--surface:#ffffff;--raise:#f2f6fc;--ink:#0f141a;--ink2:#525d6b;--muted:#646e7c;--axis:#646e7c;--grid:#e3e6eb;--base:#cdd3db;--ring:rgba(15,20,26,.10);--up:#127a3f;--series-1:#0d9488;--series-2:#eb6834;--series-3:#6250d6;--track:#b3e3dd;--accent:#0d7f78;--accent-wash:#e6f6f4;--neutral:#cdd3db;--good:#16a34a;--warning:#eab55a;--serious:#d97706;--critical:#c8281d}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){color-scheme:dark;--page:#0f1318;--surface:#171c23;--raise:#212833;--ink:#eef1f5;--ink2:#a3adbb;--muted:#848f9e;--axis:#848f9e;--grid:#2a313b;--base:#3a4350;--ring:rgba(255,255,255,.10);--up:#5ccf8c;--series-1:#14a899;--series-2:#d95926;--series-3:#9085e9;--track:#0f4f4b;--accent:#2dd4bf;--accent-wash:rgba(45,212,191,.14);--neutral:#3a4350;--good:#22a05a;--warning:#eab55a;--serious:#d97706;--critical:#c9372c}}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0f1318;--surface:#171c23;--raise:#212833;--ink:#eef1f5;--ink2:#a3adbb;--muted:#848f9e;--axis:#848f9e;--grid:#2a313b;--base:#3a4350;--ring:rgba(255,255,255,.10);--up:#5ccf8c;--series-1:#14a899;--series-2:#d95926;--series-3:#9085e9;--track:#0f4f4b;--accent:#2dd4bf;--accent-wash:rgba(45,212,191,.14);--neutral:#3a4350;--good:#22a05a;--warning:#eab55a;--serious:#d97706;--critical:#c9372c}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,Roboto,"Helvetica Neue",Arial,sans-serif}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:20px;padding:10px 24px;background:var(--surface);border-bottom:1px solid var(--ring)}
+.brand{font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.nav{display:flex;gap:2px;min-width:0;overflow-x:auto;flex:1;scrollbar-width:none}
+.nav a{padding:6px 12px;border-radius:6px;color:var(--ink2);text-decoration:none;white-space:nowrap}
+.nav a:hover{background:var(--raise)}
+.nav a.on{background:var(--accent-wash);color:var(--ink);font-weight:550}
+.search{width:220px;padding:6px 10px;border:1px solid var(--ring);border-radius:6px;background:var(--page)}
+.btn{padding:6px 12px;border:1px solid var(--ring);border-radius:6px;background:var(--surface);cursor:pointer;white-space:nowrap;text-decoration:none;display:inline-block}
+.btn:hover{background:var(--raise)}
+.btn.small{padding:2px 8px;font-size:12px;color:var(--ink2)}
+.chip{font-size:12px;color:var(--ink2);border:1px solid var(--ring);border-radius:99px;padding:2px 9px;white-space:nowrap}
+main{max-width:1680px;margin:0 auto;padding:20px 24px 40px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
+.head h1{font-size:22px;line-height:1.2;margin:0 auto 0 0;font-weight:620;letter-spacing:-.015em}
+.head .sub{display:block;font-size:13px;font-weight:400;color:var(--ink2);letter-spacing:0;margin-top:4px}
+select.btn{appearance:auto}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}.s5{grid-column:span 5}.s6{grid-column:span 6}.s7{grid-column:span 7}.s8{grid-column:span 8}.s9{grid-column:span 9}.s12{grid-column:span 12}
+.card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;padding:16px;min-width:0}
+.card-head{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.card-head h2{font-size:14px;font-weight:600;margin:0 auto 0 0}
+.card-head .note{font-size:12px;color:var(--muted)}
+.tile .label{font-size:13px;color:var(--ink2)}
+.tile .value{font-size:28px;font-weight:620;line-height:1.2;margin:4px 0 2px;letter-spacing:-.015em}
+.tile .value small{font-size:14px;font-weight:450;color:var(--ink2);letter-spacing:0}
+.tile .delta{font-size:12px;color:var(--ink2)}
+.delta .up{color:var(--up);font-weight:550}
+.spark{margin-top:8px;height:32px}
+.hero .value{font-size:56px;font-weight:640;line-height:1.05;margin:8px 0 6px;letter-spacing:-.03em}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2);margin-bottom:8px}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.legend i.sq{height:10px;width:10px;border-radius:3px}
+.plot{position:relative}
+.plot svg{display:block;width:100%;overflow:visible}
+.axis{font-size:11px;fill:var(--axis);font-variant-numeric:tabular-nums}
+.endlabel{font-size:12px;fill:var(--ink);font-weight:550;font-variant-numeric:tabular-nums}
+.caplabel{font-size:11px;fill:var(--ink2);font-variant-numeric:tabular-nums}
+.tbl-wrap{overflow-x:auto}
+.chart-table{max-height:240px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--grid);white-space:nowrap}
+td{padding:8px 10px 8px 0;border-bottom:1px solid var(--grid);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--accent-wash)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.strong{font-weight:550}.dim{color:var(--ink2)}.nw{white-space:nowrap}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.sev{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sev i{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font:700 11px/1 system-ui,sans-serif;color:#fff}
+.sev.critical i{background:var(--critical)}.sev.serious i{background:var(--serious)}.sev.warning i{background:var(--warning);color:#0b0b0b}.sev.good i{background:var(--good)}.sev.off i{background:var(--neutral)}
+.bars{display:grid;gap:10px}
+.bar-row{display:grid;grid-template-columns:minmax(90px,170px) 1fr 62px;align-items:center;gap:10px;font-size:13px;border-radius:4px}
+.bar-row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-row .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.bar-track{height:12px;position:relative}
+.bar-fill{position:absolute;inset:0 auto 0 0;border-radius:0 4px 4px 0;background:var(--series-1)}
+.meter{height:6px;background:var(--track);border-radius:3px;min-width:60px;overflow:hidden}
+.meter span{display:block;height:100%;border-radius:3px;background:var(--series-1)}
+.meter.warning span{background:var(--warning)}.meter.serious span{background:var(--serious)}.meter.critical span{background:var(--critical)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--grid);margin-bottom:14px;overflow-x:auto;scrollbar-width:none}
+.tabs a{padding:8px 12px;color:var(--ink2);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+.tabs a.on{color:var(--ink);font-weight:550;border-color:var(--accent)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 20px;margin:0}
+.facts dt{font-size:12px;color:var(--muted)}.facts dd{margin:1px 0 0;font-weight:500}
+.ports{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:4px}
+.port{aspect-ratio:1;border-radius:3px;display:grid;place-items:center;font-size:10px;font-weight:700;color:#fff;border:0;padding:0;cursor:default}
+.port.up{background:var(--good)}.port.down{background:var(--critical)}.port.off{background:var(--neutral)}
+.events{list-style:none;margin:0;padding:0}
+.events li{display:grid;grid-template-columns:48px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--grid);font-size:13px}
+.events li:last-child{border:0}.events time{color:var(--muted);font-variant-numeric:tabular-nums}
+#tip{position:fixed;z-index:20;pointer-events:none;background:var(--surface);border:1px solid var(--ring);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);padding:8px 10px;font-size:12px;display:none;min-width:130px}
+#tip b{display:block;font-weight:600;margin-bottom:4px}
+#tip div{display:flex;align-items:center;gap:6px;color:var(--ink2);font-variant-numeric:tabular-nums}
+#tip div span{margin-left:auto;padding-left:14px;color:var(--ink);font-weight:550}
+#tip i{width:8px;height:8px;border-radius:50%}
+@media (max-width:1100px){.s2,.s3{grid-column:span 6}.s4,.s5,.s6,.s7,.s8,.s9{grid-column:span 12}.search{display:none}}
+@media (max-width:700px){.grid>*{grid-column:span 12}.top{padding:10px 16px;gap:10px;flex-wrap:wrap}.nav{order:3;flex-basis:100%}.brand{margin-right:auto}main{padding:16px 16px 32px}.hero .value{font-size:48px}.ports{grid-template-columns:repeat(12,minmax(0,1fr))}.bar-row{grid-template-columns:118px 1fr 48px}}
+
+.top{background:#151b24!important;border-bottom-color:#151b24!important;color:#c3cad5}
+.top .nav a{color:#c3cad5}
+.top .nav a:hover{background:rgba(255,255,255,.06)}
+.top .nav a.on{background:rgba(255,255,255,.1);color:#fff;box-shadow:inset 0 -2px 0 #2dd4bf;border-radius:6px 6px 0 0}
+.top .chip{color:#c3cad5;border-color:rgba(255,255,255,.18)}
+.top .btn{background:transparent;color:#eef1f5;border-color:rgba(255,255,255,.22)}
+.top .btn:hover{background:rgba(255,255,255,.08)}
+.top .search{background:rgba(255,255,255,.06);color:#fff;border-color:rgba(255,255,255,.14)}
+.top .search::placeholder{color:#a3adbb}
+.brand{display:inline-flex;align-items:center;gap:9px;color:#fff;font-weight:700;font-size:16px;letter-spacing:-.01em;text-decoration:none}
+.brand svg{width:28px;height:28px;flex:none}
+.brand em{font-style:normal;color:#2dd4bf}
+.btn.primary{background:var(--accent);color:#fff}
+</style></head><body>
+<header class="top"><a class="brand" href="#" aria-label="NOCOne home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0d7f78"/><stop offset="1" stop-color="#155e75"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><g transform="translate(8.3 8.3) scale(.74)"><path d="M9 13L31 32M9 51L31 32M9 32H57" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="13" r="5" fill="#fff"/><circle cx="9" cy="32" r="5" fill="#fff"/><circle cx="9" cy="51" r="5" fill="#fff"/><circle cx="57" cy="32" r="6" fill="#5eead4"/></g></svg><span>NOC<em>One</em></span></a><nav class="nav" aria-label="Main"><a href="#">Overview</a><a href="#" class=on>Devices</a><a href="#">Alerts</a><a href="#">Topology</a><a href="#">Reports</a><a href="#">Settings</a></nav>
+<input class="search" type="search" placeholder="Search devices, ports, IPs" aria-label="Search">
+<span class="chip">Mockup · sample data</span><button class="btn" id="theme"></button></header>
+<main><!-- meta: title=Device Detail Mockup; theme=light; active=Devices -->
+<div class="head"><h1><span class="mono" style="font-size:21px;font-weight:600">fra-core-rtr-01</span><span class="sub">Core router · Juniper MX480 · Frankfurt, DC2 row 4</span></h1>
+<span id="dev-status"></span><button class="btn">Acknowledge</button><button class="btn">Maintenance</button><button class="btn">Edit</button></div>
+<nav class="tabs" aria-label="Device sections"><a class="on" href="#">Overview</a><a href="#">Ports</a><a href="#">Health</a><a href="#">Routing</a><a href="#">Inventory</a><a href="#">Logs</a><a href="#">Alerts</a><a href="#">Config</a></nav>
+<div class="grid">
+  <section class="card s12"><dl class="facts"><div><dt>Management IP</dt><dd class="mono">10.20.0.11</dd></div><div><dt>Software</dt><dd>Junos 23.4R2</dd></div><div><dt>Uptime</dt><dd>142 days 6 h</dd></div><div><dt>Collector</dt><dd>fra-collector-1</dd></div><div><dt>Protocols</dt><dd>SNMPv3, gNMI</dd></div><div><dt>Last polled</dt><dd>14:30:12, 1.8 s</dd></div></dl></section>
+
+  <section class="card tile s3"><div class="label">CPU, routing engine</div><div class="value"><span id="v-cpu"></span></div><div class="delta">Last 24 hours</div><div class="spark" id="s-cpu"></div></section>
+  <section class="card tile s3"><div class="label">Memory</div><div class="value"><span id="v-mem"></span></div><div class="delta">Last 24 hours</div><div class="spark" id="s-mem"></div></section>
+  <section class="card tile s3"><div class="label">Inbound traffic</div><div class="value"><span id="v-in"></span> <small>Gbps</small></div><div class="delta">Last 24 hours</div><div class="spark" id="s-in"></div></section>
+  <section class="card tile s3"><div class="label">Hottest sensor</div><div class="value"><span id="v-tmp"></span> <small>°C</small></div><div class="delta">FPC 0, limit 75 °C</div><div class="spark" id="s-tmp"></div></section>
+
+  <section class="card s8"><div class="card-head"><h2>Device traffic</h2><span class="note">All ports, Gbps · 60 s polling</span></div><div id="traffic"></div></section>
+  <section class="card s4"><div class="card-head"><h2>Active alerts</h2><span class="note">3</span></div><div id="dev-alerts"></div>
+    <div class="card-head" style="margin:18px 0 4px"><h2>Recent events</h2></div><ul class="events">
+    <li><time>14:16</time><span>xe-0/0/0 inbound use rose above 80%</span></li>
+    <li><time>13:51</time><span>BGP peer AS174 changed from Established to Idle</span></li>
+    <li><time>11:08</time><span>ge-1/0/7 went down</span></li>
+    <li><time>09:42</time><span>Configuration changed by a.khan, commit 8f21c</span></li></ul></section>
+
+  <section class="card s8"><div class="card-head"><h2>Busiest ports</h2><span class="note">6 of 48, by peak use</span><a class="btn small" href="#">All ports</a></div><div id="ports-table"></div></section>
+  <section class="card s4"><div class="card-head"><h2>Port status</h2><span class="note">48 ports</span></div>
+    <div class="legend"><span><i class="sq" style="background:var(--good)"></i>44 up</span><span><i class="sq" style="background:var(--critical)"></i>1 down</span><span><i class="sq" style="background:var(--neutral)"></i>3 disabled</span></div>
+    <div class="ports" id="ports" role="img" aria-label="44 ports up, 1 down, 3 disabled"></div>
+    <div class="card-head" style="margin:20px 0 8px"><h2>Sensors</h2></div><div id="sensors"></div></section>
+
+  <section class="card s12"><div class="card-head"><h2>BGP peers</h2><span class="note">3 of 4 established</span></div><div id="bgp"></div></section>
+</div>
+<script>
+window.page=()=>{
+$('dev-status').innerHTML=sev('good','Up');
+const labels=hours(96,870);
+const cpu=diurnal(5,96,31,6,6,34),mem=diurnal(7,96,60,1,1,61),tmp=diurnal(11,96,45,2,1,47),inb=diurnal(23,96,15,3.5,1.6,18.4),out=diurnal(29,96,10,2.2,1.2,12.1);
+$('v-cpu').textContent=cpu.at(-1)+'%';$('v-mem').textContent=mem.at(-1)+'%';$('v-in').textContent=inb.at(-1);$('v-tmp').textContent=tmp.at(-1);
+sparkline('s-cpu',cpu);sparkline('s-mem',mem);sparkline('s-in',inb);sparkline('s-tmp',tmp);
+lineChart('traffic',{title:'Device traffic',labels,fmt:v=>v.toFixed(1)+' Gbps',tick:v=>v.toFixed(0),area:true,endLabels:true,h:306,yMax:20,series:[{name:'Inbound',color:'var(--series-1)',values:inb},{name:'Outbound',color:'var(--series-2)',values:out}]});
+table('dev-alerts',[{h:'Severity',f:r=>sev(r.s)},{h:'Problem',f:r=>r.p},{h:'For',num:1,f:r=>r.t}],[
+ {s:'serious',p:'BGP peer AS174 down',t:'39 min'},{s:'serious',p:'ge-1/0/7 down',t:'3 h 22 min'},{s:'warning',p:'xe-0/0/0 inbound use above 80%',t:'14 min'}]);
+const pr=[['ge-1/0/0','Metro ring to fra-agg-02',1,.9,.5,0],['xe-0/0/0','Uplink to fra-agg-01',10,8.2,5.4,0],['ge-1/0/1','Metro ring to fra-agg-03',1,.6,.4,12],['xe-0/0/1','Transit, AS3356',10,2.6,1.7,0],['xe-0/0/2','Peering LAG member',10,1.4,.8,0],['et-0/1/0','Spine to fra-core-sw-01',40,4.1,2.9,0]];
+table('ports-table',[{h:'Port',f:r=>`<span class="mono nw">${r[0]}</span>`},{h:'Description',f:r=>`<span class="dim">${r[1]}</span>`},{h:'Speed',num:1,f:r=>r[2]+' G'},{h:'In',num:1,f:r=>r[3].toFixed(1)+' G'},{h:'Out',num:1,f:r=>r[4].toFixed(1)+' G'},{h:'Peak use',num:1,f:r=>Math.round(Math.max(r[3],r[4])/r[2]*100)+'%'},{h:'',f:r=>{const p=Math.max(r[3],r[4])/r[2]*100;return meter(p,p>=90?'critical':p>=80?'serious':'')}},{h:'Errors/min',num:1,f:r=>r[5]}],pr);
+const down=[7],off=[31,46,47];
+$('ports').innerHTML=Array.from({length:48},(_,i)=>{const c=down.includes(i)?'down':off.includes(i)?'off':'up';return `<span class="port ${c}" title="Port ${i+1}: ${{up:'up',down:'down',off:'disabled'}[c]}">${c==='down'?'×':''}</span>`}).join('');
+table('sensors',[{h:'Sensor',f:r=>r[0]},{h:'Value',num:1,f:r=>r[1]},{h:'Status',f:r=>sev('good','OK')}],[['FPC 0 temperature',tmp.at(-1)+' °C'],['Power supply 1','1.84 kW'],['Fan tray speed','5,400 rpm']]);
+table('bgp',[{h:'Peer',f:r=>`<span class="mono nw">${r[0]}</span>`},{h:'AS',num:1,f:r=>r[1]},{h:'State',f:r=>r[2]?sev('good','Established'):sev('serious','Idle')},{h:'Prefixes',num:1,f:r=>r[3]},{h:'For',num:1,f:r=>r[4]}],[
+ ['198.51.100.1','AS3356',1,'1,012,480','142 d'],['198.51.100.5','AS1299',1,'1,008,912','88 d'],['203.0.113.9','AS6939',1,'214,306','31 d'],['203.0.113.17','AS174',0,'0','39 min']]);
+};
+</script>
+</main><script>const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function rng(seed){let s=seed;return()=>(s=(s*16807)%2147483647)/2147483647}
+function diurnal(seed,n,base,amp,noise,last){const r=rng(seed);const a=[];for(let i=0;i<n;i++){const h=(14.5+24*(i+1)/n)%24;a.push(+(base+amp*Math.sin((h-8)/24*2*Math.PI)+noise*(r()-.5)).toFixed(2))}if(last!=null)a[n-1]=last;return a}
+function hours(n,endMin){const a=[];for(let i=0;i<n;i++){const m=(endMin-(n-1-i)*(1440/n)+2880)%1440;a.push(String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.round(m%60)).padStart(2,'0'))}return a}
+function niceMax(v){const p=10**Math.floor(Math.log10(v||1));for(const m of[1,1.5,2,2.5,3,4,5,6,8,10])if(m*p>=v)return m*p;return 10*p}
+const tip=()=>{let t=$('tip');if(!t){t=document.createElement('div');t.id='tip';t.setAttribute('role','status');document.body.append(t)}return t};
+function showTip(html,x,y){const t=tip();t.innerHTML=html;t.style.display='block';const w=t.offsetWidth,h=t.offsetHeight;t.style.left=Math.max(8,Math.min(innerWidth-w-8,x+14))+'px';t.style.top=Math.max(8,Math.min(innerHeight-h-8,y-h-10))+'px'}
+function hideTip(){tip().style.display='none'}
+function tipHtml(title,rows){return `<b>${esc(title)}</b>`+rows.map(r=>`<div><i style="background:${r.color}"></i>${esc(r.name)}<span>${esc(r.value)}</span></div>`).join('')}
+function legend(series,sq){return series.length<2?'':`<div class="legend">${series.map(s=>`<span><i class="${sq?'sq':''}" style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>`}
+function shell(id,o,sq){const el=$(id);el.innerHTML=legend(o.series,sq)+'<div class="plot"></div><div class="chart-table" hidden></div>';
+  const tbl=el.querySelector('.chart-table');
+  tbl.innerHTML=`<table><thead><tr><th>${esc(o.labelName||'Time')}</th>${o.series.map(s=>`<th class="num">${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${o.labels.map((l,i)=>`<tr><td>${esc(l)}</td>${o.series.map(s=>`<td class="num">${s.values[i]==null?'–':esc(o.fmt(s.values[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const head=el.closest('.card').querySelector('.card-head');const b=document.createElement('button');b.className='btn small';b.textContent='Table';b.setAttribute('aria-pressed','false');
+  b.onclick=()=>{const on=tbl.hidden;tbl.hidden=!on;el.querySelector('.plot').hidden=on;b.textContent=on?'Chart':'Table';b.setAttribute('aria-pressed',on)};head.append(b);
+  return el.querySelector('.plot')}
+function observe(plot,draw){let w=0;const f=()=>{const n=plot.clientWidth;if(n&&n!==w){w=n;draw(n)}};new ResizeObserver(f).observe(plot);f()}
+function lineChart(id,o){const plot=shell(id,o);const H=o.h||230;
+  observe(plot,W=>{const l=44,r=o.endLabels&&W>520?156:14,t=12,b=24,iw=W-l-r,ih=H-t-b,n=o.labels.length;
+    const vals=o.series.flatMap(s=>s.values).filter(v=>v!=null);if(o.threshold)vals.push(o.threshold.value);
+    const ymax=o.yMax||niceMax(Math.max(...vals)*1.05),ymin=o.yMin||0;
+    const X=i=>l+iw*i/(n-1),Y=v=>t+ih*(1-(v-ymin)/(ymax-ymin));let s='';
+    const yt=o.yTicks||4;for(let k=0;k<=yt;k++){const v=ymin+(ymax-ymin)*k/yt;s+=`<line x1="${l}" x2="${l+iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(${k?'--grid':'--base'})"/><text class="axis" x="${l-8}" y="${Y(v)+4}" text-anchor="end">${esc((o.tick||o.fmt)(v))}</text>`}
+    const idx=[];if(n<=12){const st=Math.ceil((n-1)/((W<300?4:6)-1));for(let i=0;i<n;i+=st)idx.push(i)}else{const st=Math.ceil(n/(W<520?3:6));for(let i=n-1;i>=0;i-=st)idx.push(i)}
+    for(const i of idx)s+=`<text class="axis" x="${X(i)}" y="${H-6}" text-anchor="${i==0?'start':i==n-1?'end':'middle'}">${esc(o.labels[i])}</text>`;
+    if(o.threshold)s+=`<line x1="${l}" x2="${l+iw}" y1="${Y(o.threshold.value)}" y2="${Y(o.threshold.value)}" stroke="var(--critical)"/><text class="axis" style="fill:var(--ink2)" x="${l+6}" y="${Y(o.threshold.value)-5}">${esc(o.threshold.label)}</text>`;
+    o.series.forEach((se,si)=>{const pts=se.values.map((v,i)=>v==null?null:[X(i),Y(v)]);const seg=a=>a.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('');const known=pts.filter(Boolean);
+      if(si===0&&o.area&&!o.forecastFrom)s+=`<path d="${seg(known)}L${known.at(-1)[0]} ${Y(ymin)}L${known[0][0]} ${Y(ymin)}Z" fill="${se.color}" opacity=".1"/>`;
+      if(o.forecastFrom){s+=`<path d="${seg(known.slice(0,o.forecastFrom+1))}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="${seg(known.slice(o.forecastFrom))}" fill="none" stroke="${se.color}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>`}
+      else s+=`<path d="${seg(known)}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const e=known.at(-1);s+=`<circle cx="${e[0]}" cy="${e[1]}" r="4" fill="${se.color}" stroke="var(--surface)" stroke-width="2"/>`;
+      if(r>14)s+=`<text class="endlabel" x="${e[0]+10}" y="${e[1]+4}">${esc(se.name.split(' ')[0])} ${esc(o.fmt(se.values.at(-1)))}</text>`});
+    s+=`<g class="cross" visibility="hidden"><line y1="${t}" y2="${t+ih}" stroke="var(--base)"/>${o.series.map(se=>`<circle r="4" fill="${se.color}" stroke="var(--surface)" stroke-width="2"/>`).join('')}</g><rect class="hit" x="${l}" y="${t}" width="${iw}" height="${ih}" fill="transparent"/>`;
+    plot.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" tabindex="0" role="img" aria-label="${esc(o.title||'Chart')}. Use arrow keys to read values.">${s}</svg>`;
+    const svg=plot.firstChild,g=svg.querySelector('.cross');let cur=n-1;
+    const show=(i,cx,cy)=>{cur=i;g.setAttribute('visibility','visible');g.querySelector('line').setAttribute('x1',X(i));g.querySelector('line').setAttribute('x2',X(i));
+      const rows=[];[...g.querySelectorAll('circle')].forEach((c,k)=>{const v=o.series[k].values[i];c.setAttribute('visibility',v==null?'hidden':'visible');if(v!=null){c.setAttribute('cx',X(i));c.setAttribute('cy',Y(v));rows.push({name:o.series[k].name,color:o.series[k].color,value:o.fmt(v)})}});
+      const box=svg.getBoundingClientRect();showTip(tipHtml(o.labels[i],rows),cx??box.left+X(i),cy??box.top+t+40)};
+    const clear=()=>{g.setAttribute('visibility','hidden');hideTip()};
+    const hit=svg.querySelector('.hit');hit.onpointermove=e=>{const box=svg.getBoundingClientRect();show(Math.max(0,Math.min(n-1,Math.round((e.clientX-box.left-l)/iw*(n-1)))),e.clientX,e.clientY)};hit.onpointerleave=clear;
+    svg.onfocus=()=>show(cur);svg.onblur=clear;svg.onkeydown=e=>{if(e.key==='ArrowLeft'){show(Math.max(0,cur-1));e.preventDefault()}if(e.key==='ArrowRight'){show(Math.min(n-1,cur+1));e.preventDefault()}};
+  })}
+function columnChart(id,o){const plot=shell(id,o,true);const H=o.h||230;
+  observe(plot,W=>{const l=36,r=8,t=o.capLabels?20:10,b=24,iw=W-l-r,ih=H-t-b,n=o.labels.length,band=iw/n,bw=Math.min(24,band*.62);
+    const totals=o.labels.map((_,i)=>o.series.reduce((a,s)=>a+s.values[i],0));const ymax=o.yMax||niceMax(Math.max(...totals));
+    const Y=v=>t+ih*(1-v/ymax);let s='';
+    for(let k=0;k<=4;k++){const v=ymax*k/4;s+=`<line x1="${l}" x2="${l+iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(${k?'--grid':'--base'})"/><text class="axis" x="${l-8}" y="${Y(v)+4}" text-anchor="end">${esc(o.fmt(v))}</text>`}
+    o.labels.forEach((lab,i)=>{const x=l+band*i+(band-bw)/2;let acc=0;const top=o.series.reduce((a,se,k)=>se.values[i]>0?k:a,-1);
+      o.series.forEach((se,k)=>{const v=se.values[i];if(!v)return;const y1=Y(acc+v),y0=Y(acc)-(acc?2:0);acc+=v;const c=o.colorAt?o.colorAt(i):se.color;const h=Math.max(1,y0-y1);const rad=k===top?Math.min(4,h):0;
+        s+=`<path d="M${x} ${y0}V${y1+rad}Q${x} ${y1} ${x+rad} ${y1}H${x+bw-rad}Q${x+bw} ${y1} ${x+bw} ${y1+rad}V${y0}Z" fill="${c}"/>`});
+      if(o.capLabels)s+=`<text class="caplabel" x="${x+bw/2}" y="${Y(totals[i])-6}" text-anchor="middle">${esc(o.fmt(totals[i]))}</text>`;
+      if(n<=8||i%2===0)s+=`<text class="axis" x="${x+bw/2}" y="${H-6}" text-anchor="middle">${esc(lab)}</text>`;
+      s+=`<rect data-i="${i}" x="${l+band*i}" y="${t}" width="${band}" height="${ih}" fill="transparent" tabindex="0" aria-label="${esc(lab)}: ${o.series.map(se=>esc(se.name)+' '+esc(o.fmt(se.values[i]))).join(', ')}"/>`});
+    plot.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="group" aria-label="${esc(o.title||'Chart')}">${s}</svg>`;
+    plot.querySelectorAll('rect[data-i]').forEach(rc=>{const i=+rc.dataset.i;const f=e=>{const b=rc.getBoundingClientRect();const rows=o.series.map(se=>({name:se.name,color:o.colorAt?o.colorAt(i):se.color,value:o.fmt(se.values[i])}));if(o.series.length>1)rows.push({name:'Total',color:'transparent',value:o.fmt(totals[i])});showTip(tipHtml(o.labels[i],rows),e.clientX||b.left+b.width/2,e.clientY||b.top+40)};rc.onpointermove=f;rc.onfocus=f;rc.onpointerleave=hideTip;rc.onblur=hideTip});
+  })}
+function sparkline(id,vals){const el=$(id);const W=200,H=32,mn=Math.min(...vals),mx=Math.max(...vals);const X=i=>W*i/(vals.length-1),Y=v=>3+(H-6)*(1-(v-mn)/((mx-mn)||1));
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="${vals.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join('')}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/></svg>`}
+function barList(id,rows,fmt,max){const el=$(id);const m=max||Math.max(...rows.map(r=>r.value));
+  el.className='bars';el.innerHTML=rows.map(r=>`<div class="bar-row" tabindex="0" data-tip="${esc(r.name)}|${esc(fmt(r.value))}"><span class="name" title="${esc(r.name)}">${esc(r.name)}</span><div class="bar-track"><div class="bar-fill" style="width:${(r.value/m*100).toFixed(1)}%"></div></div><span class="val">${esc(fmt(r.value))}</span></div>`).join('');
+  el.querySelectorAll('.bar-row').forEach(b=>{const [n,v]=b.dataset.tip.split('|');const f=e=>{const q=b.getBoundingClientRect();showTip(tipHtml(n,[{name:'Value',color:'var(--series-1)',value:v}]),e.clientX||q.left+80,e.clientY||q.top)};b.onpointermove=f;b.onfocus=f;b.onpointerleave=hideTip;b.onblur=hideTip})}
+function table(id,cols,rows){$(id).innerHTML=`<div class="tbl-wrap"><table><thead><tr>${cols.map(c=>`<th class="${c.num?'num':''}">${esc(c.h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td class="${c.num?'num':''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+const SEV={critical:['×','Critical'],serious:['!','Serious'],warning:['!','Warning'],good:['✓','Healthy'],off:['–','Disabled']};
+const sev=(k,label)=>`<span class="sev ${k}"><i aria-hidden="true">${SEV[k][0]}</i>${esc(label||SEV[k][1])}</span>`;
+const meter=(pct,cls='')=>`<div class="meter ${cls}" role="img" aria-label="${pct.toFixed(0)} percent"><span style="width:${Math.min(100,pct)}%"></span></div>`;
+const themeBtn=$('theme');
+function syncTheme(){const d=document.documentElement.dataset.theme==='dark';themeBtn.textContent=d?'Light mode':'Dark mode'}
+themeBtn.onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';syncTheme()};syncTheme();
+</script><script>page()</script></body></html>

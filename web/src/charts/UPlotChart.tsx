@@ -1,0 +1,160 @@
+import { useContext, useEffect, useRef, useState } from 'react'
+import uPlot from 'uplot'
+import 'uplot/dist/uPlot.min.css'
+import type { RangeResult } from '../lib/types'
+import { ThemeContext, token } from '../theme'
+import { hideTip, showTip } from '../tip'
+
+interface Props {
+  data: RangeResult | undefined
+  colors: string[]
+  fmt: (v: number) => string
+  tick?: (v: number) => string
+  yMax?: number
+  area?: boolean
+  label: string
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function timeLabel(ts: number, step: number): string {
+  const d = new Date(ts * 1000)
+  if (step >= 86400 || (d.getHours() === 0 && d.getMinutes() === 0)) return `${MONTHS[d.getMonth()]} ${d.getDate()}`
+  const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return step < 60 ? `${clock}:${String(d.getSeconds()).padStart(2, '0')}` : clock
+}
+
+const lastKnown = (values: (number | null)[]) => {
+  for (let i = values.length - 1; i >= 0; i--) if (values[i] != null) return values[i]
+  return null
+}
+
+function aligned(data: RangeResult): uPlot.AlignedData {
+  return [data.times, ...data.series.map(s => s.values)] as uPlot.AlignedData
+}
+
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label }: Props) {
+  const theme = useContext(ThemeContext)
+  const host = useRef<HTMLDivElement>(null)
+  const plot = useRef<uPlot | null>(null)
+  const legend = useRef<(HTMLElement | null)[]>([])
+  const latest = useRef(data)
+  const [showTable, setShowTable] = useState(false)
+  latest.current = data
+
+  const names = data?.series.map(s => s.name).join('|') ?? ''
+  // One point can't draw a line, and it makes the time axis meaningless.
+  const hasData = !!data && data.times.length >= 2 && data.series.some(s => s.values.some(v => v != null))
+
+  const showLatest = () => latest.current?.series.forEach((s, i) => {
+    const node = legend.current[i]
+    if (node) {
+      const v = lastKnown(s.values)
+      node.textContent = v == null ? '–' : fmt(v)
+    }
+  })
+
+  useEffect(() => {
+    const el = host.current
+    if (!el || !latest.current || !hasData || showTable) return
+    const current = latest.current
+    const axisColor = token('--axis')
+    const gridColor = token('--grid')
+    const resolved = colors.map(token)
+    const axis = { stroke: axisColor, font: '11px system-ui, sans-serif', grid: { stroke: gridColor, width: 1 }, ticks: { show: false } }
+    const opts: uPlot.Options = {
+      width: Math.max(el.clientWidth, 100),
+      height: Math.max(el.clientHeight, 100),
+      legend: { show: false },
+      cursor: { drag: { x: true, y: false }, points: { size: 8 } },
+      scales: { x: { time: true }, y: { range: (_u, _min, max) => [0, yMax ?? (max > 0 ? max * 1.1 : 1)] } },
+      axes: [
+        { ...axis, grid: { show: false }, size: 28, values: (_u, vals, _i, _s, step) => vals.map(v => timeLabel(v, step)) },
+        { ...axis, size: 74, values: (_u, vals) => vals.map(tick ?? fmt) },
+      ],
+      series: [{}, ...current.series.map((s, i) => ({
+        label: s.name,
+        stroke: resolved[i],
+        width: 2,
+        spanGaps: false,
+        fill: area && i === 0 ? `${resolved[i]}1a` : undefined,
+        points: { show: false },
+      }))],
+      hooks: {
+        setCursor: [u => {
+          const i = u.cursor.idx
+          const shown = latest.current
+          if (i == null || u.cursor.left == null || u.cursor.left < 0 || !shown) {
+            hideTip()
+            showLatest()
+            return
+          }
+          const box = u.over.getBoundingClientRect()
+          const rows = shown.series.map((s, k) => {
+            const v = s.values[i]
+            const node = legend.current[k]
+            if (node) node.textContent = v == null ? '–' : fmt(v)
+            return { name: s.name, color: resolved[k], value: v == null ? 'No data' : fmt(v) }
+          })
+          showTip(new Date(shown.times[i] * 1000).toLocaleString(), rows, box.left + u.cursor.left, box.top + (u.cursor.top ?? 0))
+        }],
+      },
+    }
+    const u = new uPlot(opts, aligned(current), el)
+    plot.current = u
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth && el.clientHeight) u.setSize({ width: el.clientWidth, height: el.clientHeight })
+    })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      hideTip()
+      u.destroy()
+      plot.current = null
+    }
+    // Rebuilt for a new theme or series layout; new values go through setData below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme, names, hasData, showTable, yMax])
+
+  useEffect(() => {
+    if (data && plot.current) plot.current.setData(aligned(data))
+    showLatest()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data])
+
+  return (
+    <div className="chart-wrap">
+      <div className="legend-row">
+        <div className="legend">
+          {data?.series.map((s, i) => (
+            <span key={s.name}>
+              <i style={{ background: `var(${colors[i]})` }} />
+              {s.name}
+              <b ref={node => { legend.current[i] = node }} />
+            </span>
+          ))}
+        </div>
+        {hasData && <button className="btn small" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Chart' : 'Table'}</button>}
+      </div>
+      {showTable && data ? (
+        <div className="table-view">
+          <table>
+            <thead><tr><th>Time</th>{data.series.map(s => <th key={s.name} className="num">{s.name}</th>)}</tr></thead>
+            <tbody>
+              {[...data.times.keys()].reverse().map(i => (
+                <tr key={data.times[i]}>
+                  <td className="nw">{new Date(data.times[i] * 1000).toLocaleString()}</td>
+                  {data.series.map(s => <td key={s.name} className="num">{s.values[i] == null ? '–' : fmt(s.values[i] as number)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="fill" ref={host} role="img" aria-label={`${label}. Use the Table button for values.`}>
+          {!hasData && <div className="collecting">{data ? 'Collecting data. The first points appear after two polls.' : 'Loading…'}</div>}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,221 @@
+// Package metrics writes samples to and queries them from VictoriaMetrics.
+package metrics
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Sample is one data point.
+type Sample struct {
+	Name   string
+	Labels map[string]string
+	Value  float64
+	At     time.Time
+}
+
+// Client talks to a VictoriaMetrics server.
+type Client struct {
+	base string
+	http *http.Client
+}
+
+// New creates a Client for the given base URL.
+func New(base string) *Client {
+	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 15 * time.Second}}
+}
+
+// Write sends a batch of samples in Prometheus text format.
+func (c *Client) Write(ctx context.Context, samples []Sample) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	var b bytes.Buffer
+	for _, s := range samples {
+		encodeSample(&b, s)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/import/prometheus", &b)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("write metrics: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		body, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		return fmt.Errorf("write metrics: status %d: %s", res.StatusCode, body)
+	}
+	return nil
+}
+
+func encodeSample(b *bytes.Buffer, s Sample) {
+	b.WriteString(s.Name)
+	if len(s.Labels) > 0 {
+		keys := make([]string, 0, len(s.Labels))
+		for k := range s.Labels {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		b.WriteByte('{')
+		for i, k := range keys {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(k)
+			b.WriteString(`="`)
+			b.WriteString(strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s.Labels[k]))
+			b.WriteByte('"')
+		}
+		b.WriteByte('}')
+	}
+	fmt.Fprintf(b, " %s %d\n", strconv.FormatFloat(s.Value, 'f', -1, 64), s.At.UnixMilli())
+}
+
+// Series is one aligned line of a range query. A nil value means no data at that time.
+type Series struct {
+	Name   string     `json:"name"`
+	Values []*float64 `json:"values"`
+}
+
+// RangeResult holds series aligned to a shared time axis in Unix seconds.
+type RangeResult struct {
+	Times  []int64  `json:"times"`
+	Series []Series `json:"series"`
+}
+
+// NamedQuery pairs a label with a MetricsQL expression.
+type NamedQuery struct {
+	Name  string
+	Query string
+}
+
+// QueryRange runs each query over a shared time axis.
+func (c *Client) QueryRange(ctx context.Context, queries []NamedQuery, start, end time.Time, step time.Duration) (RangeResult, error) {
+	stepSec := int64(step.Seconds())
+	if stepSec < 1 {
+		stepSec = 1
+	}
+	first := start.Unix() - start.Unix()%stepSec
+	var times []int64
+	for t := first; t <= end.Unix(); t += stepSec {
+		times = append(times, t)
+	}
+	result := RangeResult{Times: times}
+	for _, q := range queries {
+		values, err := c.queryOne(ctx, q.Query, first, end.Unix(), stepSec, len(times))
+		if err != nil {
+			return RangeResult{}, err
+		}
+		result.Series = append(result.Series, Series{Name: q.Name, Values: values})
+	}
+	return trimEmpty(result), nil
+}
+
+// trimEmpty drops points with no data at either end, so a chart spans the data it has.
+// Gaps in the middle stay, because they show real outages.
+func trimEmpty(r RangeResult) RangeResult {
+	hasData := func(i int) bool {
+		for _, s := range r.Series {
+			if s.Values[i] != nil {
+				return true
+			}
+		}
+		return false
+	}
+	first, last := 0, len(r.Times)-1
+	for first <= last && !hasData(first) {
+		first++
+	}
+	for last >= first && !hasData(last) {
+		last--
+	}
+	r.Times = r.Times[first : last+1]
+	for i := range r.Series {
+		r.Series[i].Values = r.Series[i].Values[first : last+1]
+	}
+	return r
+}
+
+func (c *Client) queryOne(ctx context.Context, query string, start, end, step int64, points int) ([]*float64, error) {
+	form := url.Values{
+		"query": {query},
+		"start": {strconv.FormatInt(start, 10)},
+		"end":   {strconv.FormatInt(end, 10)},
+		"step":  {strconv.FormatInt(step, 10)},
+		// Show the newest samples rather than the default 30 seconds behind.
+		"latency_offset": {"1s"},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/query_range", strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("query metrics: %w", err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read metrics: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("query metrics: status %d: %s", res.StatusCode, truncate(body))
+	}
+	return decodeMatrix(body, start, step, points)
+}
+
+func decodeMatrix(body []byte, start, step int64, points int) ([]*float64, error) {
+	var parsed struct {
+		Data struct {
+			Result []struct {
+				Values [][2]json.RawMessage `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("decode metrics: %w", err)
+	}
+	out := make([]*float64, points)
+	if len(parsed.Data.Result) == 0 {
+		return out, nil
+	}
+	for _, pair := range parsed.Data.Result[0].Values {
+		var at float64
+		var text string
+		if err := json.Unmarshal(pair[0], &at); err != nil {
+			return nil, fmt.Errorf("decode metric time: %w", err)
+		}
+		if err := json.Unmarshal(pair[1], &text); err != nil {
+			return nil, fmt.Errorf("decode metric value: %w", err)
+		}
+		value, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			continue
+		}
+		index := (int64(at) - start) / step
+		if index >= 0 && index < int64(points) {
+			out[index] = &value
+		}
+	}
+	return out, nil
+}
+
+func truncate(b []byte) string {
+	if len(b) > 300 {
+		b = b[:300]
+	}
+	return string(b)
+}

@@ -1,0 +1,216 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Pingomni/nocone/internal/alert"
+	"github.com/Pingomni/nocone/internal/auth"
+)
+
+func (s *Server) alertRoutes(r chi.Router) {
+	r.Get("/alerts", s.handleFiringAlerts)
+	r.Get("/alerts/history", s.handleAlertHistory)
+	r.With(requireWrite, validParam("alertID")).Post("/alerts/{alertID}/ack", s.handleAckAlert)
+	r.Get("/alert-rules", s.handleListRules)
+	r.With(requireWrite).Post("/alert-rules", s.handleCreateRule)
+	r.With(requireWrite, validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
+	r.With(requireWrite, validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
+	r.Group(func(r chi.Router) {
+		r.Use(requireAdmin) // channels hold credentials and make outbound requests
+		r.Get("/channels", s.handleListChannels)
+		r.Post("/channels", s.handleCreateChannel)
+		r.With(validParam("channelID")).Patch("/channels/{channelID}", s.handleUpdateChannel)
+		r.With(validParam("channelID")).Delete("/channels/{channelID}", s.handleDeleteChannel)
+		r.With(validParam("channelID")).Post("/channels/{channelID}/test", s.handleTestChannel)
+	})
+}
+
+func validParam(name string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !uuidPattern.MatchString(chi.URLParam(r, name)) {
+				writeError(w, http.StatusNotFound, "Not found.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func alertError(w http.ResponseWriter, what string, err error) {
+	var form auth.FormError
+	var delivery *alert.DeliveryError
+	switch {
+	case errors.As(err, &form):
+		writeError(w, http.StatusBadRequest, form.Error())
+	case errors.As(err, &delivery):
+		writeError(w, http.StatusBadGateway, "Couldn't deliver: "+delivery.Reason)
+	case errors.Is(err, alert.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Not found.")
+	default:
+		if !errors.Is(err, context.Canceled) {
+			slog.Error(what, "error", err)
+		}
+		writeError(w, http.StatusInternalServerError, "Something went wrong. Try again.")
+	}
+}
+
+func (s *Server) handleFiringAlerts(w http.ResponseWriter, r *http.Request) {
+	device := r.URL.Query().Get("device")
+	if device != "" && !uuidPattern.MatchString(device) {
+		writeError(w, http.StatusBadRequest, "Unknown device.")
+		return
+	}
+	alerts, err := s.alerts.Firing(r.Context(), userFrom(r.Context()).TenantID, device)
+	if err != nil {
+		alertError(w, "list alerts", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, alerts)
+}
+
+func (s *Server) handleAlertHistory(w http.ResponseWriter, r *http.Request) {
+	alerts, err := s.alerts.History(r.Context(), userFrom(r.Context()).TenantID, 100)
+	if err != nil {
+		alertError(w, "alert history", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, alerts)
+}
+
+func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
+	if err := s.alerts.Acknowledge(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "alertID")); err != nil {
+		alertError(w, "acknowledge alert", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request) {
+	rules, err := s.alerts.Rules(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		alertError(w, "list rules", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rules)
+}
+
+func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
+	var rule alert.Rule
+	if !decodeJSON(w, r, &rule) {
+		return
+	}
+	if err := rule.Validate(); err != nil {
+		alertError(w, "validate rule", err)
+		return
+	}
+	if err := s.alerts.CreateRule(r.Context(), userFrom(r.Context()), clientOf(r).IP, rule); err != nil {
+		alertError(w, "create rule", err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
+	var rule alert.Rule
+	if !decodeJSON(w, r, &rule) {
+		return
+	}
+	if err := rule.Validate(); err != nil {
+		alertError(w, "validate rule", err)
+		return
+	}
+	if err := s.alerts.UpdateRule(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "ruleID"), rule); err != nil {
+		alertError(w, "update rule", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
+	if err := s.alerts.DeleteRule(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "ruleID")); err != nil {
+		alertError(w, "delete rule", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListChannels(w http.ResponseWriter, r *http.Request) {
+	channels, err := s.alerts.Channels(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		alertError(w, "list channels", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, channels)
+}
+
+func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
+	var req alert.NewChannel
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.alerts.CreateChannel(r.Context(), userFrom(r.Context()), clientOf(r).IP, req); err != nil {
+		alertError(w, "create channel", err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.alerts.SetChannelEnabled(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "channelID"), req.Enabled); err != nil {
+		alertError(w, "update channel", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
+	if err := s.alerts.DeleteChannel(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "channelID")); err != nil {
+		alertError(w, "delete channel", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleTestChannel(w http.ResponseWriter, r *http.Request) {
+	if err := s.alerts.TestChannel(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "channelID")); err != nil {
+		alertError(w, "test channel", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Minutes int `json:"minutes"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Minutes < 0 || req.Minutes > 7*24*60 {
+		writeError(w, http.StatusBadRequest, "Maintenance can last up to 7 days.")
+		return
+	}
+	var until *time.Time
+	if req.Minutes > 0 {
+		t := time.Now().Add(time.Duration(req.Minutes) * time.Minute)
+		until = &t
+	}
+	if err := s.devices.SetMaintenance(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id"), until); err != nil {
+		s.fail(w, "set maintenance", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

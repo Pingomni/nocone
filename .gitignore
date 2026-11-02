@@ -1,0 +1,16 @@
+# Build output
+/bin/
+/dist/
+
+# Local configuration and secrets
+.env
+*.key
+*.pem
+config.local.yaml
+
+# Reference source must never enter this repo (see docs/licensing.md)
+/observium/
+observium-*.tar.gz
+
+# Local dev databases and generated secrets
+/.dev/

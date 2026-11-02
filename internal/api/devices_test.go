@@ -1,0 +1,248 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/simulator"
+)
+
+func loginAs(t *testing.T, base, username string) *http.Cookie {
+	t.Helper()
+	res := post(t, base+"/api/v1/auth/login", `{"username":"`+username+`","password":"correct horse battery"}`, nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("login %s: %d", username, res.StatusCode)
+	}
+	return res.Cookies()[0]
+}
+
+func addUser(t *testing.T, tenant, username, role string) {
+	t.Helper()
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, os.Getenv("NOCONE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := auth.CreateUser(ctx, pool, tenant, username, "", role, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readAll(t *testing.T, res *http.Response) string {
+	t.Helper()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func TestDeviceAPIRequiresAuth(t *testing.T) {
+	srv := testServer(t)
+	if res := get(t, srv.URL+"/api/v1/devices"); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("devices without session: %d", res.StatusCode)
+	}
+}
+
+func TestAddDeviceTestsConnectionAndHidesSecrets(t *testing.T) {
+	srv := testServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sim, err := simulator.Start(ctx, simulator.Config{Addr: "127.0.0.1:0", Community: "s3cret-community", Name: "sw1", Ports: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := loginAs(t, srv.URL, "admin")
+	port := itoa(sim.Port())
+
+	wrong := post(t, srv.URL+"/api/v1/devices", `{"host":"127.0.0.1","port":`+port+`,"snmp":{"version":"2c","community":"wrong"}}`, nil, cookie)
+	if wrong.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("wrong community: %d", wrong.StatusCode)
+	}
+	if res := post(t, srv.URL+"/api/v1/devices", `{"host":"bad host!","snmp":{"version":"2c","community":"x"}}`, nil, cookie); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad host: %d", res.StatusCode)
+	}
+
+	body := `{"host":"127.0.0.1","port":` + port + `,"display_name":"Core","snmp":{"version":"2c","community":"s3cret-community"}}`
+	res := post(t, srv.URL+"/api/v1/devices", body, nil, cookie)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("add: %d %s", res.StatusCode, readAll(t, res))
+	}
+	text := readAll(t, res)
+	if strings.Contains(text, "s3cret") {
+		t.Fatalf("response leaks the community: %s", text)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(text), &created); err != nil {
+		t.Fatal(err)
+	}
+	if res := post(t, srv.URL+"/api/v1/devices", body, nil, cookie); res.StatusCode != http.StatusConflict {
+		t.Fatalf("duplicate: %d", res.StatusCode)
+	}
+	list := get(t, srv.URL+"/api/v1/devices", cookie)
+	if text := readAll(t, list); strings.Contains(text, "s3cret") || !strings.Contains(text, created.ID) {
+		t.Fatalf("bad list: %s", text)
+	}
+
+	pool, err := db.Connect(context.Background(), os.Getenv("NOCONE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var stored []byte
+	if err := pool.QueryRow(context.Background(), `SELECT set_config('app.system','on',false)`).Scan(new(string)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(context.Background(), `SELECT set_config('app.system','on',false)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(context.Background(), `SELECT snmp_secret FROM devices WHERE id = $1`, created.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stored), "s3cret") {
+		t.Fatal("community stored in plain text")
+	}
+}
+
+func TestTenantsCantSeeEachOthersDevices(t *testing.T) {
+	srv := testServer(t)
+	addUser(t, "Beta", "beta", "admin")
+	acme := loginAs(t, srv.URL, "admin")
+	beta := loginAs(t, srv.URL, "beta")
+	res := post(t, srv.URL+"/api/v1/devices", `{"host":"192.0.2.1","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, acme)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("add: %d", res.StatusCode)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if res := get(t, srv.URL+"/api/v1/devices/"+created.ID, beta); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("other tenant read device: %d", res.StatusCode)
+	}
+	if res := get(t, srv.URL+"/api/v1/devices/"+created.ID+"/metrics", beta); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("other tenant read metrics: %d", res.StatusCode)
+	}
+	if res := post(t, srv.URL+"/api/v1/devices/"+created.ID+"/poll", "", nil, beta); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("other tenant polled device: %d", res.StatusCode)
+	}
+	list := get(t, srv.URL+"/api/v1/devices", beta)
+	if text := readAll(t, list); strings.TrimSpace(text) != "[]" {
+		t.Fatalf("other tenant listed devices: %s", text)
+	}
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/v1/devices/"+created.ID, nil)
+	req.AddCookie(beta)
+	del, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	del.Body.Close()
+	if del.StatusCode != http.StatusNotFound {
+		t.Fatalf("other tenant deleted device: %d", del.StatusCode)
+	}
+}
+
+func patch(t *testing.T, url, body string, cookie *http.Cookie) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPatch, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(cookie)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { res.Body.Close() })
+	return res
+}
+
+func TestEditDeviceKeepsOrReplacesCredentials(t *testing.T) {
+	srv := testServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sim, err := simulator.Start(ctx, simulator.Config{Addr: "127.0.0.1:0", Community: "first", Name: "sw", Ports: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := loginAs(t, srv.URL, "admin")
+	port := itoa(sim.Port())
+	res := post(t, srv.URL+"/api/v1/devices", `{"host":"127.0.0.1","port":`+port+`,"snmp":{"version":"2c","community":"first"}}`, nil, cookie)
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	url := srv.URL + "/api/v1/devices/" + created.ID
+
+	if res := patch(t, url, `{"host":"127.0.0.1","port":`+port+`,"display_name":"Renamed","poll_interval_s":30}`, cookie); res.StatusCode != http.StatusOK {
+		t.Fatalf("rename keeping credentials: %d", res.StatusCode)
+	}
+	if res := patch(t, url, `{"host":"127.0.0.1","port":`+port+`,"poll_interval_s":30,"snmp":{"version":"2c","community":"wrong"}}`, cookie); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("wrong new credentials: %d", res.StatusCode)
+	}
+	res = patch(t, url, `{"host":"127.0.0.1","port":`+port+`,"display_name":"Renamed","poll_interval_s":45,"force":true,"snmp":{"version":"2c","community":"second"}}`, cookie)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("forced edit: %d", res.StatusCode)
+	}
+	if text := readAll(t, res); strings.Contains(text, "second") || !strings.Contains(text, `"poll_interval_s":45`) || !strings.Contains(text, "Renamed") {
+		t.Fatalf("response: %s", text)
+	}
+	if res := patch(t, srv.URL+"/api/v1/devices/00000000-0000-0000-0000-000000000000", `{"host":"192.0.2.1","poll_interval_s":30}`, cookie); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown device: %d", res.StatusCode)
+	}
+}
+
+func TestViewerCannotChangeDevices(t *testing.T) {
+	srv := testServer(t)
+	addUser(t, "Acme", "viewer", "viewer")
+	cookie := loginAs(t, srv.URL, "viewer")
+	if res := post(t, srv.URL+"/api/v1/devices", `{"host":"192.0.2.2","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, cookie); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("viewer added device: %d", res.StatusCode)
+	}
+	if res := get(t, srv.URL+"/api/v1/devices", cookie); res.StatusCode != http.StatusOK {
+		t.Fatalf("viewer can't read: %d", res.StatusCode)
+	}
+}
+
+func TestMetricQueriesRejectInjection(t *testing.T) {
+	srv := testServer(t)
+	cookie := loginAs(t, srv.URL, "admin")
+	res := post(t, srv.URL+"/api/v1/devices", `{"host":"192.0.2.3","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, cookie)
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if res := get(t, srv.URL+`/api/v1/devices/`+created.ID+`/metrics?port=x"}or{tenant!="`, cookie); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("injected port: %d", res.StatusCode)
+	}
+	if res := get(t, srv.URL+`/api/v1/devices/`+created.ID+`/metrics?range=999y`, cookie); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad range: %d", res.StatusCode)
+	}
+	if res := get(t, srv.URL+`/api/v1/devices/not-a-uuid`, cookie); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("bad id: %d", res.StatusCode)
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

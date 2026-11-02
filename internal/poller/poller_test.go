@@ -1,0 +1,251 @@
+package poller
+
+import (
+	"context"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/simulator"
+	"github.com/Pingomni/nocone/internal/snmp"
+)
+
+type captureWriter struct {
+	mu      sync.Mutex
+	samples []metrics.Sample
+}
+
+func (c *captureWriter) Write(_ context.Context, s []metrics.Sample) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.samples = append(c.samples, s...)
+	return nil
+}
+
+func TestCounterDelta(t *testing.T) {
+	cases := []struct {
+		name      string
+		prev, cur uint64
+		bits      int
+		rebooted  bool
+		want      uint64
+		wantOK    bool
+	}{
+		{"normal growth", 100, 150, 64, false, 50, true},
+		{"no change", 100, 100, 64, false, 0, true},
+		{"32-bit wrap", 4294967290, 10, 32, false, 16, true},
+		{"64-bit drop is a reset", 500, 10, 64, false, 0, false},
+		{"reboot gives no rate", 4294967290, 10, 32, true, 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := CounterDelta(c.prev, c.cur, c.bits, c.rebooted)
+			if got != c.want || ok != c.wantOK {
+				t.Fatalf("got %d, %v", got, ok)
+			}
+		})
+	}
+}
+
+func setup(t *testing.T) (*pgxpool.Pool, *device.Store, *secret.Box, auth.User) {
+	t.Helper()
+	url := os.Getenv("NOCONE_TEST_DATABASE_URL")
+	if url == "" {
+		t.Fatal("NOCONE_TEST_DATABASE_URL is not set; run `make dev-up` and `source .dev/env`")
+	}
+	ctx := context.Background()
+	if err := db.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := auth.NewService(pool, box, time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _, err := svc.Login(ctx, "admin", "correct horse battery", auth.Client{IP: "192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool, device.NewStore(pool, box), box, user
+}
+
+func TestPollFromSimulatorToDatabase(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sim, err := simulator.Start(ctx, simulator.Config{Addr: "127.0.0.1:0", Community: "public", Name: "sim-1", Location: "Lab", Ports: 4, DownPorts: []int{4}, PeakBps: 8e9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: sim.Port(), PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "public"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &captureWriter{}
+	p := New(pool, box, writer, Options{Timeout: 500 * time.Millisecond, Retries: 1})
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "up" || got.SysName != "sim-1" || got.SysLocation != "Lab" || got.PortsTotal != 4 || got.PortsUp != 3 || got.PortsDown != 1 {
+		t.Fatalf("device %+v", got)
+	}
+	if got.CPUPercent == nil {
+		t.Fatal("CPU not collected")
+	}
+	ports, err := store.Ports(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := ports[0]
+	if first.Name != "Ethernet1" || first.Alias == "" || first.SpeedBps != 10_000_000_000 {
+		t.Fatalf("port %+v", first)
+	}
+	// Port 1 carries half of PeakBps scaled by a 0.2 to 1.0 daily curve.
+	if first.InBps < 0.2*4e9*0.9 || first.InBps > 4e9*1.1 {
+		t.Fatalf("implausible inbound rate %v", first.InBps)
+	}
+	if first.OutBps >= first.InBps {
+		t.Fatalf("outbound %v should be below inbound %v", first.OutBps, first.InBps)
+	}
+	if ports[3].OperUp || ports[3].InBps != 0 {
+		t.Fatalf("down port %+v", ports[3])
+	}
+	names := map[string]int{}
+	for _, s := range writer.samples {
+		names[s.Name]++
+	}
+	if names["nocone_port_in_octets_total"] != 8 || names["nocone_device_up"] != 2 {
+		t.Fatalf("samples %v", names)
+	}
+
+	// Going offline is recorded once, and recovery is recorded too.
+	sim.SetReachable(false)
+	for range 2 {
+		if err := p.Poll(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "down" || got.StatusReason == "" {
+		t.Fatalf("offline device %+v", got)
+	}
+	if strings.Contains(got.StatusReason, "127.0.0.1") || strings.Contains(got.StatusReason, "socket") {
+		t.Fatalf("raw network error shown to users: %q", got.StatusReason)
+	}
+	overview, err := store.GetOverview(ctx, user.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overview.InBps != 0 || overview.OutBps != 0 || overview.PortsTotal != 0 || len(overview.BusiestPorts) != 0 {
+		t.Fatalf("a down device still counts as live: %+v", overview)
+	}
+	sim.SetReachable(true)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	events, err := store.Events(ctx, user.TenantID, d.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Message != "Device is back up" || events[1].Message != "Device stopped responding" {
+		t.Fatalf("events %+v", events)
+	}
+}
+
+func TestClaimDueDoesNotRepeatAndRespectsTenantScope(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.50", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	jobs, err := p.claimDue(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || jobs[0].ID != d.ID {
+		t.Fatalf("first claim %+v", jobs)
+	}
+	if jobs, err = p.claimDue(ctx); err != nil || len(jobs) != 0 {
+		t.Fatalf("second claim %+v %v", jobs, err)
+	}
+	// Outside system scope and without a tenant, row-level security hides everything.
+	var n int
+	err = db.InTenant(ctx, pool, "", func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM devices`).Scan(&n)
+	})
+	if err != nil || n != 0 {
+		t.Fatalf("unscoped query saw %d devices: %v", n, err)
+	}
+}
+
+func TestMetricsRoundTripThroughVictoriaMetrics(t *testing.T) {
+	url := os.Getenv("NOCONE_VM_URL")
+	if url == "" {
+		t.Fatal("NOCONE_VM_URL is not set; run `make dev-up` and `source .dev/env`")
+	}
+	ctx := context.Background()
+	client := metrics.New(url)
+	now := time.Now()
+	labels := map[string]string{"test_run": now.Format(time.RFC3339Nano)}
+	if err := client.Write(ctx, []metrics.Sample{{Name: "nocone_test_metric", Labels: labels, Value: 42, At: now}}); err != nil {
+		t.Fatal(err)
+	}
+	query := `nocone_test_metric{test_run="` + labels["test_run"] + `"}`
+	// A brand-new series takes VictoriaMetrics about 10 seconds to index (measured).
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		res, err := client.QueryRange(ctx, []metrics.NamedQuery{{Name: "x", Query: query}}, now.Add(-time.Minute), now.Add(time.Minute), 15*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range res.Series[0].Values {
+			if v != nil && *v == 42 {
+				return
+			}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Fatal("written sample never became queryable")
+}

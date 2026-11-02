@@ -1,0 +1,307 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/poller"
+)
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+var ranges = map[string]time.Duration{
+	"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour,
+}
+
+func (s *Server) deviceRoutes(r chi.Router) {
+	r.Get("/overview", s.handleOverview)
+	r.Get("/overview/traffic", s.handleOverviewTraffic)
+	r.Get("/devices", s.handleListDevices)
+	r.With(requireWrite).Post("/devices", s.handleAddDevice)
+	r.Route("/devices/{id}", func(r chi.Router) {
+		r.Use(validDeviceID)
+		r.Get("/", s.handleGetDevice)
+		r.Get("/ports", s.handleDevicePorts)
+		r.Get("/events", s.handleDeviceEvents)
+		r.Get("/metrics", s.handleDeviceMetrics)
+		r.With(requireWrite).Patch("/", s.handleUpdateDevice)
+		r.With(requireWrite).Post("/poll", s.handlePollNow)
+		r.With(requireWrite).Post("/maintenance", s.handleMaintenance)
+		r.With(requireWrite).Delete("/", s.handleDeleteDevice)
+	})
+}
+
+func requireWrite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if userFrom(r.Context()).Role == "viewer" {
+			writeError(w, http.StatusForbidden, "Your role can view devices but not change them.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func validDeviceID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !uuidPattern.MatchString(chi.URLParam(r, "id")) {
+			writeError(w, http.StatusNotFound, "Device not found.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) fail(w http.ResponseWriter, what string, err error) {
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Device not found.")
+		return
+	}
+	if !errors.Is(err, context.Canceled) { // the browser moved on, which isn't a fault
+		slog.Error(what, "error", err)
+	}
+	writeError(w, http.StatusInternalServerError, "Something went wrong. Try again.")
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	overview, err := s.devices.GetOverview(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "overview", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, overview)
+}
+
+func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
+	devices, err := s.devices.List(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "list devices", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, devices)
+}
+
+func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		device.NewDevice
+		// Force saves a device that didn't answer the test, such as one not deployed yet.
+		Force bool `json:"force"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := req.Normalize(); err != nil {
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
+	if !req.Force {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if _, err := poller.Test(ctx, req.Host, req.Port, req.SNMP); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"error":       fmt.Sprintf("%s:%d didn't answer SNMP. Check the address, credentials and firewall.", req.Host, req.Port),
+				"can_force":   true,
+				"test_detail": err.Error(),
+			})
+			return
+		}
+	}
+	user := userFrom(r.Context())
+	created, err := s.devices.Add(r.Context(), user, clientOf(r).IP, req.NewDevice)
+	if errors.Is(err, device.ErrDuplicate) {
+		writeError(w, http.StatusConflict, "This address and port are already being monitored.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "add device", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		device.DeviceUpdate
+		Force bool `json:"force"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := req.Normalize(); err != nil {
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
+	user := userFrom(r.Context())
+	id := chi.URLParam(r, "id")
+	existing, creds, err := s.devices.Credentials(r.Context(), user.TenantID, id)
+	if err != nil {
+		s.fail(w, "read device", err)
+		return
+	}
+	if req.SNMP != nil {
+		creds = *req.SNMP
+	}
+	changed := req.SNMP != nil || req.Host != existing.Host || req.Port != existing.Port
+	if changed && !req.Force {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if _, err := poller.Test(ctx, req.Host, req.Port, creds); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"error":     fmt.Sprintf("%s:%d didn't answer SNMP. Check the address, credentials and firewall.", req.Host, req.Port),
+				"can_force": true,
+			})
+			return
+		}
+	}
+	updated, err := s.devices.Update(r.Context(), user, clientOf(r).IP, id, req.DeviceUpdate)
+	if errors.Is(err, device.ErrDuplicate) {
+		writeError(w, http.StatusConflict, "This address and port are already being monitored.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "update device", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
+	d, err := s.devices.Get(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"))
+	if err != nil {
+		s.fail(w, "get device", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
+	if err := s.devices.Delete(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id")); err != nil {
+		s.fail(w, "delete device", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handlePollNow(w http.ResponseWriter, r *http.Request) {
+	if err := s.devices.PollNow(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id")); err != nil {
+		s.fail(w, "poll now", err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) handleDevicePorts(w http.ResponseWriter, r *http.Request) {
+	ports, err := s.devices.Ports(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"))
+	if err != nil {
+		s.fail(w, "list ports", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ports)
+}
+
+func (s *Server) handleDeviceEvents(w http.ResponseWriter, r *http.Request) {
+	events, err := s.devices.Events(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"), 20)
+	if err != nil {
+		s.fail(w, "list events", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, events)
+}
+
+// window returns the query span, the step between points, and a rate window wide enough to
+// always include two samples of a device polled once a minute.
+func window(r *http.Request) (start, end time.Time, step, rate time.Duration, ok bool) {
+	name := r.URL.Query().Get("range")
+	if name == "" {
+		name = "24h"
+	}
+	span, ok := ranges[name]
+	if !ok {
+		return start, end, 0, 0, false
+	}
+	end = time.Now()
+	step = max(span/240, 15*time.Second)
+	return end.Add(-span), end, step, max(step, 3*time.Minute), true
+}
+
+// The labels below hold only IDs that have been validated or come from the session, so
+// no user text ever reaches a metric query.
+func trafficQueries(selector string, rate time.Duration) []metrics.NamedQuery {
+	seconds := int(rate.Seconds())
+	return []metrics.NamedQuery{
+		{Name: "Inbound", Query: fmt.Sprintf(`sum(rate(nocone_port_in_octets_total{%s}[%ds])) * 8`, selector, seconds)},
+		{Name: "Outbound", Query: fmt.Sprintf(`sum(rate(nocone_port_out_octets_total{%s}[%ds])) * 8`, selector, seconds)},
+	}
+}
+
+func (s *Server) writeRange(w http.ResponseWriter, r *http.Request, queries []metrics.NamedQuery, start, end time.Time, step time.Duration) {
+	result, err := s.metrics.QueryRange(r.Context(), queries, start, end, step)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			slog.Error("query metrics", "error", err)
+		}
+		writeError(w, http.StatusBadGateway, "Metrics are unavailable right now.")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleOverviewTraffic(w http.ResponseWriter, r *http.Request) {
+	start, end, step, rate, ok := window(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown time range.")
+		return
+	}
+	selector := fmt.Sprintf(`tenant="%s"`, userFrom(r.Context()).TenantID)
+	s.writeRange(w, r, trafficQueries(selector, rate), start, end, step)
+}
+
+func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r.Context())
+	id := chi.URLParam(r, "id")
+	if _, err := s.devices.Get(r.Context(), user.TenantID, id); err != nil {
+		s.fail(w, "get device", err)
+		return
+	}
+	start, end, step, rate, ok := window(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown time range.")
+		return
+	}
+	selector := fmt.Sprintf(`tenant="%s",device="%s"`, user.TenantID, id)
+	switch r.URL.Query().Get("kind") {
+	case "", "traffic":
+		if port := r.URL.Query().Get("port"); port != "" {
+			if !uuidPattern.MatchString(port) {
+				writeError(w, http.StatusBadRequest, "Unknown port.")
+				return
+			}
+			selector += fmt.Sprintf(`,port="%s"`, port)
+		}
+		s.writeRange(w, r, trafficQueries(selector, rate), start, end, step)
+	case "cpu":
+		query := fmt.Sprintf(`avg_over_time(nocone_device_cpu_percent{%s}[%ds])`, selector, int(rate.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "CPU", Query: query}}, start, end, step)
+	default:
+		writeError(w, http.StatusBadRequest, "Unknown metric.")
+	}
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	first := s[0]
+	if first >= 'a' && first <= 'z' {
+		return string(first-32) + s[1:]
+	}
+	return s
+}

@@ -1,0 +1,473 @@
+// Package device stores monitored devices, their ports and events.
+package device
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/snmp"
+)
+
+var (
+	// ErrNotFound means no such device is visible to the tenant.
+	ErrNotFound = errors.New("device not found")
+	// ErrDuplicate means the tenant already monitors this address and port.
+	ErrDuplicate = errors.New("device already exists")
+)
+
+// Device is a monitored device as shown to users. Credentials are never part of it.
+type Device struct {
+	ID           string     `json:"id"`
+	Host         string     `json:"host"`
+	Port         int        `json:"port"`
+	DisplayName  string     `json:"display_name"`
+	SNMPVersion  string     `json:"snmp_version"`
+	PollInterval int        `json:"poll_interval_s"`
+	Status       string     `json:"status"`
+	StatusReason string     `json:"status_reason"`
+	SysName      string     `json:"sys_name"`
+	SysDescr     string     `json:"sys_descr"`
+	SysLocation  string     `json:"sys_location"`
+	SysContact   string     `json:"sys_contact"`
+	UptimeSec    int64      `json:"uptime_s"`
+	CPUPercent   *float32   `json:"cpu_percent"`
+	LastPolledAt *time.Time `json:"last_polled_at"`
+	LastPollMs   int        `json:"last_poll_ms"`
+	// MaintenanceUntil is when a maintenance window ends, if one is running.
+	MaintenanceUntil *time.Time `json:"maintenance_until"`
+	PortsTotal       int        `json:"ports_total"`
+	PortsUp          int        `json:"ports_up"`
+	PortsDown        int        `json:"ports_down"`
+	CreatedAt        time.Time  `json:"created_at"`
+}
+
+// Port is one interface on a device.
+type Port struct {
+	ID         string  `json:"id"`
+	DeviceID   string  `json:"device_id"`
+	DeviceName string  `json:"device_name,omitempty"`
+	IfIndex    int     `json:"if_index"`
+	Name       string  `json:"name"`
+	Alias      string  `json:"alias"`
+	SpeedBps   int64   `json:"speed_bps"`
+	AdminUp    bool    `json:"admin_up"`
+	OperUp     bool    `json:"oper_up"`
+	InBps      float64 `json:"in_bps"`
+	OutBps     float64 `json:"out_bps"`
+	InErrors   int64   `json:"in_errors"`
+	OutErrors  int64   `json:"out_errors"`
+}
+
+// Event is something that happened on a device.
+type Event struct {
+	ID         int64     `json:"id"`
+	DeviceID   string    `json:"device_id"`
+	DeviceName string    `json:"device_name"`
+	Severity   string    `json:"severity"`
+	Message    string    `json:"message"`
+	At         time.Time `json:"at"`
+}
+
+// NewDevice is the input for adding a device.
+type NewDevice struct {
+	Host         string           `json:"host"`
+	Port         int              `json:"port"`
+	DisplayName  string           `json:"display_name"`
+	PollInterval int              `json:"poll_interval_s"`
+	SNMP         snmp.Credentials `json:"snmp"`
+}
+
+var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
+
+// Normalize applies defaults and returns an error fit for showing on a form.
+func (n *NewDevice) Normalize() error {
+	n.Host = strings.TrimSpace(n.Host)
+	n.DisplayName = strings.TrimSpace(n.DisplayName)
+	if net.ParseIP(n.Host) == nil && !hostnamePattern.MatchString(n.Host) {
+		return errors.New("enter a valid IP address or hostname")
+	}
+	if n.Port == 0 {
+		n.Port = 161
+	}
+	if n.Port < 1 || n.Port > 65535 {
+		return errors.New("port must be between 1 and 65535")
+	}
+	if n.PollInterval == 0 {
+		n.PollInterval = 60
+	}
+	if n.PollInterval < 5 || n.PollInterval > 3600 {
+		return errors.New("poll interval must be between 5 and 3600 seconds")
+	}
+	if len(n.DisplayName) > 128 {
+		return errors.New("name must be at most 128 characters")
+	}
+	return n.SNMP.Validate()
+}
+
+// Store is the device data layer.
+type Store struct {
+	pool *pgxpool.Pool
+	box  *secret.Box
+}
+
+// NewStore creates a Store.
+func NewStore(pool *pgxpool.Pool, box *secret.Box) *Store {
+	return &Store{pool: pool, box: box}
+}
+
+const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_version, d.poll_interval_s, d.status, d.status_reason,
+	d.sys_name, d.sys_descr, d.sys_location, d.sys_contact, d.uptime_s, d.cpu_percent, d.last_polled_at, d.last_poll_ms,
+	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
+	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
+	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END`
+
+func scanDevice(row pgx.Row) (Device, error) {
+	var d Device
+	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
+		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil)
+	return d, err
+}
+
+// Add stores a new device with its credentials encrypted.
+func (s *Store) Add(ctx context.Context, user auth.User, ip string, n NewDevice) (Device, error) {
+	var out Device
+	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var id string
+		if err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
+			return err
+		}
+		plain, err := json.Marshal(n.SNMP)
+		if err != nil {
+			return err
+		}
+		sealed, err := s.box.Seal(plain, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO devices (id, tenant_id, host, port, display_name, snmp_version, snmp_secret, poll_interval_s)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			id, user.TenantID, n.Host, n.Port, n.DisplayName, n.SNMP.Version, sealed, n.PollInterval)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return ErrDuplicate
+			}
+			return err
+		}
+		if err := auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.create", n.Host, ip, map[string]any{"port": n.Port, "snmp_version": n.SNMP.Version}); err != nil {
+			return err
+		}
+		out, err = scanDevice(tx.QueryRow(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.id = $1`, id))
+		return err
+	})
+	if err != nil {
+		return Device{}, err
+	}
+	return out, nil
+}
+
+// DeviceUpdate is the input for editing a device. A nil SNMP keeps the stored credentials.
+type DeviceUpdate struct {
+	Host         string            `json:"host"`
+	Port         int               `json:"port"`
+	DisplayName  string            `json:"display_name"`
+	PollInterval int               `json:"poll_interval_s"`
+	SNMP         *snmp.Credentials `json:"snmp"`
+}
+
+// Normalize validates an edit using the same rules as adding a device.
+func (u *DeviceUpdate) Normalize() error {
+	check := NewDevice{Host: u.Host, Port: u.Port, DisplayName: u.DisplayName, PollInterval: u.PollInterval, SNMP: snmp.Credentials{Version: "2c", Community: "kept"}}
+	if u.SNMP != nil {
+		check.SNMP = *u.SNMP
+	}
+	if err := check.Normalize(); err != nil {
+		return err
+	}
+	u.Host, u.Port, u.DisplayName, u.PollInterval = check.Host, check.Port, check.DisplayName, check.PollInterval
+	return nil
+}
+
+// Credentials returns a device and its decrypted credentials, for testing a changed address.
+func (s *Store) Credentials(ctx context.Context, tenantID, id string) (Device, snmp.Credentials, error) {
+	var d Device
+	var creds snmp.Credentials
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		var sealed []byte
+		err := tx.QueryRow(ctx, `SELECT host, port, snmp_secret FROM devices WHERE id = $1`, id).Scan(&d.Host, &d.Port, &sealed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		plain, err := s.box.Open(sealed, id)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(plain, &creds)
+	})
+	return d, creds, err
+}
+
+// Update applies an edit and polls the device again straight away.
+func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u DeviceUpdate) (Device, error) {
+	var out Device
+	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE devices SET host = $2, port = $3, display_name = $4, poll_interval_s = $5, next_poll_at = now() WHERE id = $1`,
+			id, u.Host, u.Port, u.DisplayName, u.PollInterval)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return ErrDuplicate
+			}
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		detail := map[string]any{"port": u.Port, "poll_interval_s": u.PollInterval, "credentials_changed": u.SNMP != nil}
+		if u.SNMP != nil {
+			plain, err := json.Marshal(u.SNMP)
+			if err != nil {
+				return err
+			}
+			sealed, err := s.box.Seal(plain, id)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE devices SET snmp_version = $2, snmp_secret = $3 WHERE id = $1`, id, u.SNMP.Version, sealed); err != nil {
+				return err
+			}
+		}
+		if err := auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.update", u.Host, ip, detail); err != nil {
+			return err
+		}
+		out, err = scanDevice(tx.QueryRow(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// List returns all of a tenant's devices.
+func (s *Store) List(ctx context.Context, tenantID string) ([]Device, error) {
+	out := []Device{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d ORDER BY d.status = 'down' DESC, lower(COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host))`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			d, err := scanDevice(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// Get returns one device, or ErrNotFound if the tenant can't see it.
+func (s *Store) Get(ctx context.Context, tenantID, id string) (Device, error) {
+	var d Device
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		var err error
+		d, err = scanDevice(tx.QueryRow(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.id = $1`, id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	})
+	return d, err
+}
+
+// Delete removes a device and its ports and events.
+func (s *Store) Delete(ctx context.Context, user auth.User, ip, id string) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var host string
+		err := tx.QueryRow(ctx, `DELETE FROM devices WHERE id = $1 RETURNING host`, id).Scan(&host)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.delete", host, ip, nil)
+	})
+}
+
+// SetMaintenance starts a maintenance window, or ends it when until is nil.
+func (s *Store) SetMaintenance(ctx context.Context, user auth.User, ip, id string, until *time.Time) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var host string
+		err := tx.QueryRow(ctx, `UPDATE devices SET maintenance_until = $2 WHERE id = $1 RETURNING host`, id, until).Scan(&host)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		detail := map[string]any{"ended": until == nil}
+		if until != nil {
+			detail = map[string]any{"until": until.UTC().Format(time.RFC3339)}
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.maintenance", host, ip, detail)
+	})
+}
+
+// PollNow makes a device due immediately.
+func (s *Store) PollNow(ctx context.Context, tenantID, id string) error {
+	return db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE devices SET next_poll_at = now() WHERE id = $1`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+// Ports lists a device's ports, in interface order.
+func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, error) {
+	out := []Port{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT id::text, device_id::text, if_index, name, alias, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors
+			FROM ports WHERE device_id = $1 ORDER BY if_index`, deviceID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p Port
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// Events returns recent events, for one device or (with an empty ID) the whole tenant.
+func (s *Store) Events(ctx context.Context, tenantID, deviceID string, limit int) ([]Event, error) {
+	out := []Event{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT e.id, e.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), e.severity, e.message, e.at
+			FROM device_events e JOIN devices d ON d.id = e.device_id
+			WHERE ($1 = '' OR e.device_id = NULLIF($1, '')::uuid)
+			ORDER BY e.at DESC, e.id DESC LIMIT $2`, deviceID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e Event
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Severity, &e.Message, &e.At); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// Overview summarises a tenant's network.
+type Overview struct {
+	DevicesTotal int      `json:"devices_total"`
+	DevicesUp    int      `json:"devices_up"`
+	DevicesDown  int      `json:"devices_down"`
+	PortsTotal   int      `json:"ports_total"`
+	PortsUp      int      `json:"ports_up"`
+	PortsDown    int      `json:"ports_down"`
+	InBps        float64  `json:"in_bps"`
+	OutBps       float64  `json:"out_bps"`
+	Down         []Device `json:"down"`
+	BusiestPorts []Port   `json:"busiest_ports"`
+	Events       []Event  `json:"events"`
+}
+
+// GetOverview builds the numbers for the overview page.
+func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, error) {
+	o := Overview{Down: []Device{}, BusiestPorts: []Port{}}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			SELECT count(*), count(*) FILTER (WHERE status = 'up'), count(*) FILTER (WHERE status = 'down') FROM devices`).
+			Scan(&o.DevicesTotal, &o.DevicesUp, &o.DevicesDown)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `
+			SELECT count(*), count(*) FILTER (WHERE oper_up), count(*) FILTER (WHERE admin_up AND NOT oper_up),
+			       COALESCE(sum(in_bps), 0), COALESCE(sum(out_bps), 0)
+			FROM ports p WHERE EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.status = 'up')`).
+			Scan(&o.PortsTotal, &o.PortsUp, &o.PortsDown, &o.InBps, &o.OutBps)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.status = 'down' ORDER BY d.host LIMIT 20`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			d, err := scanDevice(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			o.Down = append(o.Down, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `
+			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), p.if_index, p.name, p.alias,
+			       p.speed_bps, p.admin_up, p.oper_up, p.in_bps, p.out_bps, p.in_errors, p.out_errors
+			FROM ports p JOIN devices d ON d.id = p.device_id
+			WHERE p.speed_bps > 0 AND d.status = 'up'
+			ORDER BY greatest(p.in_bps, p.out_bps) / p.speed_bps DESC LIMIT 6`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p Port
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors); err != nil {
+				return err
+			}
+			o.BusiestPorts = append(o.BusiestPorts, p)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return Overview{}, fmt.Errorf("build overview: %w", err)
+	}
+	o.Events, err = s.Events(ctx, tenantID, "", 8)
+	return o, err
+}

@@ -1,0 +1,518 @@
+package alert
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/snmp"
+)
+
+type fixture struct {
+	pool    *pgxpool.Pool
+	box     *secret.Box
+	engine  *Engine
+	store   *Store
+	devices *device.Store
+	user    auth.User
+	device  device.Device
+}
+
+func setup(t *testing.T) fixture {
+	t.Helper()
+	url := os.Getenv("NOCONE_TEST_DATABASE_URL")
+	if url == "" {
+		t.Fatal("NOCONE_TEST_DATABASE_URL is not set; run `make dev-up` and `source .dev/env`")
+	}
+	ctx := context.Background()
+	if err := db.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, alert_rules, notification_channels CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET alert_rules_seeded = false`); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := auth.NewService(pool, box, time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _, err := svc.Login(ctx, "admin", "correct horse battery", auth.Client{IP: "192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	devices := device.NewStore(pool, box)
+	d, err := devices.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.10", Port: 161, PollInterval: 60, DisplayName: "Core", SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixture{pool: pool, box: box, engine: NewEngine(pool), store: NewStore(pool, box, NewSender()), devices: devices, user: user, device: d}
+}
+
+func (f fixture) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := f.pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.system', 'on', true)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f fixture) evaluate(t *testing.T, at time.Time) {
+	t.Helper()
+	if err := f.engine.Evaluate(context.Background(), at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f fixture) firing(t *testing.T) []Alert {
+	t.Helper()
+	alerts, err := f.store.Firing(context.Background(), f.user.TenantID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return alerts
+}
+
+func TestAlertLifecycle(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.evaluate(t, start)
+	rules, err := f.store.Rules(context.Background(), f.user.TenantID)
+	if err != nil || len(rules) != 4 {
+		t.Fatalf("default rules %+v %v", rules, err)
+	}
+
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start)
+	if got := f.firing(t); len(got) != 0 {
+		t.Fatalf("fired before the hold time: %+v", got)
+	}
+	f.evaluate(t, start.Add(30*time.Second))
+	if got := f.firing(t); len(got) != 0 {
+		t.Fatalf("fired early: %+v", got)
+	}
+	f.evaluate(t, start.Add(61*time.Second))
+	got := f.firing(t)
+	if len(got) != 1 || got[0].Severity != "critical" || got[0].Message != "Core is down" || got[0].RuleName != "Device down" {
+		t.Fatalf("firing %+v", got)
+	}
+	f.evaluate(t, start.Add(90*time.Second))
+	if len(f.firing(t)) != 1 {
+		t.Fatal("a second alert opened for the same problem")
+	}
+
+	if err := f.store.Acknowledge(context.Background(), f.user, "", got[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if acked := f.firing(t); acked[0].AckedBy != "admin" || acked[0].AckedAt == nil {
+		t.Fatalf("ack %+v", acked[0])
+	}
+	if err := f.store.Acknowledge(context.Background(), f.user, "", got[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("double ack: %v", err)
+	}
+
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.evaluate(t, start.Add(120*time.Second))
+	if len(f.firing(t)) != 0 {
+		t.Fatal("alert didn't resolve")
+	}
+	history, err := f.store.History(context.Background(), f.user.TenantID, 10)
+	if err != nil || len(history) != 1 || history[0].ResolvedAt == nil {
+		t.Fatalf("history %+v %v", history, err)
+	}
+}
+
+func TestBriefProblemNeverFires(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.evaluate(t, start.Add(10*time.Second))
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start.Add(20*time.Second))
+	f.evaluate(t, start.Add(70*time.Second))
+	if len(f.firing(t)) != 0 {
+		t.Fatal("hold time must restart after recovery")
+	}
+	history, err := f.store.History(context.Background(), f.user.TenantID, 10)
+	if err != nil || len(history) != 0 {
+		t.Fatalf("history %+v %v", history, err)
+	}
+}
+
+func TestThresholdRulesAndStaleDataAndMaintenance(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	f.evaluate(t, start) // seeds rules
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	f.exec(t, `UPDATE devices SET status = 'up', cpu_percent = 95`)
+	f.exec(t, `INSERT INTO ports (tenant_id, device_id, if_index, name, alias, speed_bps, admin_up, oper_up, in_bps)
+		VALUES ($1, $2, 1, 'Eth1', 'Uplink', 1000, true, true, 900), ($1, $2, 2, 'Eth2', '', 1000, true, false, 0), ($1, $2, 3, 'Eth3', 'Core link', 1000, true, false, 0), ($1, $2, 4, 'Eth4', 'Spare', 1000, false, false, 0)`, f.user.TenantID, f.device.ID)
+	f.evaluate(t, start.Add(time.Second))
+	got := f.firing(t)
+	messages := []string{}
+	for _, a := range got {
+		messages = append(messages, a.Message)
+	}
+	joined := strings.Join(messages, " | ")
+	if len(got) != 3 || !strings.Contains(joined, "CPU is at 95%") || !strings.Contains(joined, "Eth1 is at 90%") || !strings.Contains(joined, "Eth3 (Core link) is down") {
+		t.Fatalf("firing: %s", joined)
+	}
+
+	// A device going down makes its port and CPU data stale, so those alerts resolve and only "down" fires.
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start.Add(2*time.Second))
+	got = f.firing(t)
+	if len(got) != 1 || got[0].Message != "Core is down" {
+		t.Fatalf("expected only device down: %+v", got)
+	}
+
+	// Maintenance holds a firing alert, and blocks new ones, without notifying anyone.
+	f.exec(t, `UPDATE devices SET status = 'up', cpu_percent = 10, maintenance_until = $1`, start.Add(time.Hour))
+	f.evaluate(t, start.Add(3*time.Second))
+	if len(f.firing(t)) != 1 {
+		t.Fatal("alert should stay open during maintenance")
+	}
+	f.exec(t, `UPDATE devices SET status = 'down', maintenance_until = NULL`)
+	f.exec(t, `UPDATE ports SET in_bps = 0, oper_up = true`)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.evaluate(t, start.Add(4*time.Second))
+	if len(f.firing(t)) != 0 {
+		t.Fatalf("alert should resolve after maintenance: %+v", f.firing(t))
+	}
+
+	// A disabled rule's alerts resolve.
+	f.exec(t, `UPDATE devices SET cpu_percent = 99`)
+	f.evaluate(t, start.Add(5*time.Second))
+	if len(f.firing(t)) != 1 {
+		t.Fatal("CPU alert expected")
+	}
+	f.exec(t, `UPDATE alert_rules SET enabled = false WHERE kind = 'device_cpu'`)
+	f.evaluate(t, start.Add(6*time.Second))
+	if len(f.firing(t)) != 0 {
+		t.Fatal("disabled rule's alert should resolve")
+	}
+}
+
+func TestTenantIsolation(t *testing.T) {
+	f := setup(t)
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, time.Now())
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	f.evaluate(t, time.Now().Add(time.Second))
+	f.evaluate(t, time.Now().Add(2*time.Second))
+	got := f.firing(t)
+	if len(got) != 1 {
+		t.Fatalf("firing %+v", got)
+	}
+	ctx := context.Background()
+	if err := auth.CreateUser(ctx, f.pool, "Beta", "beta-admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	var betaID string
+	if err := f.pool.QueryRow(ctx, `SELECT id::text FROM tenants WHERE name = 'Beta'`).Scan(&betaID); err != nil {
+		t.Fatal(err)
+	}
+	beta := auth.User{ID: f.user.ID, TenantID: betaID, Username: "beta-admin"}
+	if err := f.store.Acknowledge(ctx, beta, "", got[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-tenant ack: %v", err)
+	}
+	seen, err := f.store.Firing(ctx, betaID, "")
+	if err != nil || len(seen) != 0 {
+		t.Fatalf("cross-tenant read %+v %v", seen, err)
+	}
+	rules, err := f.store.Rules(ctx, f.user.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.DeleteRule(ctx, beta, "", rules[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-tenant delete: %v", err)
+	}
+}
+
+type captured struct {
+	mu     sync.Mutex
+	bodies []string
+	sigs   []string
+	fail   int
+}
+
+func (c *captured) handler(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fail > 0 {
+		c.fail--
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	c.bodies = append(c.bodies, string(body))
+	c.sigs = append(c.sigs, r.Header.Get("X-NOCOne-Signature"))
+}
+
+func TestNotificationsDeliverRetryAndHideSecrets(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	sink := &captured{fail: 1}
+	srv := httptest.NewServer(http.HandlerFunc(sink.handler))
+	defer srv.Close()
+
+	err := f.store.CreateChannel(ctx, f.user, "", NewChannel{Name: "Hook", Kind: "webhook", MinSeverity: "serious", Config: ChannelConfig{URL: srv.URL + "/path?token=hidden-token", Secret: "signing-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels, err := f.store.Channels(ctx, f.user.TenantID)
+	if err != nil || len(channels) != 1 {
+		t.Fatalf("channels %+v %v", channels, err)
+	}
+	listed, _ := json.Marshal(channels)
+	if strings.Contains(string(listed), "hidden-token") || strings.Contains(string(listed), "signing-key") {
+		t.Fatalf("channel list leaks secrets: %s", listed)
+	}
+	var raw []byte
+	if err := db.InTenant(ctx, f.pool, f.user.TenantID, func(tx pgxTx) error {
+		return tx.QueryRow(ctx, `SELECT config FROM notification_channels`).Scan(&raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "hidden-token") {
+		t.Fatal("channel settings stored in plain text")
+	}
+
+	notifier := NewNotifier(f.pool, f.box, NewSender())
+	start := time.Now()
+	f.evaluate(t, start)
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start.Add(time.Second))
+
+	// The first attempt fails and is rescheduled, not lost. The error hides the URL's token.
+	if err := notifier.Deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	channels, _ = f.store.Channels(ctx, f.user.TenantID)
+	if !strings.Contains(channels[0].LastError, "status 500") || strings.Contains(channels[0].LastError, "hidden-token") {
+		t.Fatalf("last error %q", channels[0].LastError)
+	}
+	if len(sink.bodies) != 0 {
+		t.Fatal("failed delivery counted")
+	}
+	f.exec(t, `UPDATE notifications SET next_attempt_at = now()`)
+	if err := notifier.Deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := notifier.Deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.bodies) != 1 {
+		t.Fatalf("expected one delivery, got %d", len(sink.bodies))
+	}
+	var msg Message
+	if err := json.Unmarshal([]byte(sink.bodies[0]), &msg); err != nil {
+		t.Fatal(err)
+	}
+	if msg.Event != "firing" || msg.Device != "Core" || msg.Severity != "critical" || !strings.HasPrefix(sink.sigs[0], "sha256=") {
+		t.Fatalf("message %+v sig %q", msg, sink.sigs[0])
+	}
+
+	// Recovery notifies too.
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.evaluate(t, start.Add(2*time.Second))
+	if err := notifier.Deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.bodies) != 2 || !strings.Contains(sink.bodies[1], `"event":"resolved"`) {
+		t.Fatalf("resolved not delivered: %v", sink.bodies)
+	}
+
+	// Below the channel's minimum severity, nothing is queued.
+	f.exec(t, `UPDATE devices SET cpu_percent = 99`)
+	f.evaluate(t, start.Add(3*time.Second))
+	if err := notifier.Deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.bodies) != 2 {
+		t.Fatalf("warning reached a serious-only channel: %v", sink.bodies)
+	}
+}
+
+func TestBackoffGrowsAndCaps(t *testing.T) {
+	for attempts, want := range map[int]int{1: 30, 2: 60, 3: 120, 8: 3600, 50: 3600} {
+		if got := backoffSeconds(attempts); got != want {
+			t.Fatalf("attempt %d: got %d want %d", attempts, got, want)
+		}
+	}
+}
+
+func TestSenderFormats(t *testing.T) {
+	sink := &captured{}
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		sink.handler(w, r)
+	}))
+	defer srv.Close()
+	s := NewSender()
+	s.TelegramAPI = srv.URL
+	m := Message{Event: "firing", Severity: "critical", Text: "Core is down", StartedAt: time.Now()}
+	if err := s.Send(context.Background(), "slack", ChannelConfig{URL: srv.URL}, m); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sink.bodies[0], "Critical: Core is down") {
+		t.Fatalf("slack %s", sink.bodies[0])
+	}
+	if err := s.Send(context.Background(), "telegram", ChannelConfig{BotToken: "tok", ChatID: "42"}, m); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/bottok/sendMessage" || !strings.Contains(sink.bodies[1], `"chat_id":"42"`) {
+		t.Fatalf("telegram %s %s", path, sink.bodies[1])
+	}
+	// A connection failure must not reveal the bot token in the URL.
+	s.TelegramAPI = "http://127.0.0.1:1"
+	err := s.Send(context.Background(), "telegram", ChannelConfig{BotToken: "secret-token", ChatID: "42"}, m)
+	if err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("error leaks token: %v", err)
+	}
+}
+
+func TestChannelValidation(t *testing.T) {
+	bad := []struct {
+		kind string
+		cfg  ChannelConfig
+	}{
+		{"webhook", ChannelConfig{URL: "ftp://x"}},
+		{"slack", ChannelConfig{}},
+		{"telegram", ChannelConfig{BotToken: "x"}},
+		{"email", ChannelConfig{SMTPHost: "m", From: "a@b"}},
+		{"email", ChannelConfig{SMTPHost: "m", From: "a@b\r\nBcc: x@y", To: "c@d"}},
+		{"sms", ChannelConfig{}},
+	}
+	for _, c := range bad {
+		if err := c.cfg.Validate(c.kind); err == nil {
+			t.Fatalf("accepted %+v", c)
+		}
+	}
+}
+
+type pgxTx = pgx.Tx
+
+// fakeSMTP accepts one message and returns its data, enough to exercise the real mail client.
+func fakeSMTP(t *testing.T) (string, int, <-chan string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	got := make(chan string, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		reader := bufio.NewReader(conn)
+		fmt.Fprint(conn, "220 test ESMTP\r\n")
+		var data strings.Builder
+		inData := false
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if inData {
+				if line == ".\r\n" {
+					inData = false
+					got <- data.String()
+					fmt.Fprint(conn, "250 ok\r\n")
+					continue
+				}
+				data.WriteString(line)
+				continue
+			}
+			switch {
+			case strings.HasPrefix(line, "DATA"):
+				inData = true
+				fmt.Fprint(conn, "354 go\r\n")
+			case strings.HasPrefix(line, "QUIT"):
+				fmt.Fprint(conn, "221 bye\r\n")
+				return
+			default:
+				fmt.Fprint(conn, "250 ok\r\n")
+			}
+		}
+	}()
+	addr := ln.Addr().(*net.TCPAddr)
+	return "127.0.0.1", addr.Port, got
+}
+
+func TestEmailDelivery(t *testing.T) {
+	host, port, got := fakeSMTP(t)
+	m := Message{Event: "firing", Severity: "critical", Rule: "Device down", Device: "Core", Text: "Core is down\r\nBcc: evil@example.net", StartedAt: time.Now()}
+	cfg := ChannelConfig{SMTPHost: host, SMTPPort: port, From: "noc@example.net", To: "a@example.net, b@example.net"}
+	if err := NewSender().Send(context.Background(), "email", cfg, m); err != nil {
+		t.Fatal(err)
+	}
+	mail := <-got
+	if !strings.Contains(mail, "Subject: Critical: Core is down") || !strings.Contains(mail, "To: a@example.net, b@example.net") {
+		t.Fatalf("mail:\n%s", mail)
+	}
+	head, _, _ := strings.Cut(mail, "\r\n\r\n")
+	if strings.Contains(head, "Bcc:") && !strings.Contains(head, "Subject: Critical: Core is down  Bcc:") {
+		t.Fatalf("header injection:\n%s", head)
+	}
+	for _, line := range strings.Split(head, "\r\n") {
+		if strings.HasPrefix(line, "Bcc:") {
+			t.Fatalf("header injected: %q", line)
+		}
+	}
+}

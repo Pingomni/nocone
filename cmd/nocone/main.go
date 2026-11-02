@@ -1,0 +1,190 @@
+// Command nocone runs the NOCOne server and its admin tasks.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Pingomni/nocone/internal/alert"
+	"github.com/Pingomni/nocone/internal/api"
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/config"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/poller"
+	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/web"
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch os.Args[1] {
+	case "server":
+		err = runServer(ctx)
+	case "migrate":
+		err = runMigrate(ctx)
+	case "user":
+		err = runUser(ctx, os.Args[2:])
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: nocone server | migrate | user create --username NAME [--role admin] [--tenant NAME] [--password-stdin]")
+}
+
+func runMigrate(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	return db.Migrate(ctx, cfg.DatabaseURL)
+}
+
+func runUser(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] != "create" {
+		return errors.New("usage: nocone user create --username NAME")
+	}
+	flags := flag.NewFlagSet("user create", flag.ContinueOnError)
+	username := flags.String("username", "", "sign-in name")
+	display := flags.String("name", "", "display name")
+	role := flags.String("role", "admin", "admin, operator or viewer")
+	tenant := flags.String("tenant", "Default", "tenant name, created if new")
+	fromStdin := flags.Bool("password-stdin", false, "read the password from standard input")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	var password string
+	if *fromStdin {
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return fmt.Errorf("read password: %w", err)
+		}
+		password = strings.TrimRight(line, "\r\n")
+	} else {
+		b := make([]byte, 18)
+		if _, err := rand.Read(b); err != nil {
+			return err
+		}
+		password = base64.RawURLEncoding.EncodeToString(b)
+	}
+	if err := auth.CreateUser(ctx, pool, *tenant, *username, *display, *role, password); err != nil {
+		return err
+	}
+	fmt.Printf("Created user %q with role %s.\n", auth.NormalizeUsername(*username), *role)
+	if !*fromStdin {
+		fmt.Printf("Generated password, shown once: %s\n", password)
+	}
+	return nil
+}
+
+func runServer(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if err := db.Migrate(ctx, cfg.DatabaseURL); err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	box, err := secret.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	authSvc, err := auth.NewService(pool, box, cfg.SessionIdle, cfg.SessionAbsolute)
+	if err != nil {
+		return err
+	}
+	ui, err := web.UI()
+	if err != nil {
+		return err
+	}
+	go cleanupLoop(ctx, authSvc)
+
+	metricsClient := metrics.New(cfg.VictoriaURL)
+	devices := device.NewStore(pool, box)
+	pollerDone := make(chan struct{})
+	go func() {
+		defer close(pollerDone)
+		poller.New(pool, box, metricsClient, poller.Options{}).Run(ctx)
+	}()
+	defer func() { <-pollerDone }()
+	sender := alert.NewSender()
+	go alert.NewEngine(pool).Run(ctx)
+	go alert.NewNotifier(pool, box, sender).Run(ctx)
+
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	slog.Info("server started", "listen", cfg.Listen)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdown)
+}
+
+func cleanupLoop(ctx context.Context, svc *auth.Service) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := svc.Cleanup(ctx); err != nil {
+				slog.Error("session cleanup", "error", err)
+			}
+		}
+	}
+}

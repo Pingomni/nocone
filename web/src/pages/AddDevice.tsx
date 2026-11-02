@@ -1,0 +1,140 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { usePageTitle } from '../components/ui'
+import { ApiError, api } from '../lib/api'
+import { deviceName, type Device } from '../lib/types'
+
+// Shared by adding and editing. When editing, credentials stay as they are unless replaced.
+function DeviceForm({ existing }: { existing?: Device }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [host, setHost] = useState(existing?.host ?? '')
+  const [port, setPort] = useState(String(existing?.port ?? 161))
+  const [name, setName] = useState(existing?.display_name ?? '')
+  const [interval, setIntervalValue] = useState(String(existing?.poll_interval_s ?? 60))
+  const [replaceCreds, setReplaceCreds] = useState(!existing)
+  const [version, setVersion] = useState<'2c' | '3'>(existing?.snmp_version === '3' ? '3' : '2c')
+  const [community, setCommunity] = useState('')
+  const [username, setUsername] = useState('')
+  const [authProto, setAuthProto] = useState('SHA256')
+  const [authPass, setAuthPass] = useState('')
+  const [privProto, setPrivProto] = useState('AES')
+  const [privPass, setPrivPass] = useState('')
+  const [error, setError] = useState('')
+  const [canForce, setCanForce] = useState(false)
+
+  const save = useMutation({
+    mutationFn: (force: boolean) => {
+      const body = {
+        host,
+        port: Number(port),
+        display_name: name,
+        poll_interval_s: Number(interval),
+        force,
+        snmp: !replaceCreds ? undefined : version === '2c'
+          ? { version, community }
+          : { version, username, auth_proto: authProto, auth_pass: authPass, priv_proto: privProto, priv_pass: privProto ? privPass : '' },
+      }
+      return existing ? api.patch<Device>(`/devices/${existing.id}`, body) : api.post<Device>('/devices', body)
+    },
+    onSuccess: device => {
+      queryClient.invalidateQueries({ queryKey: ['devices'] })
+      queryClient.invalidateQueries({ queryKey: ['device', device.id] })
+      queryClient.invalidateQueries({ queryKey: ['overview'] })
+      navigate(`/devices/${device.id}`)
+    },
+    onError: e => {
+      setError(e.message)
+      setCanForce(e instanceof ApiError && e.status === 422)
+    },
+  })
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    setCanForce(false)
+    save.mutate(false)
+  }
+
+  return (
+    <section className="card">
+      <form className="form" onSubmit={submit}>
+        {error && <div className="flash" role="alert">{error}</div>}
+        <div className="row">
+          <label className="field">IP address or hostname<input className="input" required autoFocus spellCheck={false} autoCapitalize="none" placeholder="10.0.0.1" value={host} onChange={e => setHost(e.target.value)} /></label>
+          <label className="field">SNMP port<input className="input" required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)} /></label>
+        </div>
+        <div className="row">
+          <label className="field">Name <span className="hint">Optional. Uses the device's own name if empty.</span><input className="input" maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+          <label className="field">Poll every (s)<input className="input" required type="number" min={5} max={3600} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
+        </div>
+        {existing && (
+          <label className="check"><input type="checkbox" checked={replaceCreds} onChange={e => setReplaceCreds(e.target.checked)} /> Replace SNMP credentials <span className="hint">The stored ones are kept otherwise, and are never shown.</span></label>
+        )}
+        {replaceCreds && (
+          <>
+            <label className="field">SNMP version
+              <select className="input" value={version} onChange={e => setVersion(e.target.value as '2c' | '3')}>
+                <option value="2c">v2c</option>
+                <option value="3">v3</option>
+              </select>
+            </label>
+            {version === '2c' ? (
+              <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>
+            ) : (
+              <>
+                <label className="field">Username<input className="input" required autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} /></label>
+                <div className="row even">
+                  <label className="field">Authentication
+                    <select className="input" value={authProto} onChange={e => setAuthProto(e.target.value)}>
+                      <option>SHA256</option><option>SHA512</option><option>SHA</option><option>MD5</option>
+                    </select>
+                  </label>
+                  <label className="field">Authentication password<input className="input" type="password" required minLength={8} autoComplete="new-password" value={authPass} onChange={e => setAuthPass(e.target.value)} /></label>
+                </div>
+                <div className="row even">
+                  <label className="field">Privacy
+                    <select className="input" value={privProto} onChange={e => setPrivProto(e.target.value)}>
+                      <option>AES</option><option>AES256</option><option value="">None</option>
+                    </select>
+                  </label>
+                  {privProto && <label className="field">Privacy password<input className="input" type="password" required minLength={8} autoComplete="new-password" value={privPass} onChange={e => setPrivPass(e.target.value)} /></label>}
+                </div>
+              </>
+            )}
+          </>
+        )}
+        <div className="form-actions">
+          <button className="btn primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : existing ? 'Save changes' : 'Test and add'}</button>
+          {canForce && <button type="button" className="btn" disabled={save.isPending} onClick={() => save.mutate(true)}>Save without testing</button>}
+          <Link className="btn" to={existing ? `/devices/${existing.id}` : '/devices'}>Cancel</Link>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+export function AddDevice() {
+  usePageTitle('Add device')
+  return (
+    <>
+      <div className="head"><h1>Add device<span className="sub">NOCOne tests the connection before saving. Credentials are stored encrypted.</span></h1></div>
+      <DeviceForm />
+    </>
+  )
+}
+
+export function EditDevice() {
+  const { id = '' } = useParams()
+  const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(`/devices/${id}`), refetchOnWindowFocus: false })
+  usePageTitle(device.data ? `Edit ${deviceName(device.data)}` : 'Edit device')
+  if (device.isPending) return <p role="status">Loading…</p>
+  if (device.isError) return <div className="notice" role="alert">{device.error.message}</div>
+  return (
+    <>
+      <div className="head"><h1>Edit device<span className="sub">{deviceName(device.data)}</span></h1></div>
+      <DeviceForm key={device.data.id} existing={device.data} />
+    </>
+  )
+}

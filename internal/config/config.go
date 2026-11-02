@@ -1,0 +1,79 @@
+// Package config loads and validates process settings from the environment.
+package config
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds all process settings. It is validated once at startup.
+type Config struct {
+	DatabaseURL     string
+	Listen          string
+	VictoriaURL     string
+	SecretKey       []byte
+	CookieSecure    bool
+	SessionIdle     time.Duration
+	SessionAbsolute time.Duration
+}
+
+// Load reads settings from the environment and reports every problem at once.
+func Load() (Config, error) {
+	cfg := Config{
+		DatabaseURL:     os.Getenv("NOCONE_DATABASE_URL"),
+		Listen:          envOr("NOCONE_LISTEN", "127.0.0.1:8080"),
+		VictoriaURL:     strings.TrimRight(envOr("NOCONE_VM_URL", "http://127.0.0.1:8428"), "/"),
+		SessionIdle:     12 * time.Hour,
+		SessionAbsolute: 7 * 24 * time.Hour,
+	}
+	var errs []error
+	if cfg.DatabaseURL == "" {
+		errs = append(errs, errors.New("NOCONE_DATABASE_URL is required"))
+	}
+	secure, err := strconv.ParseBool(envOr("NOCONE_COOKIE_SECURE", "true"))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("NOCONE_COOKIE_SECURE: %w", err))
+	}
+	cfg.CookieSecure = secure
+	key, err := loadKey()
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.SecretKey = key
+	return cfg, errors.Join(errs...)
+}
+
+func envOr(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// loadKey reads the 32-byte key that encrypts device credentials. It lives outside the database.
+func loadKey() ([]byte, error) {
+	encoded := os.Getenv("NOCONE_SECRET_KEY")
+	if path := os.Getenv("NOCONE_SECRET_KEY_FILE"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("NOCONE_SECRET_KEY_FILE: %w", err)
+		}
+		encoded = string(data)
+	}
+	if encoded == "" {
+		return nil, errors.New("NOCONE_SECRET_KEY or NOCONE_SECRET_KEY_FILE is required")
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("secret key is not valid base64: %w", err)
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("secret key must be 32 bytes, got %d", len(key))
+	}
+	return key, nil
+}

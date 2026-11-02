@@ -1,0 +1,151 @@
+import { useMutation } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { BrandMark, Wordmark } from '../components/Brand'
+import { Card, Status, usePageTitle } from '../components/ui'
+import { api, type User } from '../lib/api'
+
+const ROLE: Record<User['role'], string> = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' }
+
+function PasswordForm({ onDone, submitLabel, hideCard }: { onDone: () => void; submitLabel: string; hideCard?: boolean }) {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const change = useMutation({
+    mutationFn: () => api.post('/account/password', { current_password: current, new_password: next }),
+    onSuccess: () => {
+      setCurrent('')
+      setNext('')
+      setRepeat('')
+      setSaved(true)
+      onDone()
+    },
+    onError: e => setError(e.message),
+  })
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    setSaved(false)
+    if (next !== repeat) {
+      setError("The new passwords don't match.")
+      return
+    }
+    change.mutate()
+  }
+  const inputClass = hideCard ? 'input plain' : 'input'
+  return (
+    <form className="form" onSubmit={submit}>
+      {error && <div className="flash" role="alert">{error}</div>}
+      {saved && <div className="saved" role="status">Password changed. Your other sessions have been signed out.</div>}
+      <label className="field">Current password<input className={inputClass} type="password" required autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} /></label>
+      <label className="field">New password <span className="hint">At least 12 characters.</span><input className={inputClass} type="password" required minLength={12} autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></label>
+      <label className="field">Repeat new password<input className={inputClass} type="password" required minLength={12} autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
+      <div className="form-actions"><button className={hideCard ? 'btn-primary wide' : 'btn primary'} disabled={change.isPending}>{change.isPending ? 'Saving…' : submitLabel}</button></div>
+    </form>
+  )
+}
+
+export function ForcePasswordChange({ user, onDone, onSignOut }: { user: User; onDone: () => void; onSignOut: () => void }) {
+  usePageTitle('Change your password')
+  return (
+    <main className="login">
+      <div className="login-shell">
+        <div className="login-card">
+          <div className="login-head">
+            <div className="login-brand"><BrandMark /><Wordmark /></div>
+            <h1>Choose a new password</h1>
+            <p>{user.username}, your password was set by an administrator. Replace it to continue.</p>
+          </div>
+          <PasswordForm onDone={onDone} submitLabel="Change password" hideCard />
+          <p className="login-help"><button type="button" className="link" onClick={() => void api.post('/auth/logout').finally(onSignOut)}>Sign out</button></p>
+        </div>
+      </div>
+    </main>
+  )
+}
+
+function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [setup, setSetup] = useState<{ key: string; qr_png: string } | null>(null)
+  const [codes, setCodes] = useState<string[] | null>(null)
+  const begin = useMutation({
+    mutationFn: () => api.post<{ key: string; qr_png: string }>('/account/2fa/setup', { password }),
+    onSuccess: result => { setSetup(result); setPassword(''); setError('') },
+    onError: e => setError(e.message),
+  })
+  const enable = useMutation({
+    mutationFn: () => api.post<{ recovery_codes: string[] }>('/account/2fa/enable', { code }),
+    onSuccess: result => { setCodes(result.recovery_codes); setSetup(null); setCode(''); setError(''); onChanged() },
+    onError: e => setError(e.message),
+  })
+  const disable = useMutation({
+    mutationFn: () => api.post('/account/2fa/disable', { password }),
+    onSuccess: () => { setPassword(''); setError(''); setCodes(null); onChanged() },
+    onError: e => setError(e.message),
+  })
+
+  function downloadCodes() {
+    if (!codes) return
+    const url = URL.createObjectURL(new Blob([`NOCOne recovery codes for ${user.username}\nEach code works once.\n\n${codes.join('\n')}\n`], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'nocone-recovery-codes.txt'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <Card title="Two-factor sign-in" note={user.two_factor_enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}>
+      <div className="form">
+        {error && <div className="flash" role="alert">{error}</div>}
+        {codes && (
+          <div>
+            <div className="warn" role="status">Save these recovery codes now. They won't be shown again, and each one works once if you lose your authenticator.</div>
+            <ul className="codes mono" style={{ marginTop: 12 }}>{codes.map(c => <li key={c}>{c}</li>)}</ul>
+            <button type="button" className="btn" onClick={downloadCodes}>Download codes</button>
+          </div>
+        )}
+        {setup ? (
+          <form className="form" onSubmit={e => { e.preventDefault(); enable.mutate() }}>
+            <div className="qr">
+              <img src={setup.qr_png} alt="QR code to add NOCOne to an authenticator app" />
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <p style={{ marginTop: 0 }}>Scan this with an authenticator app, or enter the key by hand.</p>
+                <code className="code-key mono">{setup.key}</code>
+              </div>
+            </div>
+            <label className="field">Code from your app<input className="input" required inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} placeholder="123456" value={code} onChange={e => setCode(e.target.value)} /></label>
+            <div className="form-actions">
+              <button className="btn primary" disabled={enable.isPending}>Turn on</button>
+              <button type="button" className="btn" onClick={() => { setSetup(null); setError('') }}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <form className="form" onSubmit={e => { e.preventDefault(); if (user.two_factor_enabled) disable.mutate(); else begin.mutate() }}>
+            <p style={{ margin: 0 }} className="dim">{user.two_factor_enabled ? 'Enter your password to turn two-factor sign-in off.' : 'Protect your account with a code from an authenticator app. Enter your password to start.'}</p>
+            <label className="field">Password<input className="input" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
+            <div className="form-actions">
+              <button className={user.two_factor_enabled ? 'btn danger' : 'btn primary'} disabled={begin.isPending || disable.isPending}>{user.two_factor_enabled ? 'Turn off' : 'Set up'}</button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
+  usePageTitle('Your account')
+  return (
+    <>
+      <div className="head"><h1>Your account<span className="sub">{user.display_name || user.username} · {ROLE[user.role]}</span></h1></div>
+      <div className="stack">
+        <Card title="Change password"><PasswordForm onDone={onChanged} submitLabel="Change password" /></Card>
+        <TwoFactorCard user={user} onChanged={onChanged} />
+      </div>
+    </>
+  )
+}

@@ -1,0 +1,355 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link, NavLink } from 'react-router-dom'
+import { Card, Confirm, Status, usePageTitle } from '../components/ui'
+import { api } from '../lib/api'
+import { ago, count } from '../lib/format'
+import type { Alert, AlertRule, Channel, RuleKind } from '../lib/types'
+
+const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
+const KIND: Record<RuleKind, string> = {
+  device_down: 'Device is down',
+  device_cpu: 'Device CPU is above',
+  port_down: 'A described port is down',
+  port_use: 'Port use is above',
+}
+const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use'
+
+function waitText(seconds: number) {
+  if (seconds === 0) return 'Immediately'
+  if (seconds < 120) return `After ${seconds} s`
+  return `After ${Math.round(seconds / 60)} min`
+}
+
+export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; canAck: boolean; hideDevice?: boolean }) {
+  const queryClient = useQueryClient()
+  const ack = useMutation({
+    mutationFn: (id: string) => api.post(`/alerts/${id}/ack`),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
+    },
+  })
+  return (
+    <div className="tbl">
+      {ack.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{ack.error.message}</div>}
+      <table>
+        <thead><tr><th>Severity</th>{!hideDevice && <th>Device</th>}<th>Problem</th><th>Rule</th><th className="num">For</th><th /></tr></thead>
+        <tbody>
+          {alerts.map(a => (
+            <tr key={a.id}>
+              <td><Status kind={a.severity}>{LABEL[a.severity]}</Status></td>
+              {!hideDevice && <td className="nw"><Link to={`/devices/${a.device_id}`}>{a.device_name}</Link></td>}
+              <td>{a.message}</td>
+              <td className="dim nw">{a.rule_name}</td>
+              <td className="num nw" title={new Date(a.started_at).toLocaleString()}>{ago(a.started_at).replace(' ago', '')}</td>
+              <td className="num nw">
+                {a.acked_at
+                  ? <span className="dim">Acknowledged by {a.acked_by}</span>
+                  : canAck && <button className="btn small" disabled={ack.isPending} onClick={() => ack.mutate(a.id)}>Acknowledge</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNode; title: string; sub: string; isAdmin?: boolean }) {
+  return (
+    <>
+      <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
+      <nav className="tabs" aria-label="Alert sections">
+        <NavLink to="/alerts" end>Alerts</NavLink>
+        <NavLink to="/alerts/rules">Rules</NavLink>
+        {isAdmin !== false && <NavLink to="/alerts/channels">Notifications</NavLink>}
+      </nav>
+      {children}
+    </>
+  )
+}
+
+export function Alerts({ canWrite }: { canWrite: boolean }) {
+  usePageTitle('Alerts')
+  const firing = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
+  const history = useQuery({ queryKey: ['alerts-history'], queryFn: () => api.get<Alert[]>('/alerts/history'), refetchInterval: 60_000 })
+  const me = useQuery<{ role: string } | null>({ queryKey: ['me'], enabled: false })
+  return (
+    <AlertTabs title="Alerts" sub="What needs attention now, and what recently recovered." isAdmin={me.data?.role === 'admin'}>
+      <div className="grid">
+        <Card className="s12" title="Active" note={firing.data ? count(firing.data.length) : undefined}>
+          {firing.isError && <div className="notice" role="alert">{firing.error.message}</div>}
+          {firing.data?.length === 0 && <p className="dim">Nothing needs attention.</p>}
+          {!!firing.data?.length && <AlertTable alerts={firing.data} canAck={canWrite} />}
+        </Card>
+        <Card className="s12" title="Recently resolved">
+          {history.data?.length === 0 && <p className="dim">No alerts have resolved yet.</p>}
+          {!!history.data?.length && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Severity</th><th>Device</th><th>Problem</th><th>Rule</th><th className="num">Resolved</th></tr></thead>
+                <tbody>
+                  {history.data.map(a => (
+                    <tr key={a.id}>
+                      <td><Status kind={a.severity}>{LABEL[a.severity]}</Status></td>
+                      <td className="nw"><Link to={`/devices/${a.device_id}`}>{a.device_name}</Link></td>
+                      <td>{a.message}</td>
+                      <td className="dim nw">{a.rule_name}</td>
+                      <td className="num nw">{ago(a.resolved_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+    </AlertTabs>
+  )
+}
+
+function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const [name, setName] = useState(rule?.name ?? '')
+  const [kind, setKind] = useState<RuleKind>(rule?.kind ?? 'port_use')
+  const [threshold, setThreshold] = useState(String(rule?.threshold ?? 80))
+  const [wait, setWait] = useState(String(rule?.for_seconds ?? 300))
+  const [severity, setSeverity] = useState<AlertRule['severity']>(rule?.severity ?? 'warning')
+  const [error, setError] = useState('')
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name, kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true }
+      return rule ? api.patch(`/alert-rules/${rule.id}`, body) : api.post('/alert-rules', body)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
+      onDone()
+    },
+    onError: e => setError(e.message),
+  })
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    save.mutate()
+  }
+  return (
+    <form className="form" onSubmit={submit}>
+      {error && <div className="flash" role="alert">{error}</div>}
+      <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+      <div className="row even">
+        <label className="field">Alert when
+          <select className="input" value={kind} onChange={e => setKind(e.target.value as RuleKind)}>
+            {Object.entries(KIND).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+          </select>
+        </label>
+        {usesThreshold(kind) && <label className="field">Percent<input className="input" required type="number" min={1} max={100} value={threshold} onChange={e => setThreshold(e.target.value)} /></label>}
+      </div>
+      <div className="row even">
+        <label className="field">Wait before alerting (s)<input className="input" required type="number" min={0} max={86400} value={wait} onChange={e => setWait(e.target.value)} /></label>
+        <label className="field">Severity
+          <select className="input" value={severity} onChange={e => setSeverity(e.target.value as AlertRule['severity'])}>
+            {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="form-actions">
+        <button className="btn primary" disabled={save.isPending}>{rule ? 'Save rule' : 'Add rule'}</button>
+        {rule && <button type="button" className="btn" onClick={onDone}>Cancel</button>}
+      </div>
+    </form>
+  )
+}
+
+export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: boolean }) {
+  usePageTitle('Alert rules')
+  const queryClient = useQueryClient()
+  const rules = useQuery({ queryKey: ['alert-rules'], queryFn: () => api.get<AlertRule[]>('/alert-rules'), refetchInterval: 30_000 })
+  const [editing, setEditing] = useState<AlertRule | null>(null)
+  const [deleting, setDeleting] = useState<AlertRule | null>(null)
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
+  const toggle = useMutation({
+    mutationFn: (r: AlertRule) => api.patch(`/alert-rules/${r.id}`, { ...r, enabled: !r.enabled }),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: (r: AlertRule) => api.delete(`/alert-rules/${r.id}`),
+    onSuccess: () => { setDeleting(null); refresh() },
+    onError: () => setDeleting(null),
+  })
+  return (
+    <AlertTabs title="Alerts" sub="Rules decide what counts as a problem." isAdmin={isAdmin}>
+      <div className="grid">
+        <section className="card s12">
+          {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
+          {rules.isPending && <p role="status">Loading…</p>}
+          {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
+          {rules.data?.length === 0 && <p className="dim">No rules yet. New problems won't raise alerts until you add one.</p>}
+          {!!rules.data?.length && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Name</th><th>Condition</th><th>Wait</th><th>Severity</th><th>Status</th><th className="num">Active</th>{canWrite && <th />}</tr></thead>
+                <tbody>
+                  {rules.data.map(r => (
+                    <tr key={r.id} className={r.enabled ? '' : 'muted-row'}>
+                      <td className="nw"><strong>{r.name}</strong></td>
+                      <td>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</td>
+                      <td className="nw">{waitText(r.for_seconds)}</td>
+                      <td><Status kind={r.severity}>{LABEL[r.severity]}</Status></td>
+                      <td>{r.enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}</td>
+                      <td className="num">{count(r.open_alerts)}</td>
+                      {canWrite && (
+                        <td className="table-actions"><div className="actions">
+                          <button className="btn small" onClick={() => setEditing(r)}>Edit</button>
+                          <button className="btn small" disabled={toggle.isPending} onClick={() => toggle.mutate(r)}>{r.enabled ? 'Turn off' : 'Turn on'}</button>
+                          <button className="btn small danger" onClick={() => setDeleting(r)}>Delete</button>
+                        </div></td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        {canWrite && (
+          <Card className="s12" title={editing ? `Edit ${editing.name}` : 'Add rule'}>
+            <RuleForm key={editing?.id ?? 'new'} rule={editing ?? undefined} onDone={() => setEditing(null)} />
+          </Card>
+        )}
+      </div>
+      <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Its active alerts and history are removed too." confirm="Delete rule" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
+    </AlertTabs>
+  )
+}
+
+const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram' } as const
+
+export function Channels() {
+  usePageTitle('Notifications')
+  const queryClient = useQueryClient()
+  const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<Channel[]>('/channels'), refetchInterval: 30_000 })
+  const [kind, setKind] = useState<Channel['kind']>('email')
+  const [name, setName] = useState('')
+  const [minSeverity, setMinSeverity] = useState<Channel['min_severity']>('warning')
+  const [url, setUrl] = useState('')
+  const [signing, setSigning] = useState('')
+  const [botToken, setBotToken] = useState('')
+  const [chatId, setChatId] = useState('')
+  const [smtpHost, setSmtpHost] = useState('')
+  const [smtpPort, setSmtpPort] = useState('587')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [deleting, setDeleting] = useState<Channel | null>(null)
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['channels'] })
+
+  const create = useMutation({
+    mutationFn: () => {
+      const config = kind === 'email'
+        ? { smtp_host: smtpHost, smtp_port: Number(smtpPort), username, password, from, to }
+        : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
+        : { url, secret: kind === 'webhook' ? signing : '' }
+      return api.post('/channels', { name, kind, min_severity: minSeverity, config })
+    },
+    onSuccess: () => {
+      setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setError('')
+      refresh()
+    },
+    onError: e => setError(e.message),
+  })
+  const test = useMutation({
+    mutationFn: (c: Channel) => api.post(`/channels/${c.id}/test`),
+    onSuccess: (_d, c) => { setNotice(`Test sent to ${c.name}.`); refresh() },
+    onError: e => { setNotice(e.message); refresh() },
+  })
+  const toggle = useMutation({ mutationFn: (c: Channel) => api.patch(`/channels/${c.id}`, { enabled: !c.enabled }), onSuccess: refresh })
+  const remove = useMutation({
+    mutationFn: (c: Channel) => api.delete(`/channels/${c.id}`),
+    onSuccess: () => { setDeleting(null); refresh() },
+    onError: () => setDeleting(null),
+  })
+  return (
+    <AlertTabs title="Alerts" sub="Where alerts are sent. Failed deliveries retry for several hours.">
+      <div className="grid">
+        <section className="card s12">
+          {notice && <div className={test.isError ? 'flash' : 'saved'} role="status" style={{ marginBottom: 10 }}>{notice}</div>}
+          {channels.isPending && <p role="status">Loading…</p>}
+          {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
+          {channels.data?.length === 0 && <p className="dim">No notification channels yet. Alerts appear in NOCOne but aren't sent anywhere.</p>}
+          {!!channels.data?.length && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Name</th><th>Type</th><th>Sends to</th><th>Minimum</th><th>Status</th><th>Last sent</th><th /></tr></thead>
+                <tbody>
+                  {channels.data.map(c => (
+                    <tr key={c.id} className={c.enabled ? '' : 'muted-row'}>
+                      <td className="nw"><strong>{c.name}</strong></td>
+                      <td className="nw">{KINDS[c.kind]}</td>
+                      <td className="dim">{c.target}</td>
+                      <td><Status kind={c.min_severity}>{LABEL[c.min_severity]}</Status></td>
+                      <td>{!c.enabled ? <Status kind="off">Off</Status> : c.last_error ? <span title={c.last_error}><Status kind="serious">Failing</Status></span> : <Status kind="good">On</Status>}</td>
+                      <td className="nw">{c.last_error ? <span className="dim">{c.last_error}</span> : ago(c.last_sent_at)}</td>
+                      <td className="table-actions"><div className="actions">
+                        <button className="btn small" disabled={test.isPending} onClick={() => { setNotice(''); test.mutate(c) }}>Send test</button>
+                        <button className="btn small" onClick={() => toggle.mutate(c)}>{c.enabled ? 'Turn off' : 'Turn on'}</button>
+                        <button className="btn small danger" onClick={() => setDeleting(c)}>Delete</button>
+                      </div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <Card className="s12" title="Add channel">
+          <form className="form" onSubmit={e => { e.preventDefault(); setError(''); create.mutate() }}>
+            {error && <div className="flash" role="alert">{error}</div>}
+            <div className="row even">
+              <label className="field">Type
+                <select className="input" value={kind} onChange={e => setKind(e.target.value as Channel['kind'])}>
+                  {Object.entries(KINDS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+                </select>
+              </label>
+              <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+            </div>
+            {kind === 'email' && (
+              <>
+                <div className="row">
+                  <label className="field">Mail server<input className="input" required spellCheck={false} placeholder="smtp.example.com" value={smtpHost} onChange={e => setSmtpHost(e.target.value)} /></label>
+                  <label className="field">Port<input className="input" required type="number" min={1} max={65535} value={smtpPort} onChange={e => setSmtpPort(e.target.value)} /></label>
+                </div>
+                <div className="row even">
+                  <label className="field">Mail username <span className="hint">Optional.</span><input className="input" autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} /></label>
+                  <label className="field">Mail password<input className="input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
+                </div>
+                <div className="row even">
+                  <label className="field">From<input className="input" required type="email" value={from} onChange={e => setFrom(e.target.value)} /></label>
+                  <label className="field">To <span className="hint">Separate several with commas.</span><input className="input" required value={to} onChange={e => setTo(e.target.value)} /></label>
+                </div>
+              </>
+            )}
+            {(kind === 'webhook' || kind === 'slack') && <label className="field">Webhook URL<input className="input" required type="url" spellCheck={false} placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} /></label>}
+            {kind === 'webhook' && <label className="field">Signing secret <span className="hint">Optional. Signs each request in the X-NOCOne-Signature header.</span><input className="input" type="password" autoComplete="new-password" value={signing} onChange={e => setSigning(e.target.value)} /></label>}
+            {kind === 'telegram' && (
+              <div className="row even">
+                <label className="field">Bot token<input className="input" required type="password" autoComplete="off" value={botToken} onChange={e => setBotToken(e.target.value)} /></label>
+                <label className="field">Chat ID<input className="input" required spellCheck={false} value={chatId} onChange={e => setChatId(e.target.value)} /></label>
+              </div>
+            )}
+            <label className="field">Send alerts of at least
+              <select className="input" value={minSeverity} onChange={e => setMinSeverity(e.target.value as Channel['min_severity'])}>
+                {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+              </select>
+            </label>
+            <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add channel</button></div>
+          </form>
+        </Card>
+      </div>
+      <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Alerts stop being sent here, and anything queued for it is dropped." confirm="Delete channel" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
+    </AlertTabs>
+  )
+}
