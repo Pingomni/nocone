@@ -1,0 +1,302 @@
+package device
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Pingomni/nocone/internal/db"
+)
+
+// Entity is one collected item, such as a sensor or a BGP peer.
+type Entity struct {
+	ID        string            `json:"id"`
+	DeviceID  string            `json:"device_id"`
+	Kind      string            `json:"kind"`
+	Name      string            `json:"name"`
+	Value     *float64          `json:"value"`
+	Unit      string            `json:"unit"`
+	State     string            `json:"state"`
+	StateText string            `json:"state_text"`
+	Attrs     map[string]string `json:"attrs"`
+	LastSeen  time.Time         `json:"last_seen"`
+}
+
+// Entities lists everything collected for a device. FDB and ARP tables can be large, so a limit applies.
+func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Entity, error) {
+	out := []Entity{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT id::text, device_id::text, kind, name, value, unit, state, state_text, attrs, last_seen
+			FROM entities WHERE device_id = $1 ORDER BY kind, lower(name) LIMIT 5000`, deviceID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e Entity
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// EntityBelongs reports whether an entity is on a device the tenant can see.
+func (s *Store) EntityBelongs(ctx context.Context, tenantID, deviceID, entityID string) (bool, error) {
+	var ok bool
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM entities WHERE id = $1 AND device_id = $2)`, entityID, deviceID).Scan(&ok)
+	})
+	return ok, err
+}
+
+// PortFilter narrows the all-ports list.
+type PortFilter struct {
+	Query string
+	State string // "", "up", "down" or "disabled"
+	Limit int
+}
+
+// AllPorts lists a tenant's ports across devices, busiest first.
+func (s *Store) AllPorts(ctx context.Context, tenantID string, f PortFilter) ([]Port, error) {
+	out := []Port{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), p.if_index, p.name, p.alias,
+				p.speed_bps, p.admin_up, p.oper_up, p.in_bps, p.out_bps, p.in_errors, p.out_errors
+			FROM ports p JOIN devices d ON d.id = p.device_id
+			WHERE ($1 = '' OR p.name ILIKE $1 OR p.alias ILIKE $1 OR d.sys_name ILIKE $1 OR d.display_name ILIKE $1 OR d.host ILIKE $1)
+			  AND ($2 = '' OR ($2 = 'up' AND p.oper_up) OR ($2 = 'down' AND p.admin_up AND NOT p.oper_up) OR ($2 = 'disabled' AND NOT p.admin_up))
+			ORDER BY CASE WHEN p.speed_bps > 0 THEN greatest(p.in_bps, p.out_bps) / p.speed_bps ELSE 0 END DESC, p.name
+			LIMIT $3`, likePattern(f.Query), f.State, f.Limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p Port
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// likePattern makes a contains pattern, escaping what the user typed so it can't act as a wildcard.
+func likePattern(query string) string {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return ""
+	}
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
+}
+
+// SearchResult is one hit from the global search.
+type SearchResult struct {
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	DeviceID string `json:"device_id"`
+}
+
+// Search looks across devices, ports and collected data such as IP and MAC addresses.
+func (s *Store) Search(ctx context.Context, tenantID, query string) ([]SearchResult, error) {
+	out := []SearchResult{}
+	pattern := likePattern(query)
+	if pattern == "" {
+		return out, nil
+	}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			(SELECT 'device', COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host || ' ' || d.sys_descr, d.id::text
+			 FROM devices d WHERE d.display_name ILIKE $1 OR d.sys_name ILIKE $1 OR d.host ILIKE $1 OR d.sys_descr ILIKE $1 OR d.sys_location ILIKE $1 LIMIT 20)
+			UNION ALL
+			(SELECT 'port', p.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) || ' ' || p.alias, d.id::text
+			 FROM ports p JOIN devices d ON d.id = p.device_id WHERE p.name ILIKE $1 OR p.alias ILIKE $1 LIMIT 20)
+			UNION ALL
+			(SELECT replace(e.kind, '_', ' '), e.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.id::text
+			 FROM entities e JOIN devices d ON d.id = e.device_id WHERE e.name ILIKE $1 OR e.attrs::text ILIKE $1 LIMIT 30)`, pattern)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r SearchResult
+			if err := rows.Scan(&r.Type, &r.Title, &r.Detail, &r.DeviceID); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// TopologyNode is a device on the network map, or a neighbour NOCOne doesn't monitor.
+type TopologyNode struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Status   string `json:"status"`
+	External bool   `json:"external"`
+}
+
+// TopologyLink is a connection seen by a discovery protocol.
+type TopologyLink struct {
+	Source     string  `json:"source"`
+	Target     string  `json:"target"`
+	SourcePort string  `json:"source_port"`
+	TargetPort string  `json:"target_port"`
+	UsePercent float64 `json:"use_percent"`
+	Bps        float64 `json:"bps"`
+}
+
+// Topology is the whole network map.
+type Topology struct {
+	Nodes []TopologyNode `json:"nodes"`
+	Links []TopologyLink `json:"links"`
+}
+
+// GetTopology builds the map from LLDP and CDP neighbours. Each link's load comes from the
+// local port it was seen on, so the map doubles as a live traffic view.
+func (s *Store) GetTopology(ctx context.Context, tenantID string) (Topology, error) {
+	topo := Topology{Nodes: []TopologyNode{}, Links: []TopologyLink{}}
+	byName := map[string]string{}
+	type portLoad struct{ percent, bps float64 }
+	loads := map[string]portLoad{}
+	type neighbour struct{ device, name, localPort, remotePort, address string }
+	var neighbours []neighbour
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id::text, COALESCE(NULLIF(display_name, ''), NULLIF(sys_name, ''), host), sys_name, display_name, host, status FROM devices`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var n TopologyNode
+			var sysName, display, host string
+			if err := rows.Scan(&n.ID, &n.Label, &sysName, &display, &host, &n.Status); err != nil {
+				rows.Close()
+				return err
+			}
+			topo.Nodes = append(topo.Nodes, n)
+			for _, key := range []string{sysName, display, host, shortName(sysName)} {
+				if key != "" {
+					byName[strings.ToLower(key)] = n.ID
+				}
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT device_id::text, name, CASE WHEN speed_bps > 0 THEN greatest(in_bps, out_bps) / speed_bps * 100 ELSE 0 END, greatest(in_bps, out_bps) FROM ports`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var device, name string
+			var load portLoad
+			if err := rows.Scan(&device, &name, &load.percent, &load.bps); err != nil {
+				rows.Close()
+				return err
+			}
+			loads[device+"|"+name] = load
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `
+			SELECT device_id::text, COALESCE(NULLIF(attrs->>'remote_name', ''), name), COALESCE(attrs->>'local_port', ''),
+				COALESCE(attrs->>'remote_port', ''), COALESCE(attrs->>'remote_address', '')
+			FROM entities WHERE kind = 'neighbour'`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var n neighbour
+			if err := rows.Scan(&n.device, &n.name, &n.localPort, &n.remotePort, &n.address); err != nil {
+				return err
+			}
+			neighbours = append(neighbours, n)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return topo, err
+	}
+	seen := map[string]bool{}
+	external := map[string]bool{}
+	for _, n := range neighbours {
+		target := byName[strings.ToLower(n.name)]
+		if target == "" {
+			target = byName[strings.ToLower(shortName(n.name))]
+		}
+		if target == "" && n.address != "" {
+			target = byName[strings.ToLower(n.address)]
+		}
+		if target == "" {
+			target = "external:" + strings.ToLower(n.name)
+			if !external[target] {
+				external[target] = true
+				topo.Nodes = append(topo.Nodes, TopologyNode{ID: target, Label: n.name, Status: "unknown", External: true})
+			}
+		}
+		if target == n.device {
+			continue
+		}
+		a, b := n.device, target
+		if b < a {
+			a, b = b, a
+		}
+		key := a + "|" + b
+		// Both ends usually report the same link, so keep it once.
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		load := loads[n.device+"|"+n.localPort]
+		topo.Links = append(topo.Links, TopologyLink{Source: n.device, Target: target, SourcePort: n.localPort, TargetPort: n.remotePort, UsePercent: load.percent, Bps: load.bps})
+	}
+	return topo, nil
+}
+
+func shortName(name string) string {
+	if i := strings.IndexByte(name, '.'); i > 0 {
+		return name[:i]
+	}
+	return name
+}
+
+// NeighbourAddresses lists addresses of neighbours not yet monitored, for neighbour-driven discovery.
+func (s *Store) NeighbourAddresses(ctx context.Context, tenantID string) ([]string, error) {
+	out := []string{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT DISTINCT attrs->>'remote_address' FROM entities e
+			WHERE e.kind = 'neighbour' AND COALESCE(attrs->>'remote_address', '') <> ''
+			  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.host = e.attrs->>'remote_address')`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var address string
+			if err := rows.Scan(&address); err != nil {
+				return err
+			}
+			out = append(out, address)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

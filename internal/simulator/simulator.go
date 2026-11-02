@@ -3,9 +3,11 @@ package simulator
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +26,22 @@ type Config struct {
 	Ports     int
 	DownPorts []int // 1-based interface indexes reported as down
 	PeakBps   float64
+	// BulkLimit makes the agent ignore bulk requests asking for more than this many repetitions, as
+	// poor agents do. Zero means no limit. A negative value ignores all bulk requests.
+	BulkLimit int
+	// Recording replaces the built-in data with a capture in snmprec format.
+	Recording string
+	// Neighbours are reported over LLDP.
+	Neighbours []Neighbour
+	// Rich adds health, inventory and routing data, for demos.
+	Rich bool
+}
+
+// Neighbour is one LLDP entry.
+type Neighbour struct {
+	LocalPort  int
+	RemoteName string
+	RemotePort string
 }
 
 type oidValue struct {
@@ -45,6 +63,7 @@ type Device struct {
 	outOctets []uint64
 	lastTick  time.Time
 	dropAll   bool
+	ifOffset  int
 }
 
 // Start begins answering requests until ctx is cancelled.
@@ -55,7 +74,16 @@ func Start(ctx context.Context, cfg Config) (*Device, error) {
 	}
 	d := &Device{cfg: cfg, conn: conn, started: time.Now(), lastTick: time.Now(),
 		inOctets: make([]uint64, cfg.Ports), outOctets: make([]uint64, cfg.Ports)}
-	d.buildTable()
+	if cfg.Recording != "" {
+		table, err := loadRecording(cfg.Recording)
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		d.table = table
+	} else {
+		d.buildTable()
+	}
 	go func() {
 		<-ctx.Done()
 		conn.Close()
@@ -66,6 +94,15 @@ func Start(ctx context.Context, cfg Config) (*Device, error) {
 
 // Port returns the UDP port the device listens on.
 func (d *Device) Port() int { return d.conn.LocalAddr().(*net.UDPAddr).Port }
+
+// Renumber changes every interface index by offset, as some devices do on reboot.
+// Names and counters stay with their interfaces.
+func (d *Device) Renumber(offset int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ifOffset = offset
+	d.buildTable()
+}
 
 // SetReachable makes the device stop or resume answering, as if it had gone offline.
 func (d *Device) SetReachable(up bool) {
@@ -85,6 +122,9 @@ func (d *Device) isDown(index int) bool {
 
 // advance grows the traffic counters by the time elapsed, following a daily curve per port.
 func (d *Device) advance(now time.Time) {
+	if d.cfg.Recording != "" {
+		return
+	}
 	elapsed := now.Sub(d.lastTick).Seconds()
 	if elapsed <= 0 {
 		return
@@ -127,7 +167,7 @@ func (d *Device) buildTable() {
 		if d.isDown(i) {
 			status = 2
 		}
-		suffix := "." + strconv.Itoa(index)
+		suffix := "." + strconv.Itoa(index+d.ifOffset)
 		name := fmt.Sprintf("Ethernet%d", index)
 		add("1.3.6.1.2.1.2.2.1.2"+suffix, gosnmp.OctetString, str(name))
 		add("1.3.6.1.2.1.2.2.1.3"+suffix, gosnmp.Integer, num(6))
@@ -145,8 +185,143 @@ func (d *Device) buildTable() {
 	add("1.3.6.1.2.1.25.3.3.1.2.1", gosnmp.Integer, func() any {
 		return 25 + int(10*math.Sin(float64(time.Now().Unix())/300))
 	})
+	for i, n := range d.cfg.Neighbours {
+		suffix := fmt.Sprintf(".0.%d.%d", n.LocalPort, i+1)
+		add("1.0.8802.1.1.2.1.4.1.1.7"+suffix, gosnmp.OctetString, str(n.RemotePort))
+		add("1.0.8802.1.1.2.1.4.1.1.9"+suffix, gosnmp.OctetString, str(n.RemoteName))
+	}
+	if d.cfg.Rich {
+		d.addRich(add, str, num)
+	}
 	sort.Slice(t, func(a, b int) bool { return compareOID(t[a].oid, t[b].oid) < 0 })
 	d.table = t
+}
+
+// addRich adds a realistic spread of standard-MIB data.
+func (d *Device) addRich(add func(string, gosnmp.Asn1BER, func() any), str func(string) func() any, num func(int) func() any) {
+	const hrStorage, physical, sensor = "1.3.6.1.2.1.25.2.3.1", "1.3.6.1.2.1.47.1.1.1.1", "1.3.6.1.2.1.99.1.1.1"
+	for _, s := range []struct {
+		index            int
+		kind, name       string
+		alloc, size, use int
+	}{{1, "1.3.6.1.2.1.25.2.1.2", "Physical memory", 1024, 8388608, 3355443}, {2, "1.3.6.1.2.1.25.2.1.4", "/", 4096, 25000000, 11000000}, {3, "1.3.6.1.2.1.25.2.1.4", "/var/log", 4096, 1000000, 930000}} {
+		suffix := "." + strconv.Itoa(s.index)
+		add(hrStorage+".2"+suffix, gosnmp.ObjectIdentifier, str("."+s.kind))
+		add(hrStorage+".3"+suffix, gosnmp.OctetString, str(s.name))
+		add(hrStorage+".4"+suffix, gosnmp.Integer, num(s.alloc))
+		add(hrStorage+".5"+suffix, gosnmp.Integer, num(s.size))
+		add(hrStorage+".6"+suffix, gosnmp.Integer, num(s.use))
+	}
+	for _, p := range []struct {
+		index, class int
+		name, serial string
+	}{{1, 3, "Chassis", "SN" + d.cfg.Name}, {2, 6, "Power supply 1", "PSU1"}, {3, 7, "Fan tray", "FAN1"}, {4, 8, "CPU temperature", ""}, {5, 8, "Inlet temperature", ""}} {
+		suffix := "." + strconv.Itoa(p.index)
+		add(physical+".2"+suffix, gosnmp.OctetString, str(p.name))
+		add(physical+".5"+suffix, gosnmp.Integer, num(p.class))
+		add(physical+".7"+suffix, gosnmp.OctetString, str(p.name))
+		add(physical+".11"+suffix, gosnmp.OctetString, str(p.serial))
+		add(physical+".12"+suffix, gosnmp.OctetString, str("NOCOne Labs"))
+		add(physical+".13"+suffix, gosnmp.OctetString, str("SIM-"+p.name))
+	}
+	for _, s := range []struct{ index, kind, scale, precision, value, status int }{{4, 8, 9, 1, 472, 1}, {5, 8, 9, 1, 268, 1}} {
+		suffix := "." + strconv.Itoa(s.index)
+		add(sensor+".1"+suffix, gosnmp.Integer, num(s.kind))
+		add(sensor+".2"+suffix, gosnmp.Integer, num(s.scale))
+		add(sensor+".3"+suffix, gosnmp.Integer, num(s.precision))
+		add(sensor+".4"+suffix, gosnmp.Integer, num(s.value))
+		add(sensor+".5"+suffix, gosnmp.Integer, num(s.status))
+	}
+	ip := func(a, b, c, e byte) func() any { return func() any { return fmt.Sprintf("%d.%d.%d.%d", a, b, c, e) } }
+	const bgp, ipAddr, arp, vlan = "1.3.6.1.2.1.15.3.1", "1.3.6.1.2.1.4.20.1", "1.3.6.1.2.1.4.22.1", "1.3.6.1.2.1.17.7.1.4.3.1"
+	for _, p := range []struct {
+		addr      string
+		last      byte
+		state, as int
+	}{{"198.51.100.1", 1, 6, 64500}, {"198.51.100.5", 5, 1, 64501}} {
+		suffix := "." + p.addr
+		add(bgp+".2"+suffix, gosnmp.Integer, num(p.state))
+		add(bgp+".3"+suffix, gosnmp.Integer, num(2))
+		add(bgp+".7"+suffix, gosnmp.IPAddress, ip(198, 51, 100, p.last))
+		add(bgp+".9"+suffix, gosnmp.Integer, num(p.as))
+		add(bgp+".16"+suffix, gosnmp.Gauge32, func() any { return uint(86400) })
+	}
+	add(ipAddr+".1.192.0.2.10", gosnmp.IPAddress, ip(192, 0, 2, 10))
+	add(ipAddr+".2.192.0.2.10", gosnmp.Integer, num(1))
+	add(ipAddr+".3.192.0.2.10", gosnmp.IPAddress, ip(255, 255, 255, 0))
+	add(arp+".2.1.192.0.2.20", gosnmp.OctetString, func() any { return string([]byte{0, 0x11, 0x22, 0x33, 0x44, 0x55}) })
+	add(arp+".3.1.192.0.2.20", gosnmp.IPAddress, ip(192, 0, 2, 20))
+	add(arp+".4.1.192.0.2.20", gosnmp.Integer, num(3))
+	add(vlan+".1.10", gosnmp.OctetString, str("Servers"))
+	add(vlan+".1.20", gosnmp.OctetString, str("Voice"))
+}
+
+// loadRecording reads an snmprec file: one "oid|type|value" per line, with the type numbers
+// of the ASN.1 tags and an "x" suffix for hex-encoded values.
+func loadRecording(path string) ([]oidValue, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var table []oidValue
+	for i, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 3)
+		if len(parts) != 3 {
+			return nil, fmt.Errorf("%s:%d: expected oid|type|value", path, i+1)
+		}
+		oid := strings.TrimPrefix(parts[0], ".")
+		kind, value, err := decodeRecorded(parts[1], parts[2])
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", path, i+1, err)
+		}
+		table = append(table, oidValue{oid: parseOID(oid), name: "." + oid, kind: kind, value: func() any { return value }})
+	}
+	sort.Slice(table, func(a, b int) bool { return compareOID(table[a].oid, table[b].oid) < 0 })
+	return table, nil
+}
+
+func decodeRecorded(tag, text string) (gosnmp.Asn1BER, any, error) {
+	isHex := strings.HasSuffix(tag, "x")
+	number, err := strconv.Atoi(strings.TrimSuffix(tag, "x"))
+	if err != nil {
+		return 0, nil, fmt.Errorf("bad type %q", tag)
+	}
+	if isHex {
+		raw, err := hex.DecodeString(text)
+		if err != nil {
+			return 0, nil, err
+		}
+		text = string(raw)
+	}
+	asUint := func() (uint64, error) { return strconv.ParseUint(text, 10, 64) }
+	switch gosnmp.Asn1BER(number) {
+	case gosnmp.Integer:
+		n, err := strconv.Atoi(text)
+		return gosnmp.Integer, n, err
+	case gosnmp.OctetString:
+		return gosnmp.OctetString, text, nil
+	case gosnmp.ObjectIdentifier:
+		return gosnmp.ObjectIdentifier, "." + strings.TrimPrefix(text, "."), nil
+	case gosnmp.IPAddress:
+		return gosnmp.IPAddress, text, nil
+	case gosnmp.Counter32:
+		n, err := asUint()
+		return gosnmp.Counter32, uint(n), err
+	case gosnmp.Gauge32:
+		n, err := asUint()
+		return gosnmp.Gauge32, uint(n), err
+	case gosnmp.TimeTicks:
+		n, err := asUint()
+		return gosnmp.TimeTicks, uint32(n), err
+	case gosnmp.Counter64:
+		n, err := asUint()
+		return gosnmp.Counter64, n, err
+	}
+	return 0, nil, fmt.Errorf("unsupported type %q", tag)
 }
 
 func compareOID(a, b []uint32) int {
@@ -194,6 +369,9 @@ func (d *Device) serve() {
 		d.advance(time.Now())
 		res := d.respond(req)
 		d.mu.Unlock()
+		if res == nil {
+			continue // a poor agent stays silent
+		}
 		data, err := res.MarshalMsg()
 		if err != nil {
 			continue
@@ -215,6 +393,9 @@ func (d *Device) respond(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
 		}
 	case gosnmp.GetBulkRequest:
 		for _, v := range req.Variables {
+			if d.cfg.BulkLimit < 0 || (d.cfg.BulkLimit > 0 && int(req.MaxRepetitions) > d.cfg.BulkLimit) {
+				return nil
+			}
 			cur := v.Name
 			for range req.MaxRepetitions {
 				item := d.next(cur)
@@ -227,7 +408,7 @@ func (d *Device) respond(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
 		}
 	}
 	return &gosnmp.SnmpPacket{
-		Version:   gosnmp.Version2c,
+		Version:   req.Version,
 		Community: req.Community,
 		PDUType:   gosnmp.GetResponse,
 		RequestID: req.RequestID,

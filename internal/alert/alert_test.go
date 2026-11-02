@@ -125,7 +125,7 @@ func TestAlertLifecycle(t *testing.T) {
 	start := time.Now()
 	f.evaluate(t, start)
 	rules, err := f.store.Rules(context.Background(), f.user.TenantID)
-	if err != nil || len(rules) != 4 {
+	if err != nil || len(rules) != 6 {
 		t.Fatalf("default rules %+v %v", rules, err)
 	}
 
@@ -240,6 +240,115 @@ func TestThresholdRulesAndStaleDataAndMaintenance(t *testing.T) {
 	f.evaluate(t, start.Add(6*time.Second))
 	if len(f.firing(t)) != 0 {
 		t.Fatal("disabled rule's alert should resolve")
+	}
+}
+
+func TestDependencyHoldsChildAlerts(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	start := time.Now()
+	f.evaluate(t, start)
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	child, err := f.devices.Add(ctx, f.user, "", device.NewDevice{Host: "192.0.2.11", Port: 161, PollInterval: 60, DisplayName: "Child", SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE devices SET parent_id = $1 WHERE id = $2`, f.device.ID, child.ID)
+
+	// The child goes down first and alerts, because its parent is still fine.
+	f.exec(t, `UPDATE devices SET status = 'down' WHERE id = $1`, child.ID)
+	f.evaluate(t, start.Add(time.Second))
+	if got := f.firing(t); len(got) != 1 || got[0].DeviceName != "Child" {
+		t.Fatalf("child alert %+v", got)
+	}
+	// Now the parent fails. The child's alert is held open rather than falsely resolved.
+	f.exec(t, `UPDATE devices SET status = 'down' WHERE id = $1`, f.device.ID)
+	f.evaluate(t, start.Add(2*time.Second))
+	if got := f.firing(t); len(got) != 2 {
+		t.Fatalf("both should be open: %+v", got)
+	}
+	// With everything starting healthy, only the parent fires when both go down together.
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.evaluate(t, start.Add(3*time.Second))
+	if got := f.firing(t); len(got) != 0 {
+		t.Fatalf("should have resolved: %+v", got)
+	}
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start.Add(4*time.Second))
+	got := f.firing(t)
+	if len(got) != 1 || got[0].DeviceName != "Core" {
+		t.Fatalf("expected only the parent: %+v", got)
+	}
+}
+
+func TestParentLoopsAreRefused(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	child, err := f.devices.Add(ctx, f.user, "", device.NewDevice{Host: "192.0.2.12", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(id, parent string) error {
+		_, err := f.devices.Update(ctx, f.user, "", id, device.DeviceUpdate{Host: map[string]string{f.device.ID: "192.0.2.10", child.ID: "192.0.2.12"}[id], Port: 161, PollInterval: 60, ParentID: &parent})
+		return err
+	}
+	if err := set(child.ID, f.device.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(f.device.ID, child.ID); !errors.Is(err, device.ErrParentLoop) {
+		t.Fatalf("indirect loop: %v", err)
+	}
+	if err := set(f.device.ID, f.device.ID); !errors.Is(err, device.ErrParentLoop) {
+		t.Fatalf("self loop: %v", err)
+	}
+}
+
+func TestEscalationRepeatsUntilAcknowledged(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	start := time.Now()
+	f.evaluate(t, start)
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0, escalate_after_s = 600 WHERE kind = 'device_down'`)
+	sink := &captured{}
+	srv := httptest.NewServer(http.HandlerFunc(sink.handler))
+	defer srv.Close()
+	if err := f.store.CreateChannel(ctx, f.user, "", NewChannel{Name: "Oncall", Kind: "webhook", Config: ChannelConfig{URL: srv.URL}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.CreateChannel(ctx, f.user, "", NewChannel{Name: "Manager", Kind: "webhook", EscalationOnly: true, Config: ChannelConfig{URL: srv.URL}}); err != nil {
+		t.Fatal(err)
+	}
+	notifier := NewNotifier(f.pool, f.box, NewSender())
+	deliver := func() {
+		t.Helper()
+		if err := notifier.Deliver(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.exec(t, `UPDATE devices SET status = 'down'`)
+	f.evaluate(t, start.Add(time.Second))
+	deliver()
+	if len(sink.bodies) != 1 {
+		t.Fatalf("escalation-only channel heard the first alert: %d", len(sink.bodies))
+	}
+	f.evaluate(t, start.Add(5*time.Minute))
+	deliver()
+	if len(sink.bodies) != 1 {
+		t.Fatalf("escalated early: %d", len(sink.bodies))
+	}
+	f.evaluate(t, start.Add(11*time.Minute))
+	deliver()
+	if len(sink.bodies) != 3 || !strings.Contains(sink.bodies[1], `"event":"escalated"`) {
+		t.Fatalf("expected both channels to hear the escalation: %v", sink.bodies)
+	}
+	firing := f.firing(t)
+	if err := f.store.Acknowledge(ctx, f.user, "", firing[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	f.evaluate(t, start.Add(30*time.Minute))
+	deliver()
+	if len(sink.bodies) != 3 {
+		t.Fatalf("escalated after acknowledgement: %d", len(sink.bodies))
 	}
 }
 

@@ -1,0 +1,9 @@
+# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+id: extreme
+name: Extreme Networks
+vendor: Extreme
+type: network
+extends: generic
+provenance: ["Extreme enterprise number; standard MIBs provide the data"]
+match:
+  sys_object_id: [1.3.6.1.4.1.1916]

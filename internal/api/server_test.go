@@ -4,21 +4,32 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/poller"
+	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 )
 
 func testServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return testServerWith(t, nil)
+}
+
+func testServerWith(t *testing.T, configure func(*Server, *pgxpool.Pool)) *httptest.Server {
 	t.Helper()
 	url := os.Getenv("NOCONE_TEST_DATABASE_URL")
 	if url == "" {
@@ -48,7 +59,23 @@ func testServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(svc, device.NewStore(pool, box), metrics.New(os.Getenv("NOCONE_VM_URL")), alert.NewStore(pool, box, alert.NewSender()), false, ui).Handler())
+	devices := device.NewStore(pool, box)
+	server := New(svc, devices, metrics.New(os.Getenv("NOCONE_VM_URL")), alert.NewStore(pool, box, alert.NewSender()), false, ui)
+	discoveryCtx, stop := context.WithCancel(ctx)
+	disc := discovery.New(discoveryCtx, pool, devices, poller.Test)
+	lib, err := profile.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.UseDiscovery(disc, lib)
+	t.Cleanup(func() {
+		stop()
+		disc.Wait()
+	})
+	if configure != nil {
+		configure(server, pool)
+	}
+	srv := httptest.NewServer(server.Handler())
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -160,6 +187,31 @@ func TestSecurityHeadersAndSPA(t *testing.T) {
 	}
 	if res := get(t, srv.URL+"/api/v1/unknown"); res.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown API route: %d", res.StatusCode)
+	}
+}
+
+func TestForwardedAddressIsOnlyTrustedFromProxies(t *testing.T) {
+	s := &Server{proxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}
+	var seen string
+	h := s.realClient(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen = clientOf(r).IP }))
+	cases := []struct{ remote, header, want string }{
+		{"203.0.113.5:1000", "198.51.100.1", "203.0.113.5"},         // not a proxy, so the header is ignored
+		{"10.0.0.1:1000", "198.51.100.1", "198.51.100.1"},           // a trusted proxy
+		{"10.0.0.1:1000", "6.6.6.6, 198.51.100.1", "198.51.100.1"},  // a client can't forge past the proxy's entry
+		{"10.0.0.1:1000", "198.51.100.1, 10.0.0.2", "198.51.100.1"}, // proxies chained
+		{"10.0.0.1:1000", "not-an-ip", "10.0.0.1"},
+		{"10.0.0.1:1000", "", "10.0.0.1"},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = c.remote
+		if c.header != "" {
+			req.Header.Set("X-Forwarded-For", c.header)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if seen != c.want {
+			t.Fatalf("%+v: got %s", c, seen)
+		}
 	}
 }
 

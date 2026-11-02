@@ -1,0 +1,9 @@
+# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+id: hp-aruba
+name: HPE Aruba
+vendor: HPE
+type: network
+extends: generic
+provenance: ["HP enterprise number; standard MIBs provide the data"]
+match:
+  sys_object_id: [1.3.6.1.4.1.11]

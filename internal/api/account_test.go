@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestAdminRoutesAreForbiddenForOthers(t *testing.T) {
@@ -54,5 +56,42 @@ func TestAuditEndpointShowsActionsWithoutSecrets(t *testing.T) {
 	}
 	if strings.Contains(text, "top-secret") {
 		t.Fatalf("audit log leaks a secret: %s", text)
+	}
+}
+
+func TestMetricsEndpointNeedsToken(t *testing.T) {
+	srv := testServerWith(t, func(s *Server, pool *pgxpool.Pool) { s.ExposeMetrics("right-token", pool) })
+	if res := get(t, srv.URL+"/metrics"); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", res.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/metrics", nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong token: %d", res.StatusCode)
+	}
+	req.Header.Set("Authorization", "Bearer right-token")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { res.Body.Close() })
+	text := readAll(t, res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(text, "nocone_devices ") || !strings.Contains(text, "nocone_http_requests_total") {
+		t.Fatalf("%d %s", res.StatusCode, text)
+	}
+	if res := get(t, srv.URL+"/readyz"); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("ready: %d", res.StatusCode)
+	}
+}
+
+func TestMetricsOffWithoutToken(t *testing.T) {
+	srv := testServer(t)
+	if res := get(t, srv.URL+"/metrics"); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("metrics exposed without configuration: %d", res.StatusCode)
 	}
 }

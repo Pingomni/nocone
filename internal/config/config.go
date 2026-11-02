@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -20,6 +21,11 @@ type Config struct {
 	CookieSecure    bool
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
+	// TrustedProxies are the load balancers whose X-Forwarded-For header can be believed.
+	TrustedProxies  []netip.Prefix
+	TLSCert, TLSKey string
+	// MetricsToken protects the Prometheus endpoint. Empty leaves the endpoint off.
+	MetricsToken string
 }
 
 // Load reads settings from the environment and reports every problem at once.
@@ -34,6 +40,24 @@ func Load() (Config, error) {
 	var errs []error
 	if cfg.DatabaseURL == "" {
 		errs = append(errs, errors.New("NOCONE_DATABASE_URL is required"))
+	}
+	cfg.TLSCert = os.Getenv("NOCONE_TLS_CERT")
+	cfg.TLSKey = os.Getenv("NOCONE_TLS_KEY")
+	cfg.MetricsToken = os.Getenv("NOCONE_METRICS_TOKEN")
+	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
+		errs = append(errs, errors.New("NOCONE_TLS_CERT and NOCONE_TLS_KEY must be set together"))
+	}
+	for _, item := range strings.FieldsFunc(os.Getenv("NOCONE_TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			addr, addrErr := netip.ParseAddr(item)
+			if addrErr != nil {
+				errs = append(errs, fmt.Errorf("NOCONE_TRUSTED_PROXIES: %q is not an address or CIDR", item))
+				continue
+			}
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, prefix)
 	}
 	secure, err := strconv.ParseBool(envOr("NOCONE_COOKIE_SECURE", "true"))
 	if err != nil {

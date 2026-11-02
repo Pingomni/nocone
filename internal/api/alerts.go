@@ -163,13 +163,11 @@ func (s *Server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
+	var req alert.ChannelUpdate
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.alerts.SetChannelEnabled(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "channelID"), req.Enabled); err != nil {
+	if err := s.alerts.UpdateChannel(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "channelID"), req); err != nil {
 		alertError(w, "update channel", err)
 		return
 	}

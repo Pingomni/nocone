@@ -12,6 +12,8 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
     <>
       <div className="head">
         <h1>Devices{devices.data && <span className="sub">{count(devices.data.length)} monitored</span>}</h1>
+        <Link className="btn" to="/profiles">Device support</Link>
+        {canWrite && <Link className="btn" to="/devices/discover">Discover</Link>}
         {canWrite && <Link className="btn primary" to="/devices/new">Add device</Link>}
       </div>
       {devices.isPending && <p role="status">Loading…</p>}
@@ -23,13 +25,14 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
         <section className="card">
           <div className="tbl">
             <table>
-              <thead><tr><th>Device</th><th>Status</th><th>Address</th><th>Location</th><th className="num">Ports up</th><th className="num">CPU</th><th className="num">Uptime</th><th className="num">Last poll</th></tr></thead>
+              <thead><tr><th>Device</th><th>Status</th><th>Address</th><th>Type</th><th>Location</th><th className="num">Ports up</th><th className="num">CPU</th><th className="num">Uptime</th><th className="num">Last poll</th></tr></thead>
               <tbody>
                 {devices.data.map(d => (
                   <tr key={d.id}>
                     <td><Link to={`/devices/${d.id}`}>{deviceName(d)}</Link></td>
                     <td><DeviceStatus device={d} /></td>
                     <td className="mono nw">{d.host}{d.port !== 161 && `:${d.port}`}</td>
+                    <td className="dim nw">{d.vendor || '–'}</td>
                     <td className="dim">{d.sys_location || '–'}</td>
                     <td className="num">{count(d.ports_up)} / {count(d.ports_total)}</td>
                     <td className="num">{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</td>

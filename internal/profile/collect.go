@@ -1,0 +1,390 @@
+package profile
+
+import (
+	"encoding/hex"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gosnmp/gosnmp"
+
+	"github.com/Pingomni/nocone/internal/snmp"
+)
+
+// Walker is the part of the SNMP client that collection needs.
+type Walker interface {
+	Walk(oid string) ([]snmp.Var, error)
+	Get(oids ...string) (map[string]snmp.Var, error)
+}
+
+// Entity is one collected item.
+type Entity struct {
+	Kind      string
+	Key       string
+	Name      string
+	Value     *float64
+	Unit      string
+	State     string
+	StateText string
+	Attrs     map[string]string
+}
+
+// DefaultInterval is how often a spec without its own interval is collected.
+const DefaultInterval = 5 * time.Minute
+
+// Interval returns how often a spec should run.
+func (s Spec) IntervalDuration() time.Duration {
+	if s.Interval > 0 {
+		return time.Duration(s.Interval) * time.Second
+	}
+	return DefaultInterval
+}
+
+type rowData map[int]snmp.Var
+
+// Run collects one spec. Agents without the table return no rows, which is normal and not an error.
+func Run(w Walker, s Spec, portNames map[int]string) ([]Entity, error) {
+	if len(s.Scalar) > 0 {
+		return runScalar(w, s)
+	}
+	rows, order, err := walkTable(w, s.Table)
+	if err != nil {
+		return nil, fmt.Errorf("walk %s: %w", s.Table, err)
+	}
+	joined := make([]map[string]rowData, len(s.Join))
+	for i, j := range s.Join {
+		joined[i], _, err = walkTable(w, j.Table)
+		if err != nil {
+			return nil, fmt.Errorf("walk %s: %w", j.Table, err)
+		}
+	}
+	out := make([]Entity, 0, len(order))
+	for _, index := range order {
+		row := rows[index]
+		parts := strings.Split(index, ".")
+		cell := func(col int) snmp.Var {
+			for i, j := range s.Join {
+				if col > j.From {
+					key := index
+					if j.IndexPart > 0 && j.IndexPart <= len(parts) {
+						key = parts[j.IndexPart-1]
+					}
+					if v, ok := joined[i][key][col-j.From]; ok {
+						return v
+					}
+				}
+			}
+			return row[col]
+		}
+		if !allowed(s, cell) {
+			continue
+		}
+		out = append(out, build(s, index, parts, cell, portNames))
+	}
+	return out, nil
+}
+
+func walkTable(w Walker, table string) (map[string]rowData, []string, error) {
+	vars, err := w.Walk(table)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows := map[string]rowData{}
+	var order []string
+	for _, v := range vars {
+		rest, ok := strings.CutPrefix(v.OID, table+".")
+		if !ok {
+			continue
+		}
+		columnText, index, ok := strings.Cut(rest, ".")
+		if !ok {
+			continue
+		}
+		column, err := strconv.Atoi(columnText)
+		if err != nil {
+			continue
+		}
+		if _, seen := rows[index]; !seen {
+			rows[index] = rowData{}
+			order = append(order, index)
+		}
+		rows[index][column] = v
+	}
+	return rows, order, nil
+}
+
+func runScalar(w Walker, s Spec) ([]Entity, error) {
+	oids := make([]string, 0, len(s.Scalar))
+	for _, oid := range s.Scalar {
+		oids = append(oids, oid)
+	}
+	res, err := w.Get(oids...)
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", s.ID, err)
+	}
+	value, ok := res[s.Scalar["value"]]
+	state, hasState := res[s.Scalar["state"]]
+	if (!ok || !value.Exists()) && (!hasState || !state.Exists()) {
+		return nil, nil
+	}
+	e := Entity{Kind: s.Kind, Key: s.ID, Name: s.Name, Unit: s.Unit, Attrs: map[string]string{}}
+	if s.Subtype != "" {
+		e.Attrs["type"] = s.Subtype
+	}
+	if ok && value.Exists() {
+		v := numeric(value) * orOne(s.Scale)
+		e.Value = &v
+	}
+	if hasState && state.Exists() {
+		applyState(&e, s, state)
+	}
+	return []Entity{e}, nil
+}
+
+func orOne(v float64) float64 {
+	if v == 0 {
+		return 1
+	}
+	return v
+}
+
+func allowed(s Spec, cell func(int) snmp.Var) bool {
+	for col, values := range s.Require {
+		if !contains(values, rawText(cell(col))) {
+			return false
+		}
+	}
+	for col, values := range s.Exclude {
+		if contains(values, rawText(cell(col))) {
+			return false
+		}
+	}
+	return true
+}
+
+func contains(list []string, item string) bool {
+	for _, v := range list {
+		if v == item {
+			return true
+		}
+	}
+	return false
+}
+
+func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNames map[int]string) Entity {
+	e := Entity{Kind: s.Kind, Key: s.ID + ":" + index, Unit: s.Unit, Attrs: map[string]string{}}
+	if s.Subtype != "" {
+		e.Attrs["type"] = s.Subtype
+	}
+	if s.UnitMap != nil {
+		if unit, ok := s.UnitMap.Values[rawText(cell(s.UnitMap.Col))]; ok {
+			e.Unit = unit
+		}
+	}
+	e.Name = fillTemplate(s.Name, index, func(col int) string { return rawText(cell(col)) })
+	if e.Name == "" {
+		e.Name = index
+	}
+	if s.Value > 0 {
+		if v := cell(s.Value); v.Exists() && v.Value != nil {
+			n := numeric(v) * orOne(s.Scale)
+			if s.UnitCol > 0 {
+				n *= orOne(numeric(cell(s.UnitCol)))
+			}
+			if s.Exponent != nil {
+				n = applyExponent(n, cell(s.Exponent.ScaleCol), cell(s.Exponent.PrecisionCol))
+			}
+			if s.PercentFree > 0 {
+				if total := n + numeric(cell(s.PercentFree))*orOne(s.Scale); total > 0 {
+					e.Attrs["total"] = strconv.FormatFloat(total, 'f', 0, 64)
+					n = n / total * 100
+					e.Value = &n
+				}
+			} else if s.Percent > 0 {
+				total := numeric(cell(s.Percent)) * orOne(s.Scale)
+				if s.UnitCol > 0 {
+					total *= orOne(numeric(cell(s.UnitCol)))
+				}
+				if total > 0 {
+					e.Attrs["total"] = strconv.FormatFloat(total, 'f', 0, 64)
+					n = n / total * 100
+					e.Value = &n
+				}
+			} else {
+				e.Value = &n
+			}
+		}
+	}
+	if s.State > 0 {
+		if v := cell(s.State); v.Exists() {
+			applyState(&e, s, v)
+		}
+	}
+	for name, attr := range s.Attrs {
+		if text := attrText(attr, parts, cell, portNames); text != "" {
+			e.Attrs[name] = text
+		}
+	}
+	return e
+}
+
+func applyState(e *Entity, s Spec, v snmp.Var) {
+	code := rawText(v)
+	if def, ok := s.States[code]; ok {
+		e.State, e.StateText = def.Level, def.Text
+		return
+	}
+	e.StateText = code
+}
+
+// applyExponent decodes the ENTITY-SENSOR-MIB style: value × 10^(scale exponent) ÷ 10^precision.
+func applyExponent(value float64, scale, precision snmp.Var) float64 {
+	// entPhySensorScale: 1 yocto … 9 units … 17 yotta, three decades a step.
+	exponent := (float64(scale.Uint64()) - 9) * 3
+	if scale.Uint64() == 0 {
+		exponent = 0
+	}
+	precisionValue := float64(0)
+	if precision.Exists() && precision.Value != nil {
+		precisionValue = numeric(precision)
+	}
+	return value * math.Pow(10, exponent-precisionValue)
+}
+
+func numeric(v snmp.Var) float64 {
+	switch val := v.Value.(type) {
+	case nil:
+		return 0
+	case []byte:
+		// Some agents report numbers as text.
+		n, err := strconv.ParseFloat(strings.TrimSpace(string(val)), 64)
+		if err != nil {
+			return 0
+		}
+		return n
+	case string:
+		n, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+		if err != nil {
+			return 0
+		}
+		return n
+	case int:
+		return float64(val)
+	}
+	return float64(v.Uint64())
+}
+
+func rawText(v snmp.Var) string {
+	switch val := v.Value.(type) {
+	case nil:
+		return ""
+	case []byte:
+		if isPrintable(val) {
+			return strings.TrimRight(strings.ToValidUTF8(string(val), ""), "\x00")
+		}
+		return hex.EncodeToString(val)
+	case string:
+		return strings.TrimPrefix(val, ".")
+	case int:
+		return strconv.Itoa(val)
+	}
+	if v.Type == gosnmp.NoSuchObject || v.Type == gosnmp.NoSuchInstance || v.Type == gosnmp.EndOfMibView {
+		return ""
+	}
+	return strconv.FormatUint(v.Uint64(), 10)
+}
+
+func isPrintable(b []byte) bool {
+	for _, c := range b {
+		if c == 0 {
+			continue
+		}
+		if c < 0x20 || c > 0x7e {
+			if c != '\t' && c != '\n' && c != '\r' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func attrText(a Attr, parts []string, cell func(int) snmp.Var, portNames map[int]string) string {
+	var text string
+	var raw []byte
+	switch {
+	case a.IndexTail > 0 && len(parts) >= a.IndexTail:
+		tail := parts[len(parts)-a.IndexTail:]
+		text = strings.Join(tail, ".")
+		for _, p := range tail {
+			n, _ := strconv.Atoi(p)
+			raw = append(raw, byte(n))
+		}
+	case a.Index > 0 && a.Index <= len(parts):
+		text = parts[a.Index-1]
+	case a.Col > 0:
+		v := cell(a.Col)
+		if !v.Exists() {
+			return ""
+		}
+		text = rawText(v)
+		if b, ok := v.Value.([]byte); ok {
+			raw = b
+		}
+	default:
+		return ""
+	}
+	if a.PortName {
+		if n, err := strconv.Atoi(text); err == nil {
+			if name, ok := portNames[n]; ok {
+				return name
+			}
+		}
+		return text
+	}
+	switch a.Format {
+	case "ip":
+		return formatIP(raw, text)
+	case "mac":
+		return formatMAC(raw, text)
+	case "hex":
+		return hex.EncodeToString(raw)
+	case "ticks":
+		n, err := strconv.ParseUint(text, 10, 64)
+		if err != nil {
+			return text
+		}
+		return (time.Duration(n) * 10 * time.Millisecond).Truncate(time.Second).String()
+	case "map":
+		if mapped, ok := a.Map[text]; ok {
+			return mapped
+		}
+	}
+	return text
+}
+
+func formatIP(raw []byte, fallback string) string {
+	switch len(raw) {
+	case 4:
+		return fmt.Sprintf("%d.%d.%d.%d", raw[0], raw[1], raw[2], raw[3])
+	case 16:
+		groups := make([]string, 8)
+		for i := range groups {
+			groups[i] = fmt.Sprintf("%x", uint16(raw[i*2])<<8|uint16(raw[i*2+1]))
+		}
+		return strings.Join(groups, ":")
+	}
+	return fallback
+}
+
+func formatMAC(raw []byte, fallback string) string {
+	if len(raw) != 6 {
+		return fallback
+	}
+	groups := make([]string, 6)
+	for i, b := range raw {
+		groups[i] = fmt.Sprintf("%02x", b)
+	}
+	return strings.Join(groups, ":")
+}

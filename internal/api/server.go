@@ -10,19 +10,24 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/profile"
 )
 
 const maxBodyBytes = 1 << 20
@@ -40,8 +45,61 @@ type Server struct {
 	devices      *device.Store
 	metrics      *metrics.Client
 	alerts       *alert.Store
+	discovery    *discovery.Service
+	profiles     *profile.Library
 	cookieSecure bool
 	ui           fs.FS
+	proxies      []netip.Prefix
+	metricsToken string
+	pool         *pgxpool.Pool
+	requests     atomic.Int64
+	serverErrors atomic.Int64
+}
+
+// TrustProxies sets the load balancers whose X-Forwarded-For header is believed.
+func (s *Server) TrustProxies(proxies []netip.Prefix) { s.proxies = proxies }
+
+// UseDiscovery attaches network discovery and the profile library.
+func (s *Server) UseDiscovery(d *discovery.Service, profiles *profile.Library) {
+	s.discovery = d
+	s.profiles = profiles
+}
+
+// realClient replaces the socket address with the client's when the request came through a trusted
+// proxy. Walking from the right skips only proxies we trust, because anything further left could
+// have been written by the client itself.
+func (s *Server) realClient(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err == nil && s.trusted(host) {
+			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+			for i := len(hops) - 1; i >= 0; i-- {
+				hop := strings.TrimSpace(hops[i])
+				if _, err := netip.ParseAddr(hop); err != nil {
+					break
+				}
+				if !s.trusted(hop) {
+					r.RemoteAddr = net.JoinHostPort(hop, "0")
+					break
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) trusted(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, prefix := range s.proxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // New builds a Server. ui is the built web app, or nil to serve only the API.
@@ -52,7 +110,7 @@ func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Cl
 // Handler returns the full route tree.
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer, s.securityHeaders, sameOrigin)
+	r.Use(middleware.Recoverer, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"))
 		r.Post("/auth/login", s.handleLogin)
@@ -70,6 +128,8 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	r.Get("/readyz", s.handleReady)
+	r.Get("/metrics", s.handleMetrics)
 	if s.ui != nil {
 		r.Handle("/*", s.uiHandler())
 	}
@@ -205,8 +265,8 @@ func userFrom(ctx context.Context) auth.User {
 	return user
 }
 
-// clientOf uses the socket address only. Forwarded headers can be forged, so they
-// must not feed lockout until a trusted proxy can be configured.
+// clientOf returns the socket address, which realClient has already corrected if a trusted proxy
+// forwarded the request.
 func clientOf(r *http.Request) auth.Client {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

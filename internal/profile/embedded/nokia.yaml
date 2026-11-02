@@ -1,0 +1,9 @@
+# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+id: nokia
+name: Nokia SR OS
+vendor: Nokia
+type: network
+extends: generic
+provenance: ["Nokia enterprise number; standard MIBs provide the data"]
+match:
+  sys_object_id: [1.3.6.1.4.1.6527]

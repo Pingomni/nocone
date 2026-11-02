@@ -1,0 +1,97 @@
+# Written from Cisco's published MIBs. Not yet checked against real hardware.
+id: cisco
+name: Cisco IOS and IOS XE
+vendor: Cisco
+type: network
+extends: generic
+provenance:
+  - CISCO-PROCESS-MIB
+  - CISCO-MEMORY-POOL-MIB
+  - CISCO-ENVMON-MIB
+  - CISCO-CDP-MIB
+  - CISCO-RTTMON-MIB
+  - CISCO-EIGRP-MIB
+match:
+  sys_object_id: [1.3.6.1.4.1.9]
+entities:
+  - id: cisco-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.9.9.109.1.1.1.1
+    name: "CPU {index}"
+    value: 8
+    unit: "%"
+    interval: 60
+  - id: cisco-memory
+    kind: memory
+    table: 1.3.6.1.4.1.9.9.48.1.1.1
+    name: "{2}"
+    value: 5
+    percent_free: 6
+    unit: "%"
+    interval: 60
+  - id: cisco-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.9.9.13.1.3.1
+    name: "{2}"
+    value: 3
+    unit: "°C"
+    state: 6
+    states: &envmon
+      "1": {text: Normal, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Critical, level: critical}
+      "4": {text: Shutdown, level: critical}
+      "5": {text: Not present, level: ok}
+      "6": {text: Not functioning, level: critical}
+  - id: cisco-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.9.9.13.1.4.1
+    name: "{2}"
+    state: 3
+    states: *envmon
+  - id: cisco-psu
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.9.9.13.1.5.1
+    name: "{2}"
+    state: 3
+    states: *envmon
+  - id: cisco-cdp
+    kind: neighbour
+    table: 1.3.6.1.4.1.9.9.23.1.2.1.1
+    name: "{6}"
+    attrs:
+      local_port: {index: 1, port_name: true}
+      remote_name: {col: 6}
+      remote_port: {col: 7}
+      remote_description: {col: 8}
+      remote_address: {col: 4, format: ip}
+  - id: cisco-ipsla
+    kind: sla
+    table: 1.3.6.1.4.1.9.9.42.1.2.10.1
+    name: "IP SLA {index}"
+    value: 1
+    unit: ms
+    state: 2
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Disconnected, level: critical}
+      "3": {text: Over threshold, level: warning}
+      "4": {text: Timeout, level: critical}
+      "5": {text: Busy, level: warning}
+      "6": {text: Not connected, level: critical}
+      "7": {text: Dropped, level: critical}
+      "8": {text: Sequence error, level: warning}
+      "9": {text: Verify error, level: warning}
+      "10": {text: Application specific, level: warning}
+  - id: cisco-eigrp
+    kind: eigrp_peer
+    table: 1.3.6.1.4.1.9.9.449.1.4.1.1
+    name: "{3}"
+    attrs:
+      peer: {col: 3, format: ip}
+      port: {col: 4, port_name: true}
+      hold_time: {col: 5}
+      uptime: {col: 6}

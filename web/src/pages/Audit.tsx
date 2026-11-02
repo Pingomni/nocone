@@ -18,6 +18,7 @@ const ACTIONS: Record<string, string> = {
   'device.update': 'Changed device',
   'device.delete': 'Deleted device',
   'device.maintenance': 'Set maintenance',
+  'discovery.start': 'Started discovery',
   'alert.ack': 'Acknowledged alert',
   'alert_rule.create': 'Created alert rule',
   'alert_rule.update': 'Changed alert rule',

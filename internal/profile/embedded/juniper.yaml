@@ -1,0 +1,46 @@
+# Written from Juniper's published MIBs. Not yet checked against real hardware.
+id: juniper
+name: Juniper Junos
+vendor: Juniper
+type: network
+extends: generic
+provenance: [JUNIPER-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.2636]
+entities:
+  - id: junos-operating
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.2636.3.1.13.1
+    name: "{5}"
+    value: 7
+    unit: "°C"
+    state: 6
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Running, level: ok}
+      "3": {text: Ready, level: ok}
+      "4": {text: Reset, level: warning}
+      "5": {text: Fan at full speed, level: warning}
+      "6": {text: Down, level: critical}
+      "7": {text: Standby, level: ok}
+    exclude:
+      7: ["0"]
+  - id: junos-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.2636.3.1.13.1
+    name: "{5}"
+    value: 8
+    unit: "%"
+    interval: 60
+    exclude:
+      8: ["0"]
+  - id: junos-memory
+    kind: memory
+    table: 1.3.6.1.4.1.2636.3.1.13.1
+    name: "{5}"
+    value: 11
+    unit: "%"
+    interval: 60
+    exclude:
+      11: ["0"]

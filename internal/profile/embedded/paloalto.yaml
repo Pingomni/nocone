@@ -1,0 +1,15 @@
+# Written from Palo Alto's published MIB. Not yet checked against real hardware.
+id: paloalto
+name: Palo Alto PAN-OS
+vendor: Palo Alto Networks
+type: firewall
+extends: generic
+provenance: [PAN-COMMON-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.25461]
+entities:
+  - id: panos-sessions
+    kind: sessions
+    name: Active sessions
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25461.2.1.2.3.3.0}

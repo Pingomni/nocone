@@ -15,6 +15,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/simulator"
 	"github.com/Pingomni/nocone/internal/snmp"
@@ -166,7 +167,8 @@ func TestPollFromSimulatorToDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "down" || got.StatusReason == "" {
+	// Localhost still answers probes, so this is "SNMP stopped", not "device down".
+	if got.Status != "snmp_down" || got.StatusReason == "" {
 		t.Fatalf("offline device %+v", got)
 	}
 	if strings.Contains(got.StatusReason, "127.0.0.1") || strings.Contains(got.StatusReason, "socket") {
@@ -187,8 +189,128 @@ func TestPollFromSimulatorToDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 2 || events[0].Message != "Device is back up" || events[1].Message != "Device stopped responding" {
+	if len(events) != 2 || events[0].Message != "Device is back up" || events[1].Message != "SNMP stopped responding" {
 		t.Fatalf("events %+v", events)
+	}
+}
+
+func TestPortKeepsIdentityWhenRenumbered(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sim, err := simulator.Start(ctx, simulator.Config{Addr: "127.0.0.1:0", Community: "public", Name: "s", Ports: 3, PeakBps: 1e9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: sim.Port(), PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "public"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{Timeout: 500 * time.Millisecond})
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Ports(ctx, user.TenantID, d.ID)
+	if err != nil || len(before) != 3 {
+		t.Fatalf("ports %+v %v", before, err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	sim.Renumber(100)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Ports(ctx, user.TenantID, d.ID)
+	if err != nil || len(after) != 3 {
+		t.Fatalf("ports after %+v %v", after, err)
+	}
+	ids := map[string]string{}
+	for _, port := range before {
+		ids[port.Name] = port.ID
+	}
+	for _, port := range after {
+		if ids[port.Name] != port.ID {
+			t.Fatalf("%s changed identity", port.Name)
+		}
+		if port.IfIndex < 100 {
+			t.Fatalf("%s kept old index %d", port.Name, port.IfIndex)
+		}
+	}
+	if after[0].InBps <= 0 {
+		t.Fatalf("rate lost across renumbering: %+v", after[0])
+	}
+}
+
+func pollOnce(t *testing.T, cfg simulator.Config, creds snmp.Credentials) (device.Device, []device.Port, *Poller, string) {
+	t.Helper()
+	pool, store, box, user := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	sim, err := simulator.Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: sim.Port(), PollInterval: 60, SNMP: creds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{Timeout: 300 * time.Millisecond, Retries: 1})
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports, err := store.Ports(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got, ports, p, d.ID
+}
+
+func TestSNMPv1Device(t *testing.T) {
+	got, ports, _, _ := pollOnce(t, simulator.Config{Addr: "127.0.0.1:0", Community: "public", Name: "old", Ports: 2}, snmp.Credentials{Version: "1", Community: "public"})
+	if got.Status != "up" || len(ports) != 2 {
+		t.Fatalf("v1 poll: %+v %+v", got, ports)
+	}
+}
+
+func TestPoorAgentsAreLearned(t *testing.T) {
+	// This agent stays silent on bulk requests above 10, so the walk must shrink them.
+	got, ports, p, id := pollOnce(t, simulator.Config{Addr: "127.0.0.1:0", Community: "public", Name: "small", Ports: 3, BulkLimit: 10}, snmp.Credentials{Version: "2c", Community: "public"})
+	if got.Status != "up" || len(ports) != 3 {
+		t.Fatalf("limited agent: %+v", got)
+	}
+	if tune := p.tuning[id]; tune.maxRepetitions > 10 || tune.noBulk {
+		t.Fatalf("tuning not learned: %+v", tune)
+	}
+	// This one ignores bulk completely, so it falls back to single-step walks.
+	got, ports, p, id = pollOnce(t, simulator.Config{Addr: "127.0.0.1:0", Community: "public", Name: "nobulk", Ports: 2, BulkLimit: -1}, snmp.Credentials{Version: "2c", Community: "public"})
+	if got.Status != "up" || len(ports) != 2 {
+		t.Fatalf("no-bulk agent: %+v", got)
+	}
+	if !p.tuning[id].noBulk {
+		t.Fatalf("expected no bulk: %+v", p.tuning[id])
+	}
+}
+
+func TestProbeTellsAliveFromDead(t *testing.T) {
+	up, _ := Probe(context.Background(), "127.0.0.1") // alive: pings, or refuses TCP
+	if !up {
+		t.Fatal("localhost should be reachable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if up, _ := Probe(ctx, "192.0.2.1"); up { // TEST-NET-1, reserved and unrouted
+		t.Fatal("TEST-NET address reported reachable")
 	}
 }
 
@@ -248,4 +370,100 @@ func TestMetricsRoundTripThroughVictoriaMetrics(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatal("written sample never became queryable")
+}
+
+func entityMap(t *testing.T, recording string) (device.Device, map[string]entityRow) {
+	t.Helper()
+	pool, store, box, user := setup(t)
+	lib, err := profile.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	sim, err := simulator.Start(ctx, simulator.Config{Addr: "127.0.0.1:0", Community: "public", Recording: "../../testdata/snmprec/" + recording})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: sim.Port(), PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "public"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &captureWriter{}
+	p := New(pool, box, writer, Options{Timeout: 500 * time.Millisecond, Library: lib})
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]entityRow{}
+	err = db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+		list, err := tx.Query(ctx, `SELECT kind, name, value, state, attrs FROM entities WHERE device_id = $1`, d.ID)
+		if err != nil {
+			return err
+		}
+		defer list.Close()
+		for list.Next() {
+			var r entityRow
+			if err := list.Scan(&r.Kind, &r.Name, &r.Value, &r.State, &r.Attrs); err != nil {
+				return err
+			}
+			rows[r.Kind+"/"+r.Name] = r
+		}
+		return list.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got, rows
+}
+
+type entityRow struct {
+	Kind, Name, State string
+	Value             *float64
+	Attrs             map[string]string
+}
+
+func wantValue(t *testing.T, rows map[string]entityRow, key string, want float64) {
+	t.Helper()
+	r, ok := rows[key]
+	if !ok {
+		t.Fatalf("missing %s in %v", key, rows)
+	}
+	if r.Value == nil || *r.Value < want-0.001 || *r.Value > want+0.001 {
+		t.Fatalf("%s: got %v want %v", key, r.Value, want)
+	}
+}
+
+func TestMikroTikRecording(t *testing.T) {
+	d, rows := entityMap(t, "mikrotik-sample.snmprec")
+	if d.ProfileID != "mikrotik" || d.Vendor != "MikroTik" {
+		t.Fatalf("identified as %q %q", d.ProfileID, d.Vendor)
+	}
+	wantValue(t, rows, "sensor/Voltage", 24.1)
+	wantValue(t, rows, "sensor/Temperature", 38.5)
+	wantValue(t, rows, "processor/Processor 1", 17)
+}
+
+func TestCiscoRecording(t *testing.T) {
+	d, rows := entityMap(t, "cisco-sample.snmprec")
+	if d.ProfileID != "cisco" {
+		t.Fatalf("identified as %q", d.ProfileID)
+	}
+	wantValue(t, rows, "sensor/Inlet", 34)
+	wantValue(t, rows, "memory/Processor", 30)
+	wantValue(t, rows, "processor/CPU 1", 12)
+	if rows["status/PSU 1"].State != "critical" {
+		t.Fatalf("PSU state %+v", rows["status/PSU 1"])
+	}
+	n := rows["neighbour/core-router"]
+	if n.Attrs["remote_port"] != "Gi0/1" || n.Attrs["local_port"] != "Gi1/0/1" || n.Attrs["remote_address"] != "192.0.2.9" {
+		t.Fatalf("neighbour %+v", n)
+	}
 }

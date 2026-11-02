@@ -1,0 +1,351 @@
+# Standard MIBs that any device may implement. Every other profile inherits this.
+# A device without a table simply returns no rows.
+id: generic
+name: Generic SNMP device
+provenance:
+  - RFC 2790 HOST-RESOURCES-MIB
+  - RFC 6933 ENTITY-MIB
+  - RFC 3433 ENTITY-SENSOR-MIB
+  - RFC 4293 IP-MIB
+  - RFC 4363 Q-BRIDGE-MIB
+  - RFC 4188 BRIDGE-MIB
+  - IEEE 802.1AB LLDP-MIB
+  - RFC 4273 BGP4-MIB
+  - RFC 4750 OSPF-MIB
+  - RFC 3805 Printer-MIB
+  - RFC 1628 UPS-MIB
+  - RFC 4382 MPLS-L3VPN-STD-MIB
+  - RFC 5601 PW-STD-MIB
+  - RFC 7331 BFD-STD-MIB
+  - RFC 4560 DISMAN-PING-MIB
+  - UCD-SNMP-MIB and UCD-DISKIO-MIB, published by Net-SNMP
+entities:
+  - id: hr-processor
+    kind: processor
+    table: 1.3.6.1.2.1.25.3.3.1
+    name: "Processor {index}"
+    value: 2
+    unit: "%"
+    interval: 60
+
+  - id: hr-memory
+    kind: memory
+    table: 1.3.6.1.2.1.25.2.3.1
+    name: "{3}"
+    value: 6
+    percent: 5
+    unit: "%"
+    interval: 60
+    require:
+      2: ["1.3.6.1.2.1.25.2.1.2", "1.3.6.1.2.1.25.2.1.3"]
+
+  - id: hr-storage
+    kind: storage
+    table: 1.3.6.1.2.1.25.2.3.1
+    name: "{3}"
+    value: 6
+    percent: 5
+    unit: "%"
+    require:
+      2: ["1.3.6.1.2.1.25.2.1.4", "1.3.6.1.2.1.25.2.1.10"]
+
+  - id: ucd-diskio
+    kind: diskio
+    table: 1.3.6.1.4.1.2021.13.15.1.1
+    name: "{2}"
+    attrs:
+      read_bytes: {col: 12}
+      written_bytes: {col: 13}
+      read_ops: {col: 5}
+      write_ops: {col: 6}
+
+  - id: ucd-load
+    kind: load
+    table: 1.3.6.1.4.1.2021.10.1
+    name: "Load {2}"
+    value: 3
+    interval: 60
+
+  - id: entity-inventory
+    kind: inventory
+    table: 1.3.6.1.2.1.47.1.1.1.1
+    name: "{7|2|index}"
+    interval: 3600
+    attrs:
+      description: {col: 2}
+      class:
+        col: 5
+        format: map
+        map: {"1": other, "2": unknown, "3": chassis, "4": backplane, "5": container, "6": power supply, "7": fan, "8": sensor, "9": module, "10": port, "11": stack, "12": cpu}
+      parent: {col: 4}
+      hardware_rev: {col: 8}
+      firmware_rev: {col: 9}
+      software_rev: {col: 10}
+      serial: {col: 11}
+      manufacturer: {col: 12}
+      model: {col: 13}
+
+  - id: entity-sensor
+    kind: sensor
+    table: 1.3.6.1.2.1.99.1.1.1
+    name: "{107|102|index}"
+    value: 4
+    exponent: {scale_col: 2, precision_col: 3}
+    unit_map:
+      col: 1
+      values: {"3": V AC, "4": V, "5": A, "6": W, "7": Hz, "8": "°C", "9": "%RH", "10": rpm, "11": CFM}
+    state: 5
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Unavailable, level: warning}
+      "3": {text: Not working, level: critical}
+    interval: 300
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      type:
+        col: 1
+        format: map
+        map: {"1": other, "2": unknown, "3": voltage AC, "4": voltage DC, "5": current, "6": power, "7": frequency, "8": temperature, "9": humidity, "10": fan speed, "11": airflow, "12": on/off}
+
+  - id: ipv4-address
+    kind: ip_address
+    table: 1.3.6.1.2.1.4.20.1
+    name: "{1}"
+    interval: 900
+    attrs:
+      address: {col: 1, format: ip}
+      netmask: {col: 3, format: ip}
+      port: {col: 2, port_name: true}
+
+  - id: ip-address
+    kind: ip_address
+    table: 1.3.6.1.2.1.4.34.1
+    name: "{index}"
+    interval: 900
+    attrs:
+      port: {col: 3, port_name: true}
+      type:
+        col: 4
+        format: map
+        map: {"1": unicast, "2": anycast, "3": broadcast}
+      status:
+        col: 7
+        format: map
+        map: {"1": preferred, "2": deprecated, "3": invalid, "4": inaccessible, "5": unknown, "6": tentative, "7": duplicate, "8": optimistic}
+
+  - id: arp
+    kind: arp
+    table: 1.3.6.1.2.1.4.22.1
+    name: "{3}"
+    interval: 900
+    attrs:
+      address: {col: 3, format: ip}
+      mac: {col: 2, format: mac}
+      port: {col: 1, port_name: true}
+      type:
+        col: 4
+        format: map
+        map: {"1": other, "2": invalid, "3": dynamic, "4": static}
+
+  - id: vlan
+    kind: vlan
+    table: 1.3.6.1.2.1.17.7.1.4.3.1
+    name: "VLAN {index} {1}"
+    interval: 900
+    attrs:
+      vlan: {index: 1}
+      name: {col: 1}
+
+  - id: fdb-qbridge
+    kind: fdb
+    table: 1.3.6.1.2.1.17.7.1.2.2.1
+    name: "{index}"
+    interval: 900
+    attrs:
+      vlan: {index: 1}
+      mac: {index_tail: 6, format: mac}
+      bridge_port: {col: 2}
+      status:
+        col: 3
+        format: map
+        map: {"1": other, "2": invalid, "3": learned, "4": self, "5": mgmt}
+
+  - id: stp-port
+    kind: stp
+    table: 1.3.6.1.2.1.17.2.15.1
+    name: "Bridge port {1}"
+    state: 3
+    states:
+      "1": {text: Disabled, level: ok}
+      "2": {text: Blocking, level: ok}
+      "3": {text: Listening, level: ok}
+      "4": {text: Learning, level: ok}
+      "5": {text: Forwarding, level: ok}
+      "6": {text: Broken, level: critical}
+    interval: 300
+    attrs:
+      priority: {col: 2}
+      enabled:
+        col: 4
+        format: map
+        map: {"1": enabled, "2": disabled}
+      path_cost: {col: 5}
+      forward_transitions: {col: 10}
+
+  - id: lldp-neighbour
+    kind: neighbour
+    table: 1.0.8802.1.1.2.1.4.1.1
+    name: "{9}"
+    interval: 300
+    attrs:
+      local_port: {index: 2, port_name: true}
+      remote_name: {col: 9}
+      remote_port: {col: 7}
+      remote_port_description: {col: 8}
+      remote_description: {col: 10}
+      remote_chassis: {col: 5, format: mac}
+
+  - id: bgp-peer
+    kind: bgp_peer
+    table: 1.3.6.1.2.1.15.3.1
+    name: "{7}"
+    state: 2
+    states:
+      "1": {text: Idle, level: critical}
+      "2": {text: Connect, level: warning}
+      "3": {text: Active, level: warning}
+      "4": {text: OpenSent, level: warning}
+      "5": {text: OpenConfirm, level: warning}
+      "6": {text: Established, level: ok}
+    interval: 120
+    attrs:
+      peer: {col: 7, format: ip}
+      established_seconds: {col: 16}
+      remote_as: {col: 9}
+      local_address: {col: 5, format: ip}
+      updates_in: {col: 10}
+      updates_out: {col: 11}
+      admin:
+        col: 3
+        format: map
+        map: {"1": stopped, "2": running}
+
+  - id: ospf-neighbour
+    kind: ospf_neighbour
+    table: 1.3.6.1.2.1.14.10.1
+    name: "{1}"
+    state: 6
+    states:
+      "1": {text: Down, level: critical}
+      "2": {text: Attempt, level: warning}
+      "3": {text: Init, level: warning}
+      "4": {text: TwoWay, level: ok}
+      "5": {text: ExchangeStart, level: warning}
+      "6": {text: Exchange, level: warning}
+      "7": {text: Loading, level: warning}
+      "8": {text: Full, level: ok}
+    interval: 120
+    attrs:
+      address: {col: 1, format: ip}
+      router_id: {col: 3, format: ip}
+      priority: {col: 5}
+      events: {col: 7}
+
+  - id: ospf-interface
+    kind: ospf_interface
+    table: 1.3.6.1.2.1.14.7.1
+    name: "{1}"
+    interval: 300
+    attrs:
+      address: {col: 1, format: ip}
+      area: {col: 3, format: ip}
+      state:
+        col: 12
+        format: map
+        map: {"1": down, "2": loopback, "3": waiting, "4": point-to-point, "5": designated router, "6": backup DR, "7": other DR}
+
+  - id: vrf
+    kind: vrf
+    table: 1.3.6.1.2.1.10.166.11.1.2.2.1
+    name: "{index}"
+    interval: 900
+    state: 6
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: warning}
+    attrs:
+      description: {col: 3}
+      route_distinguisher: {col: 4}
+      active_interfaces: {col: 7}
+
+  - id: pseudowire
+    kind: pseudowire
+    table: 1.3.6.1.2.1.10.246.1.2.1
+    name: "{31|index}"
+    state: 37
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Testing, level: warning}
+      "4": {text: Unknown, level: warning}
+      "5": {text: Dormant, level: warning}
+      "6": {text: Not present, level: warning}
+      "7": {text: Lower layer down, level: critical}
+    interval: 300
+    attrs:
+      peer: {col: 8, format: ip}
+      id: {col: 11}
+      description: {col: 32}
+
+  - id: bfd-session
+    kind: bfd
+    table: 1.3.6.1.2.1.222.1.2.1
+    name: "Session {index}"
+    state: 11
+    attrs:
+      destination: {col: 22, format: ip}
+
+    states:
+      "1": {text: Admin down, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Init, level: warning}
+      "4": {text: Up, level: ok}
+    interval: 120
+
+  - id: ping-result
+    kind: sla
+    table: 1.3.6.1.2.1.80.1.3.1
+    name: "Probe {index}"
+    value: 6
+    unit: ms
+    interval: 300
+    attrs:
+      target: {col: 3, format: ip}
+      min_ms: {col: 4}
+      max_ms: {col: 5}
+      responses: {col: 7}
+      probes_sent: {col: 8}
+
+  - id: ups-battery
+    kind: power
+    name: "UPS battery charge"
+    unit: "%"
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.33.1.2.4.0
+      state: 1.3.6.1.2.1.33.1.2.1.0
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Normal, level: ok}
+      "3": {text: Low, level: critical}
+      "4": {text: Depleted, level: critical}
+
+  - id: printer-supply
+    kind: printer_supply
+    table: 1.3.6.1.2.1.43.11.1.1
+    name: "{6}"
+    value: 9
+    percent: 8
+    unit: "%"
+    interval: 900

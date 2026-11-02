@@ -5,7 +5,12 @@ export interface Device {
   display_name: string
   snmp_version: string
   poll_interval_s: number
-  status: 'unknown' | 'up' | 'down'
+  status: 'unknown' | 'up' | 'snmp_down' | 'down'
+  latency_ms: number | null
+  parent_id: string | null
+  profile_id: string
+  vendor: string
+  device_type: string
   status_reason: string
   sys_name: string
   sys_descr: string
@@ -101,7 +106,7 @@ export interface Alert {
   acked_by: string
 }
 
-export type RuleKind = 'device_down' | 'device_cpu' | 'port_down' | 'port_use'
+export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state'
 
 export interface AlertRule {
   id: string
@@ -112,6 +117,7 @@ export interface AlertRule {
   severity: Alert['severity']
   enabled: boolean
   open_alerts: number
+  escalate_after_s: number
 }
 
 export interface Channel {
@@ -121,8 +127,54 @@ export interface Channel {
   target: string
   min_severity: Alert['severity']
   enabled: boolean
+  escalation_only: boolean
   last_error: string
   last_sent_at: string | null
+}
+
+export interface Entity {
+  id: string
+  device_id: string
+  kind: string
+  name: string
+  value: number | null
+  unit: string
+  state: '' | 'ok' | 'warning' | 'critical'
+  state_text: string
+  attrs: Record<string, string>
+}
+
+export interface SearchResult {
+  type: string
+  title: string
+  detail: string
+  device_id: string
+}
+
+export interface Topology {
+  nodes: { id: string; label: string; status: string; external: boolean }[]
+  links: { source: string; target: string; source_port: string; target_port: string; use_percent: number; bps: number }[]
+}
+
+export interface DiscoveryJob {
+  id: string
+  target: string
+  status: 'running' | 'done' | 'failed'
+  total: number
+  scanned: number
+  found: number
+  added: number
+  error: string
+  started_at: string
+}
+
+export interface ProfileInfo {
+  id: string
+  name: string
+  vendor: string
+  type: string
+  items: number
+  provenance: string[]
 }
 
 export const deviceName = (d: Device) => d.display_name || d.sys_name || d.host

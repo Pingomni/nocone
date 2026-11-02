@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
@@ -9,6 +9,8 @@ import type { Alert, AlertRule, Channel, RuleKind } from '../lib/types'
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
 const KIND: Record<RuleKind, string> = {
   device_down: 'Device is down',
+  snmp_down: 'Device is online but SNMP is not answering',
+  entity_state: 'Hardware, routing or other collected item is critical',
   device_cpu: 'Device CPU is above',
   port_down: 'A described port is down',
   port_use: 'Port use is above',
@@ -116,10 +118,11 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
   const [threshold, setThreshold] = useState(String(rule?.threshold ?? 80))
   const [wait, setWait] = useState(String(rule?.for_seconds ?? 300))
   const [severity, setSeverity] = useState<AlertRule['severity']>(rule?.severity ?? 'warning')
+  const [escalate, setEscalate] = useState(String(rule?.escalate_after_s ?? 0))
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: () => {
-      const body = { name, kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true }
+      const body = { name, kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true, escalate_after_s: Number(escalate) }
       return rule ? api.patch(`/alert-rules/${rule.id}`, body) : api.post('/alert-rules', body)
     },
     onSuccess: () => {
@@ -153,6 +156,9 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
           </select>
         </label>
       </div>
+      <label className="field">Escalate if not acknowledged after (s) <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
+        <input className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} />
+      </label>
       <div className="form-actions">
         <button className="btn primary" disabled={save.isPending}>{rule ? 'Save rule' : 'Add rule'}</button>
         {rule && <button type="button" className="btn" onClick={onDone}>Cancel</button>}
@@ -225,6 +231,47 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
 
 const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram' } as const
 
+function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [name, setName] = useState(channel.name)
+  const [minSeverity, setMinSeverity] = useState(channel.min_severity)
+  const [escalationOnly, setEscalationOnly] = useState(channel.escalation_only)
+  const [replace, setReplace] = useState(false)
+  const [settings, setSettings] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => { ref.current?.showModal() }, [])
+  const save = useMutation({
+    mutationFn: () => {
+      const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' ? JSON.parse(settings) : { url: settings }
+      return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, config })
+    },
+    onSuccess: onClose,
+    onError: e => setError(e instanceof SyntaxError ? "Those mail settings aren't valid JSON." : e.message),
+  })
+  const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : 'The full webhook URL.'
+  return (
+    <dialog ref={ref} onCancel={onClose}>
+      <h2>Edit {channel.name}</h2>
+      <form className="form" onSubmit={e => { e.preventDefault(); setError(''); save.mutate() }}>
+        {error && <div className="flash" role="alert">{error}</div>}
+        <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+        <label className="field">Send alerts of at least
+          <select className="input" value={minSeverity} onChange={e => setMinSeverity(e.target.value as Channel['min_severity'])}>
+            {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+          </select>
+        </label>
+        <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only</label>
+        <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings <span className="hint">Stored ones are kept otherwise, and never shown.</span></label>
+        {replace && <label className="field">New settings <span className="hint">{help}</span><input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /></label>}
+        <div className="form-actions">
+          <button className="btn primary" disabled={save.isPending}>Save</button>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
 export function Channels() {
   usePageTitle('Notifications')
   const queryClient = useQueryClient()
@@ -232,6 +279,8 @@ export function Channels() {
   const [kind, setKind] = useState<Channel['kind']>('email')
   const [name, setName] = useState('')
   const [minSeverity, setMinSeverity] = useState<Channel['min_severity']>('warning')
+  const [escalationOnly, setEscalationOnly] = useState(false)
+  const [editing, setEditing] = useState<Channel | null>(null)
   const [url, setUrl] = useState('')
   const [signing, setSigning] = useState('')
   const [botToken, setBotToken] = useState('')
@@ -253,7 +302,7 @@ export function Channels() {
         ? { smtp_host: smtpHost, smtp_port: Number(smtpPort), username, password, from, to }
         : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
         : { url, secret: kind === 'webhook' ? signing : '' }
-      return api.post('/channels', { name, kind, min_severity: minSeverity, config })
+      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, config })
     },
     onSuccess: () => {
       setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setError('')
@@ -266,7 +315,7 @@ export function Channels() {
     onSuccess: (_d, c) => { setNotice(`Test sent to ${c.name}.`); refresh() },
     onError: e => { setNotice(e.message); refresh() },
   })
-  const toggle = useMutation({ mutationFn: (c: Channel) => api.patch(`/channels/${c.id}`, { enabled: !c.enabled }), onSuccess: refresh })
+  const toggle = useMutation({ mutationFn: (c: Channel) => api.patch(`/channels/${c.id}`, { name: c.name, min_severity: c.min_severity, escalation_only: c.escalation_only, enabled: !c.enabled }), onSuccess: refresh })
   const remove = useMutation({
     mutationFn: (c: Channel) => api.delete(`/channels/${c.id}`),
     onSuccess: () => { setDeleting(null); refresh() },
@@ -287,7 +336,7 @@ export function Channels() {
                 <tbody>
                   {channels.data.map(c => (
                     <tr key={c.id} className={c.enabled ? '' : 'muted-row'}>
-                      <td className="nw"><strong>{c.name}</strong></td>
+                      <td className="nw"><strong>{c.name}</strong>{c.escalation_only && <span className="dim"> · escalations only</span>}</td>
                       <td className="nw">{KINDS[c.kind]}</td>
                       <td className="dim">{c.target}</td>
                       <td><Status kind={c.min_severity}>{LABEL[c.min_severity]}</Status></td>
@@ -295,6 +344,7 @@ export function Channels() {
                       <td className="nw">{c.last_error ? <span className="dim">{c.last_error}</span> : ago(c.last_sent_at)}</td>
                       <td className="table-actions"><div className="actions">
                         <button className="btn small" disabled={test.isPending} onClick={() => { setNotice(''); test.mutate(c) }}>Send test</button>
+                        <button className="btn small" onClick={() => setEditing(c)}>Edit</button>
                         <button className="btn small" onClick={() => toggle.mutate(c)}>{c.enabled ? 'Turn off' : 'Turn on'}</button>
                         <button className="btn small danger" onClick={() => setDeleting(c)}>Delete</button>
                       </div></td>
@@ -345,10 +395,12 @@ export function Channels() {
                 {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
               </select>
             </label>
+            <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only <span className="hint">Only hears about alerts nobody acknowledged in time.</span></label>
             <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add channel</button></div>
           </form>
         </Card>
       </div>
+      {editing && <ChannelDialog channel={editing} onClose={() => { setEditing(null); refresh() }} />}
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Alerts stop being sent here, and anything queued for it is dropped." confirm="Delete channel" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </AlertTabs>
   )

@@ -1,0 +1,9 @@
+# NX-OS shares Cisco's enterprise number, so it's told apart by sysDescr.
+id: cisco-nxos
+name: Cisco NX-OS
+vendor: Cisco
+type: network
+extends: cisco
+provenance: [CISCO-PROCESS-MIB, CISCO-MEMORY-POOL-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.9.12.3.1.3]

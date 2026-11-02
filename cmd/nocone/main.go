@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -23,8 +24,10 @@ import (
 	"github.com/Pingomni/nocone/internal/config"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
+	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/web"
 )
@@ -45,6 +48,14 @@ func main() {
 		err = runMigrate(ctx)
 	case "user":
 		err = runUser(ctx, os.Args[2:])
+	case "profile":
+		err = runProfile(os.Args[2:])
+	case "cert":
+		err = runCert(os.Args[2:])
+	case "capture":
+		err = runCapture(ctx, os.Args[2:])
+	case "device":
+		err = runDevice(ctx, os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -56,7 +67,14 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nocone server | migrate | user create --username NAME [--role admin] [--tenant NAME] [--password-stdin]")
+	fmt.Fprintln(os.Stderr, `usage:
+  nocone server
+  nocone migrate
+  nocone user create --username NAME [--role admin] [--tenant NAME] [--password-stdin]
+  nocone device add --username ADMIN --host ADDRESS [--port 161] [--name NAME] [--version 2c]
+  nocone profile lint [DIRECTORY]
+  nocone cert generate --host NAME --cert FILE --key FILE
+  nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]`)
 }
 
 func runMigrate(ctx context.Context) error {
@@ -141,29 +159,44 @@ func runServer(ctx context.Context) error {
 	}
 	go cleanupLoop(ctx, authSvc)
 
+	library, err := profile.Load()
+	if err != nil {
+		return fmt.Errorf("load device profiles: %w", err)
+	}
 	metricsClient := metrics.New(cfg.VictoriaURL)
 	devices := device.NewStore(pool, box)
 	pollerDone := make(chan struct{})
 	go func() {
 		defer close(pollerDone)
-		poller.New(pool, box, metricsClient, poller.Options{}).Run(ctx)
+		poller.New(pool, box, metricsClient, poller.Options{Library: library}).Run(ctx)
 	}()
 	defer func() { <-pollerDone }()
 	sender := alert.NewSender()
 	go alert.NewEngine(pool).Run(ctx)
 	go alert.NewNotifier(pool, box, sender).Run(ctx)
 
+	apiServer := api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui)
+	apiServer.TrustProxies(cfg.TrustedProxies)
+	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
+	finder := discovery.New(ctx, pool, devices, poller.Test)
+	defer finder.Wait()
+	apiServer.UseDiscovery(finder, library)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui).Handler(),
+		Handler:           apiServer.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	slog.Info("server started", "listen", cfg.Listen)
+	if cfg.TLSCert != "" {
+		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		go func() { errc <- srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey) }()
+	} else {
+		go func() { errc <- srv.ListenAndServe() }()
+	}
+	slog.Info("server started", "listen", cfg.Listen, "tls", cfg.TLSCert != "")
 	select {
 	case err := <-errc:
 		return err

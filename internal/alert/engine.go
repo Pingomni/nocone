@@ -40,7 +40,7 @@ func (e *Engine) Run(ctx context.Context) {
 type rule struct {
 	id, tenantID, name, kind, severity string
 	threshold                          *float64
-	forSeconds                         int
+	forSeconds, escalateAfter          int
 	enabled                            bool
 }
 
@@ -55,14 +55,14 @@ func (e *Engine) Evaluate(ctx context.Context, now time.Time) error {
 	}
 	var rules []rule
 	err := db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, enabled FROM alert_rules`)
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled FROM alert_rules`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r rule
-			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.enabled); err != nil {
+			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled); err != nil {
 				return err
 			}
 			rules = append(rules, r)
@@ -109,9 +109,11 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 			_, err := tx.Exec(ctx, `
 				INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity) VALUES
 				($1, 'Device down', 'device_down', NULL, 60, 'critical'),
+				($1, 'SNMP not answering', 'snmp_down', NULL, 300, 'warning'),
 				($1, 'Described port down', 'port_down', NULL, 60, 'serious'),
 				($1, 'High port use', 'port_use', 80, 300, 'warning'),
-				($1, 'High CPU', 'device_cpu', 90, 300, 'warning')`, id)
+				($1, 'High CPU', 'device_cpu', 90, 300, 'warning'),
+				($1, 'Hardware or routing problem', 'entity_state', NULL, 120, 'serious')`, id)
 			if err != nil {
 				return err
 			}
@@ -121,6 +123,17 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 const deviceLabel = `COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host)`
+
+// behindFailure is true when a device depends, directly or not, on one that is down. Such a
+// device is unreachable as a consequence, so only the failed parent should raise an alert.
+const behindFailure = `EXISTS (
+	WITH RECURSIVE chain AS (
+		SELECT parent_id, 1 AS depth FROM devices WHERE id = d.id
+		UNION ALL
+		SELECT p.parent_id, c.depth + 1 FROM devices p JOIN chain c ON p.id = c.parent_id WHERE c.depth < 32
+	)
+	SELECT 1 FROM chain c JOIN devices p ON p.id = c.parent_id WHERE p.status = 'down'
+)`
 
 // findViolations returns what breaks a rule right now. Devices in maintenance are skipped. Port and
 // CPU rules skip devices that are down: their data is stale, and "Device down" already covers them.
@@ -136,7 +149,10 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	switch r.kind {
 	case "device_down":
 		query = `SELECT d.id::text, d.id::text, ` + deviceLabel + ` || ' is down'
-			FROM devices d WHERE d.status = 'down' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+			FROM devices d WHERE d.status = 'down' AND NOT ` + behindFailure + ` AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "snmp_down":
+		query = `SELECT d.id::text, d.id::text, ` + deviceLabel + ` || ' is online but not answering SNMP'
+			FROM devices d WHERE d.status = 'snmp_down' AND NOT ` + behindFailure + ` AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "device_cpu":
 		query = `SELECT d.id::text, d.id::text, ` + deviceLabel + ` || ' CPU is at ' || round(d.cpu_percent::numeric, 0) || '%'
 			FROM devices d WHERE d.status = 'up' AND d.cpu_percent > $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
@@ -144,6 +160,10 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' (' || p.alias || ') is down'
 			FROM ports p JOIN devices d ON d.id = p.device_id
 			WHERE d.status = 'up' AND p.admin_up AND NOT p.oper_up AND p.alias <> '' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "entity_state":
+		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
+			FROM entities e JOIN devices d ON d.id = e.device_id
+			WHERE d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "port_use":
 		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' is at ' || round((greatest(p.in_bps, p.out_bps) / p.speed_bps * 100)::numeric, 0) || '% of its speed'
 			FROM ports p JOIN devices d ON d.id = p.device_id
@@ -152,7 +172,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		return nil, fmt.Errorf("unknown rule kind %q", r.kind)
 	}
 	args := []any{threshold, now}
-	if r.kind == "device_down" || r.kind == "port_down" {
+	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" {
 		// These queries don't use the threshold, and Postgres can't infer an unused parameter's type.
 		query = "WITH unused AS (SELECT $1::double precision) " + query
 	}
@@ -185,10 +205,14 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	type open struct {
 		id, key, state string
 		started        time.Time
-		inMaintenance  bool
+		held           bool
+		fired          *time.Time
+		lastEscalated  *time.Time
+		acked          bool
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT a.id::text, a.entity_key, a.state, a.started_at, COALESCE(d.maintenance_until > $2, false)
+		SELECT a.id::text, a.entity_key, a.state, a.started_at, COALESCE(d.maintenance_until > $2, false) OR `+behindFailure+`,
+			a.fired_at, a.last_escalated_at, a.acked_at IS NOT NULL
 		FROM alerts a JOIN devices d ON d.id = a.device_id
 		WHERE a.rule_id = $1 AND a.state <> 'resolved'`, r.id, now)
 	if err != nil {
@@ -197,7 +221,7 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	var existing []open
 	for rows.Next() {
 		var o open
-		if err := rows.Scan(&o.id, &o.key, &o.state, &o.started, &o.inMaintenance); err != nil {
+		if err := rows.Scan(&o.id, &o.key, &o.state, &o.started, &o.held, &o.fired, &o.lastEscalated, &o.acked); err != nil {
 			rows.Close()
 			return err
 		}
@@ -225,8 +249,17 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 			if _, err := tx.Exec(ctx, `UPDATE alerts SET message = $2 WHERE id = $1`, o.id, v.message); err != nil {
 				return err
 			}
-		case o.inMaintenance:
-			// Maintenance hides the problem from the query but doesn't mean it's fixed. Decide once it ends.
+			if o.state == "firing" && escalationDue(r, o.acked, o.fired, o.lastEscalated, now) {
+				if _, err := tx.Exec(ctx, `UPDATE alerts SET last_escalated_at = $2 WHERE id = $1`, o.id, now); err != nil {
+					return err
+				}
+				if err := enqueue(ctx, tx, r, o.id, "escalated"); err != nil {
+					return err
+				}
+			}
+		case o.held:
+			// Maintenance or a failed parent hides the problem from the query but doesn't mean
+			// it's fixed. Decide once that ends.
 		case o.state == "pending":
 			// It recovered within the hold time, so nobody needs to hear about it.
 			if _, err := tx.Exec(ctx, `DELETE FROM alerts WHERE id = $1`, o.id); err != nil {
@@ -268,6 +301,19 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	return nil
 }
 
+// escalationDue is true when a firing alert has gone unacknowledged for the rule's limit, and
+// keeps being true at that interval until someone acknowledges it.
+func escalationDue(r rule, acked bool, fired, lastEscalated *time.Time, now time.Time) bool {
+	if r.escalateAfter <= 0 || acked {
+		return false
+	}
+	since := fired
+	if lastEscalated != nil {
+		since = lastEscalated
+	}
+	return since != nil && now.Sub(*since) >= time.Duration(r.escalateAfter)*time.Second
+}
+
 var severityRank = map[string]int{"warning": 1, "serious": 2, "critical": 3}
 
 func enqueue(ctx context.Context, tx pgx.Tx, r rule, alertID, event string) error {
@@ -275,7 +321,8 @@ func enqueue(ctx context.Context, tx pgx.Tx, r rule, alertID, event string) erro
 		INSERT INTO notifications (tenant_id, channel_id, alert_id, event)
 		SELECT $1, c.id, $2, $3 FROM notification_channels c
 		WHERE c.tenant_id = $1 AND c.enabled AND
-			(CASE c.min_severity WHEN 'warning' THEN 1 WHEN 'serious' THEN 2 ELSE 3 END) <= $4`,
+			(CASE c.min_severity WHEN 'warning' THEN 1 WHEN 'serious' THEN 2 ELSE 3 END) <= $4 AND
+			(NOT c.escalation_only OR $3 = 'escalated')`,
 		r.tenantID, alertID, event, severityRank[r.severity])
 	return err
 }

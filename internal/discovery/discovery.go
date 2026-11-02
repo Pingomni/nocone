@@ -1,0 +1,263 @@
+// Package discovery finds SNMP devices on a network range or behind known neighbours.
+package discovery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/snmp"
+)
+
+const (
+	maxHosts = 1024
+	workers  = 32
+)
+
+// Job is a discovery run as shown to users.
+type Job struct {
+	ID         string     `json:"id"`
+	Target     string     `json:"target"`
+	Status     string     `json:"status"`
+	Total      int        `json:"total"`
+	Scanned    int        `json:"scanned"`
+	Found      int        `json:"found"`
+	Added      int        `json:"added"`
+	Error      string     `json:"error"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+}
+
+// Request describes what to scan and which credentials to try.
+type Request struct {
+	Target       string             `json:"target"`
+	Port         int                `json:"port"`
+	Credentials  []snmp.Credentials `json:"credentials"`
+	PollInterval int                `json:"poll_interval_s"`
+}
+
+// Tester checks whether a host answers SNMP with some credentials.
+type Tester func(ctx context.Context, host string, port int, creds snmp.Credentials) (string, error)
+
+// Service runs discovery in the background.
+type Service struct {
+	pool    *pgxpool.Pool
+	devices *device.Store
+	test    Tester
+	base    context.Context
+	wg      sync.WaitGroup
+}
+
+// New creates a Service. Jobs stop when base is cancelled.
+func New(base context.Context, pool *pgxpool.Pool, devices *device.Store, test Tester) *Service {
+	return &Service{base: base, pool: pool, devices: devices, test: test}
+}
+
+// Wait blocks until running jobs have stopped.
+func (s *Service) Wait() { s.wg.Wait() }
+
+// ParseTarget expands an address or CIDR range. Network and broadcast addresses are skipped.
+func ParseTarget(target string) ([]string, error) {
+	target = strings.TrimSpace(target)
+	if addr, err := netip.ParseAddr(target); err == nil {
+		return []string{addr.String()}, nil
+	}
+	prefix, err := netip.ParsePrefix(target)
+	if err != nil {
+		return nil, auth.FormError("Enter an IP address or a range such as 10.0.0.0/24.")
+	}
+	prefix = prefix.Masked()
+	bits := prefix.Addr().BitLen() - prefix.Bits()
+	if bits > 10 {
+		return nil, auth.FormError(fmt.Sprintf("That range is too large. Scan at most %d addresses at a time.", maxHosts))
+	}
+	var out []string
+	count := 1 << bits
+	addr := prefix.Addr()
+	for i := 0; i < count; i++ {
+		// A /31 or /32 has no network or broadcast address to skip.
+		if bits < 2 || (i != 0 && i != count-1) {
+			out = append(out, addr.String())
+		}
+		addr = addr.Next()
+	}
+	return out, nil
+}
+
+// Start begins a scan and returns its job ID straight away.
+func (s *Service) Start(ctx context.Context, user auth.User, ip string, req Request) (string, error) {
+	hosts, err := ParseTarget(req.Target)
+	if err != nil {
+		return "", err
+	}
+	return s.begin(ctx, user, ip, strings.TrimSpace(req.Target), hosts, req)
+}
+
+// StartNeighbours scans the addresses of neighbours that aren't monitored yet.
+func (s *Service) StartNeighbours(ctx context.Context, user auth.User, ip string, req Request) (string, error) {
+	hosts, err := s.devices.NeighbourAddresses(ctx, user.TenantID)
+	if err != nil {
+		return "", err
+	}
+	if len(hosts) == 0 {
+		return "", auth.FormError("No unmonitored neighbours with a known address were found.")
+	}
+	if len(hosts) > maxHosts {
+		hosts = hosts[:maxHosts]
+	}
+	return s.begin(ctx, user, ip, "Neighbours", hosts, req)
+}
+
+func (s *Service) begin(ctx context.Context, user auth.User, ip, target string, hosts []string, req Request) (string, error) {
+	if len(req.Credentials) == 0 {
+		return "", auth.FormError("Enter at least one set of SNMP credentials.")
+	}
+	for _, c := range req.Credentials {
+		if err := c.Validate(); err != nil {
+			return "", auth.FormError(err.Error() + ".")
+		}
+	}
+	if req.Port == 0 {
+		req.Port = 161
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return "", auth.FormError("Port must be between 1 and 65535.")
+	}
+	var id string
+	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `INSERT INTO discovery_jobs (tenant_id, target, status, total) VALUES ($1, $2, 'running', $3) RETURNING id::text`,
+			user.TenantID, target, len(hosts)).Scan(&id)
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "discovery.start", target, ip, map[string]any{"hosts": len(hosts), "port": req.Port})
+	})
+	if err != nil {
+		return "", err
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.run(user, ip, id, hosts, req)
+	}()
+	return id, nil
+}
+
+func (s *Service) run(user auth.User, ip, id string, hosts []string, req Request) {
+	var scanned, found, added atomic.Int64
+	jobs := make(chan string)
+	var wg sync.WaitGroup
+	for range min(workers, len(hosts)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for host := range jobs {
+				if s.probeAndAdd(user, ip, host, req, &found, &added) {
+					slog.Debug("discovered device", "host", host)
+				}
+				if n := scanned.Add(1); n%16 == 0 {
+					s.progress(user.TenantID, id, int(n), int(found.Load()), int(added.Load()))
+				}
+			}
+		}()
+	}
+loop:
+	for _, host := range hosts {
+		select {
+		case jobs <- host:
+		case <-s.base.Done():
+			break loop
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	status, message := "done", ""
+	if s.base.Err() != nil {
+		status, message = "failed", "Stopped because the server shut down."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE discovery_jobs SET status = $2, scanned = $3, found = $4, added = $5, error = $6, finished_at = now() WHERE id = $1`,
+			id, status, scanned.Load(), found.Load(), added.Load(), message)
+		return err
+	})
+	if err != nil {
+		slog.Error("finish discovery", "error", err)
+	}
+}
+
+func (s *Service) progress(tenantID, id string, scanned, found, added int) {
+	err := db.InTenant(s.base, s.pool, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(s.base, `UPDATE discovery_jobs SET scanned = $2, found = $3, added = $4 WHERE id = $1`, id, scanned, found, added)
+		return err
+	})
+	if err != nil && s.base.Err() == nil {
+		slog.Warn("update discovery progress", "error", err)
+	}
+}
+
+func (s *Service) probeAndAdd(user auth.User, ip, host string, req Request, found, added *atomic.Int64) bool {
+	for _, creds := range req.Credentials {
+		if s.base.Err() != nil {
+			return false
+		}
+		ctx, cancel := context.WithTimeout(s.base, 5*time.Second)
+		_, err := s.test(ctx, host, req.Port, creds)
+		cancel()
+		if err != nil {
+			continue
+		}
+		found.Add(1)
+		n := device.NewDevice{Host: host, Port: req.Port, PollInterval: req.PollInterval, SNMP: creds}
+		if err := n.Normalize(); err != nil {
+			return false
+		}
+		_, err = s.devices.Add(s.base, user, ip, n)
+		switch {
+		case err == nil:
+			added.Add(1)
+		case errors.Is(err, device.ErrDuplicate):
+			// Already monitored, which is the normal case when rescanning.
+		default:
+			slog.Error("add discovered device", "host", host, "error", err)
+		}
+		return true
+	}
+	return false
+}
+
+// Jobs lists recent discovery runs.
+func (s *Service) Jobs(ctx context.Context, tenantID string) ([]Job, error) {
+	out := []Job{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT id::text, target, status, total, scanned, found, added, error, started_at, finished_at
+			FROM discovery_jobs ORDER BY started_at DESC LIMIT 20`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			j, err := pgx.RowToStructByPos[Job](rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, j)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

@@ -191,3 +191,16 @@ select.btn{appearance:auto}
 .form .row.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .form .row{align-items:end}
 @media (max-width:700px){.form .row.three{grid-template-columns:minmax(0,1fr)}}
+
+.top .search{width:220px;padding:6px 10px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:13px}
+.top form[role=search]{flex:none}
+.map{height:560px;position:relative}
+.map .cy{position:absolute;inset:0}
+.subtabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+.subtabs button{padding:5px 10px;border:1px solid var(--ring);border-radius:6px;background:var(--surface);color:var(--ink2);cursor:pointer;font-size:13px}
+.subtabs button[aria-pressed=true]{background:var(--accent-wash);color:var(--ink);font-weight:600}
+.entity-group{margin-bottom:18px}
+.entity-group h3{font-size:13px;margin:0 0 6px;font-weight:600}
+.progress{height:6px;border-radius:3px;background:var(--track);overflow:hidden;min-width:90px}
+.progress span{display:block;height:100%;background:var(--series-1)}
+@media (max-width:1100px){.top form[role=search]{display:none}}

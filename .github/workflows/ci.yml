@@ -1,0 +1,49 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nocone
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: nocone_test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+      victoria:
+        image: victoriametrics/victoria-metrics:v1.155.0
+        ports: ["8428:8428"]
+    env:
+      NOCONE_TEST_DATABASE_URL: postgres://nocone:ci@127.0.0.1:5432/nocone_test?sslmode=disable
+      NOCONE_VM_URL: http://127.0.0.1:8428
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Build web app
+        working-directory: web
+        run: npm ci && npm run build && npm run lint
+      - name: Check licenses
+        run: ./scripts/check-licenses.sh
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test -race -p 1 ./...
+      - name: Lint Go
+        uses: golangci/golangci-lint-action@v8
+      - name: Check for known vulnerabilities
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+          npm --prefix web audit --omit=dev
+      - name: Validate device profiles
+        run: go run ./cmd/nocone profile lint

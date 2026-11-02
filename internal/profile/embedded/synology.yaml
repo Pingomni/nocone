@@ -1,0 +1,23 @@
+# Written from Synology's published MIB guide. Not yet checked against real hardware.
+id: synology
+name: Synology DSM
+vendor: Synology
+type: storage
+extends: generic
+provenance: [SYNOLOGY-SYSTEM-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.6574]
+entities:
+  - id: synology-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    scalar: {value: 1.3.6.1.4.1.6574.1.2.0}
+  - id: synology-status
+    kind: status
+    name: System status
+    scalar: {state: 1.3.6.1.4.1.6574.1.1.0}
+    states:
+      "1": {text: Normal, level: ok}
+      "2": {text: Failed, level: critical}

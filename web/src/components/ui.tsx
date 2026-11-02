@@ -13,6 +13,7 @@ export function Status({ kind, children }: { kind: Severity; children: ReactNode
 export function DeviceStatus({ device }: { device: Device }) {
   if (device.status === 'up') return <Status kind="good">Up</Status>
   if (device.status === 'down') return <Status kind="critical">Down</Status>
+  if (device.status === 'snmp_down') return <Status kind="warning">SNMP not answering</Status>
   return <Status kind="off">Waiting for first poll</Status>
 }
 

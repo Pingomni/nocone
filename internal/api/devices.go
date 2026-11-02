@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
 )
@@ -26,12 +29,21 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/overview", s.handleOverview)
 	r.Get("/overview/traffic", s.handleOverviewTraffic)
 	r.Get("/devices", s.handleListDevices)
+	r.Get("/ports", s.handleAllPorts)
+	r.Get("/events", s.handleAllEvents)
+	r.Get("/search", s.handleSearch)
+	r.Get("/topology", s.handleTopology)
+	r.Get("/profiles", s.handleProfiles)
+	r.Get("/discovery", s.handleDiscoveryJobs)
+	r.With(requireWrite).Post("/discovery", s.handleDiscoveryStart)
+	r.With(requireWrite).Post("/discovery/neighbours", s.handleDiscoveryNeighbours)
 	r.With(requireWrite).Post("/devices", s.handleAddDevice)
 	r.Route("/devices/{id}", func(r chi.Router) {
 		r.Use(validDeviceID)
 		r.Get("/", s.handleGetDevice)
 		r.Get("/ports", s.handleDevicePorts)
 		r.Get("/events", s.handleDeviceEvents)
+		r.Get("/entities", s.handleDeviceEntities)
 		r.Get("/metrics", s.handleDeviceMetrics)
 		r.With(requireWrite).Patch("/", s.handleUpdateDevice)
 		r.With(requireWrite).Post("/poll", s.handlePollNow)
@@ -161,7 +173,15 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.ParentID != nil && *req.ParentID != "" && !uuidPattern.MatchString(*req.ParentID) {
+		writeError(w, http.StatusBadRequest, "Unknown parent device.")
+		return
+	}
 	updated, err := s.devices.Update(r.Context(), user, clientOf(r).IP, id, req.DeviceUpdate)
+	if errors.Is(err, device.ErrParentLoop) {
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
 	if errors.Is(err, device.ErrDuplicate) {
 		writeError(w, http.StatusConflict, "This address and port are already being monitored.")
 		return
@@ -290,9 +310,146 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 	case "cpu":
 		query := fmt.Sprintf(`avg_over_time(nocone_device_cpu_percent{%s}[%ds])`, selector, int(rate.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "CPU", Query: query}}, start, end, step)
+	case "latency":
+		query := fmt.Sprintf(`avg_over_time(nocone_device_latency_ms{%s}[%ds])`, selector, int(rate.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Latency", Query: query}}, start, end, step)
+	case "entity":
+		entity := r.URL.Query().Get("entity")
+		if !uuidPattern.MatchString(entity) {
+			writeError(w, http.StatusBadRequest, "Unknown item.")
+			return
+		}
+		ok, err := s.devices.EntityBelongs(r.Context(), user.TenantID, id, entity)
+		if err != nil {
+			s.fail(w, "check entity", err)
+			return
+		}
+		if !ok {
+			writeError(w, http.StatusNotFound, "Not found.")
+			return
+		}
+		// Entities can be collected every 5 minutes, so the window must span at least that.
+		window := max(rate, 11*time.Minute)
+		query := fmt.Sprintf(`avg_over_time(nocone_entity_value{%s,entity="%s"}[%ds])`, selector, entity, int(window.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Value", Query: query}}, start, end, step)
 	default:
 		writeError(w, http.StatusBadRequest, "Unknown metric.")
 	}
+}
+
+func (s *Server) handleDeviceEntities(w http.ResponseWriter, r *http.Request) {
+	entities, err := s.devices.Entities(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"))
+	if err != nil {
+		s.fail(w, "list entities", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entities)
+}
+
+func (s *Server) handleAllPorts(w http.ResponseWriter, r *http.Request) {
+	state := r.URL.Query().Get("state")
+	if state != "" && state != "up" && state != "down" && state != "disabled" {
+		writeError(w, http.StatusBadRequest, "Unknown port state.")
+		return
+	}
+	ports, err := s.devices.AllPorts(r.Context(), userFrom(r.Context()).TenantID, device.PortFilter{Query: r.URL.Query().Get("q"), State: state, Limit: 500})
+	if err != nil {
+		s.fail(w, "list all ports", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ports)
+}
+
+func (s *Server) handleAllEvents(w http.ResponseWriter, r *http.Request) {
+	before, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	if err != nil {
+		before = 0
+	}
+	events, err := s.devices.AllEvents(r.Context(), userFrom(r.Context()).TenantID, before, 100)
+	if err != nil {
+		s.fail(w, "list events", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, events)
+}
+
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	results, err := s.devices.Search(r.Context(), userFrom(r.Context()).TenantID, r.URL.Query().Get("q"))
+	if err != nil {
+		s.fail(w, "search", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, results)
+}
+
+func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
+	topo, err := s.devices.GetTopology(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "build topology", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, topo)
+}
+
+func (s *Server) handleProfiles(w http.ResponseWriter, _ *http.Request) {
+	type row struct {
+		ID         string   `json:"id"`
+		Name       string   `json:"name"`
+		Vendor     string   `json:"vendor"`
+		Type       string   `json:"type"`
+		Items      int      `json:"items"`
+		Provenance []string `json:"provenance"`
+	}
+	out := []row{}
+	if s.profiles != nil {
+		for _, p := range s.profiles.All() {
+			out = append(out, row{p.ID, p.Name, p.Vendor, p.Type, len(s.profiles.Effective(p)), p.Provenance})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
+	jobs, err := s.discovery.Jobs(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "list discovery", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, jobs)
+}
+
+func (s *Server) handleDiscoveryStart(w http.ResponseWriter, r *http.Request) {
+	var req discovery.Request
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	s.startDiscovery(w, r, func() (string, error) {
+		return s.discovery.Start(r.Context(), userFrom(r.Context()), clientOf(r).IP, req)
+	})
+}
+
+func (s *Server) handleDiscoveryNeighbours(w http.ResponseWriter, r *http.Request) {
+	var req discovery.Request
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	s.startDiscovery(w, r, func() (string, error) {
+		return s.discovery.StartNeighbours(r.Context(), userFrom(r.Context()), clientOf(r).IP, req)
+	})
+}
+
+func (s *Server) startDiscovery(w http.ResponseWriter, _ *http.Request, start func() (string, error)) {
+	id, err := start()
+	var form auth.FormError
+	if errors.As(err, &form) {
+		writeError(w, http.StatusBadRequest, form.Error())
+		return
+	}
+	if err != nil {
+		s.fail(w, "start discovery", err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
 }
 
 func capitalize(s string) string {

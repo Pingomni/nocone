@@ -14,7 +14,7 @@ import (
 
 // Credentials holds what is needed to talk to a device. It is encrypted at rest.
 type Credentials struct {
-	Version   string `json:"version"` // "2c" or "3"
+	Version   string `json:"version"` // "1", "2c" or "3"
 	Community string `json:"community,omitempty"`
 	Username  string `json:"username,omitempty"`
 	AuthProto string `json:"auth_proto,omitempty"` // SHA256, SHA512, SHA or MD5
@@ -34,9 +34,9 @@ var privProtos = map[string]gosnmp.SnmpV3PrivProtocol{
 // Validate reports the first problem with the credentials, in words fit for a form.
 func (c Credentials) Validate() error {
 	switch c.Version {
-	case "2c":
+	case "1", "2c":
 		if c.Community == "" {
-			return errors.New("community is required for SNMP v2c")
+			return errors.New("community is required for SNMP v" + c.Version)
 		}
 	case "3":
 		if c.Username == "" {
@@ -57,7 +57,7 @@ func (c Credentials) Validate() error {
 			}
 		}
 	default:
-		return errors.New("SNMP version must be 2c or 3")
+		return errors.New("SNMP version must be 1, 2c or 3")
 	}
 	return nil
 }
@@ -101,12 +101,20 @@ func (v Var) Uint64() uint64 {
 }
 
 // Client is a connection to one device. It is not safe for concurrent use.
-type Client struct{ g *gosnmp.GoSNMP }
+type Client struct {
+	g       *gosnmp.GoSNMP
+	useBulk bool
+}
 
 // Options controls request behaviour.
 type Options struct {
 	Timeout time.Duration
 	Retries int
+	// MaxRepetitions is the bulk request size to start from; 0 means the default. Poor agents
+	// time out on large requests, so Walk lowers this and the caller can remember the result.
+	MaxRepetitions uint32
+	// NoBulk starts with single-step walks, for an agent already known to mishandle bulk requests.
+	NoBulk bool
 }
 
 // Dial prepares a client and opens its socket. SNMP over UDP sends nothing until the first request.
@@ -121,10 +129,16 @@ func Dial(ctx context.Context, host string, port int, creds Credentials, opts Op
 		Timeout:        opts.Timeout,
 		Retries:        opts.Retries,
 		MaxOids:        gosnmp.MaxOids,
-		MaxRepetitions: 25,
+		MaxRepetitions: DefaultMaxRepetitions,
 		AppOpts:        map[string]any{"c": true}, // tolerate agents returning out-of-order OIDs
 	}
+	if opts.MaxRepetitions > 0 {
+		g.MaxRepetitions = opts.MaxRepetitions
+	}
 	switch creds.Version {
+	case "1":
+		g.Version = gosnmp.Version1
+		g.Community = creds.Community
 	case "2c":
 		g.Version = gosnmp.Version2c
 		g.Community = creds.Community
@@ -147,11 +161,38 @@ func Dial(ctx context.Context, host string, port int, creds Credentials, opts Op
 	if err := g.Connect(); err != nil {
 		return nil, fmt.Errorf("open connection: %w", err)
 	}
-	return &Client{g: g}, nil
+	return &Client{g: g, useBulk: creds.Version != "1" && !opts.NoBulk}, nil
 }
 
 // Close releases the socket.
 func (c *Client) Close() error { return c.g.Conn.Close() }
+
+// DefaultMaxRepetitions is the bulk size used until an agent shows it can't cope.
+const DefaultMaxRepetitions = 25
+
+const minMaxRepetitions = 5
+
+// Tuning returns the settings this client ended up with, so the next poll can start from them.
+func (c *Client) Tuning() (maxRepetitions uint32, noBulk bool) {
+	return c.g.MaxRepetitions, !c.useBulk
+}
+
+// walkAdaptive halves the bulk size when an agent fails on large requests and finally falls
+// back to single-step walks, which even poor agents answer.
+func (c *Client) walkAdaptive(oid string) ([]gosnmp.SnmpPDU, error) {
+	for c.useBulk {
+		res, err := c.g.BulkWalkAll(oid)
+		if err == nil {
+			return res, nil
+		}
+		if c.g.MaxRepetitions > minMaxRepetitions {
+			c.g.MaxRepetitions = max(c.g.MaxRepetitions/2, minMaxRepetitions)
+			continue
+		}
+		c.useBulk = false
+	}
+	return c.g.WalkAll(oid)
+}
 
 // Get fetches scalar OIDs and returns them keyed by OID.
 func (c *Client) Get(oids ...string) (map[string]Var, error) {
@@ -168,7 +209,7 @@ func (c *Client) Get(oids ...string) (map[string]Var, error) {
 
 // Walk reads a table column or subtree. An agent that doesn't have it returns no rows, not an error.
 func (c *Client) Walk(oid string) ([]Var, error) {
-	res, err := c.g.BulkWalkAll(oid)
+	res, err := c.walkAdaptive(oid)
 	if err != nil {
 		return nil, err
 	}

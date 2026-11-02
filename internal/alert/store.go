@@ -44,6 +44,8 @@ type Rule struct {
 	Severity   string   `json:"severity"`
 	Enabled    bool     `json:"enabled"`
 	OpenAlerts int      `json:"open_alerts"`
+	// EscalateAfter repeats a firing alert to all channels, including escalation-only ones, until acknowledged.
+	EscalateAfter int `json:"escalate_after_s"`
 }
 
 // Validate applies the rules for a kind and clears a threshold that doesn't apply.
@@ -53,7 +55,7 @@ func (r *Rule) Validate() error {
 		return auth.FormError("Enter a name of up to 128 characters.")
 	}
 	switch r.Kind {
-	case "device_down", "port_down":
+	case "device_down", "snmp_down", "port_down", "entity_state":
 		r.Threshold = nil
 	case "device_cpu", "port_use":
 		if r.Threshold == nil || *r.Threshold <= 0 || *r.Threshold > 100 {
@@ -68,19 +70,23 @@ func (r *Rule) Validate() error {
 	if r.ForSeconds < 0 || r.ForSeconds > 86400 {
 		return auth.FormError("The wait must be between 0 and 86400 seconds.")
 	}
+	if r.EscalateAfter != 0 && (r.EscalateAfter < 60 || r.EscalateAfter > 604800) {
+		return auth.FormError("Escalation must be off, or between 60 seconds and 7 days.")
+	}
 	return nil
 }
 
 // Channel is a notification channel as shown to users. It never carries secrets.
 type Channel struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Kind        string     `json:"kind"`
-	Target      string     `json:"target"`
-	MinSeverity string     `json:"min_severity"`
-	Enabled     bool       `json:"enabled"`
-	LastError   string     `json:"last_error"`
-	LastSentAt  *time.Time `json:"last_sent_at"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Kind           string     `json:"kind"`
+	Target         string     `json:"target"`
+	MinSeverity    string     `json:"min_severity"`
+	Enabled        bool       `json:"enabled"`
+	EscalationOnly bool       `json:"escalation_only"`
+	LastError      string     `json:"last_error"`
+	LastSentAt     *time.Time `json:"last_sent_at"`
 }
 
 // Store is the alert data layer for API requests. Every method is scoped to one tenant.
@@ -166,7 +172,7 @@ func (s *Store) Rules(ctx context.Context, tenantID string) ([]Rule, error) {
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT r.id::text, r.name, r.kind, r.threshold, r.for_seconds, r.severity, r.enabled,
-				(SELECT count(*) FROM alerts a WHERE a.rule_id = r.id AND a.state = 'firing')
+				(SELECT count(*) FROM alerts a WHERE a.rule_id = r.id AND a.state = 'firing'), r.escalate_after_s
 			FROM alert_rules r ORDER BY lower(r.name)`)
 		if err != nil {
 			return err
@@ -174,7 +180,7 @@ func (s *Store) Rules(ctx context.Context, tenantID string) ([]Rule, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var r Rule
-			if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Threshold, &r.ForSeconds, &r.Severity, &r.Enabled, &r.OpenAlerts); err != nil {
+			if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Threshold, &r.ForSeconds, &r.Severity, &r.Enabled, &r.OpenAlerts, &r.EscalateAfter); err != nil {
 				return err
 			}
 			out = append(out, r)
@@ -185,15 +191,15 @@ func (s *Store) Rules(ctx context.Context, tenantID string) ([]Rule, error) {
 }
 
 func ruleDetail(r Rule) map[string]any {
-	return map[string]any{"kind": r.Kind, "threshold": r.Threshold, "for_seconds": r.ForSeconds, "severity": r.Severity, "enabled": r.Enabled}
+	return map[string]any{"kind": r.Kind, "threshold": r.Threshold, "for_seconds": r.ForSeconds, "severity": r.Severity, "enabled": r.Enabled, "escalate_after_s": r.EscalateAfter}
 }
 
 // CreateRule adds a rule.
 func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rule) error {
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled)
+			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter)
 		if err != nil {
 			return err
 		}
@@ -205,8 +211,8 @@ func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rul
 func (s *Store) UpdateRule(ctx context.Context, user auth.User, ip, id string, r Rule) error {
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			UPDATE alert_rules SET name = $2, kind = $3, threshold = $4, for_seconds = $5, severity = $6, enabled = $7 WHERE id = $1`,
-			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled)
+			UPDATE alert_rules SET name = $2, kind = $3, threshold = $4, for_seconds = $5, severity = $6, enabled = $7, escalate_after_s = $8 WHERE id = $1`,
+			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter)
 		if err != nil {
 			return err
 		}
@@ -236,14 +242,14 @@ func (s *Store) DeleteRule(ctx context.Context, user auth.User, ip, id string) e
 func (s *Store) Channels(ctx context.Context, tenantID string) ([]Channel, error) {
 	out := []Channel{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, name, kind, target, min_severity, enabled, last_error, last_sent_at FROM notification_channels ORDER BY lower(name)`)
+		rows, err := tx.Query(ctx, `SELECT id::text, name, kind, target, min_severity, enabled, escalation_only, last_error, last_sent_at FROM notification_channels ORDER BY lower(name)`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var c Channel
-			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Target, &c.MinSeverity, &c.Enabled, &c.LastError, &c.LastSentAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Target, &c.MinSeverity, &c.Enabled, &c.EscalationOnly, &c.LastError, &c.LastSentAt); err != nil {
 				return err
 			}
 			out = append(out, c)
@@ -259,6 +265,17 @@ type NewChannel struct {
 	Kind        string        `json:"kind"`
 	MinSeverity string        `json:"min_severity"`
 	Config      ChannelConfig `json:"config"`
+	// EscalationOnly channels hear only about alerts nobody has acknowledged in time.
+	EscalationOnly bool `json:"escalation_only"`
+}
+
+// ChannelUpdate is the input for editing a channel. A nil Config keeps the stored settings.
+type ChannelUpdate struct {
+	Name           string         `json:"name"`
+	MinSeverity    string         `json:"min_severity"`
+	Enabled        bool           `json:"enabled"`
+	EscalationOnly bool           `json:"escalation_only"`
+	Config         *ChannelConfig `json:"config"`
 }
 
 // CreateChannel adds a channel with its settings encrypted.
@@ -290,8 +307,8 @@ func (s *Store) CreateChannel(ctx context.Context, user auth.User, ip string, c 
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO notification_channels (id, tenant_id, name, kind, config, target, min_severity) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			id, user.TenantID, c.Name, c.Kind, sealed, c.Config.Target(c.Kind), c.MinSeverity)
+			INSERT INTO notification_channels (id, tenant_id, name, kind, config, target, min_severity, escalation_only) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			id, user.TenantID, c.Name, c.Kind, sealed, c.Config.Target(c.Kind), c.MinSeverity, c.EscalationOnly)
 		if err != nil {
 			return err
 		}
@@ -299,18 +316,47 @@ func (s *Store) CreateChannel(ctx context.Context, user auth.User, ip string, c 
 	})
 }
 
-// SetChannelEnabled turns a channel on or off.
-func (s *Store) SetChannelEnabled(ctx context.Context, user auth.User, ip, id string, enabled bool) error {
+// UpdateChannel edits a channel. Secrets aren't shown, so settings are only replaced if given.
+func (s *Store) UpdateChannel(ctx context.Context, user auth.User, ip, id string, u ChannelUpdate) error {
+	u.Name = strings.TrimSpace(u.Name)
+	if u.Name == "" || len(u.Name) > 128 {
+		return auth.FormError("Enter a name of up to 128 characters.")
+	}
+	if _, ok := severityRank[u.MinSeverity]; !ok {
+		return auth.FormError("Choose a minimum severity.")
+	}
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
-		var name string
-		err := tx.QueryRow(ctx, `UPDATE notification_channels SET enabled = $2 WHERE id = $1 RETURNING name`, id, enabled).Scan(&name)
+		var kind string
+		err := tx.QueryRow(ctx, `SELECT kind FROM notification_channels WHERE id = $1`, id).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "channel.update", name, ip, map[string]any{"enabled": enabled})
+		if u.Config != nil {
+			if err := u.Config.Validate(kind); err != nil {
+				return auth.FormError(capitalize(err.Error()) + ".")
+			}
+			plain, err := json.Marshal(u.Config)
+			if err != nil {
+				return err
+			}
+			sealed, err := s.box.Seal(plain, "channel:"+id)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE notification_channels SET config = $2, target = $3, last_error = '' WHERE id = $1`, id, sealed, u.Config.Target(kind)); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE notification_channels SET name = $2, min_severity = $3, enabled = $4, escalation_only = $5 WHERE id = $1`,
+			id, u.Name, u.MinSeverity, u.Enabled, u.EscalationOnly)
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "channel.update", u.Name, ip,
+			map[string]any{"enabled": u.Enabled, "min_severity": u.MinSeverity, "escalation_only": u.EscalationOnly, "settings_changed": u.Config != nil})
 	})
 }
 

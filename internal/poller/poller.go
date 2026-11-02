@@ -18,34 +18,27 @@ import (
 
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
 )
 
 const (
 	oidSysDescr    = "1.3.6.1.2.1.1.1.0"
+	oidSysObjectID = "1.3.6.1.2.1.1.2.0"
 	oidSysUpTime   = "1.3.6.1.2.1.1.3.0"
 	oidSysContact  = "1.3.6.1.2.1.1.4.0"
 	oidSysName     = "1.3.6.1.2.1.1.5.0"
 	oidSysLocation = "1.3.6.1.2.1.1.6.0"
-	oidIfDescr     = "1.3.6.1.2.1.2.2.1.2"
-	oidIfType      = "1.3.6.1.2.1.2.2.1.3"
-	oidIfSpeed     = "1.3.6.1.2.1.2.2.1.5"
-	oidIfAdmin     = "1.3.6.1.2.1.2.2.1.7"
-	oidIfOper      = "1.3.6.1.2.1.2.2.1.8"
-	oidIfInOct     = "1.3.6.1.2.1.2.2.1.10"
-	oidIfInErr     = "1.3.6.1.2.1.2.2.1.14"
-	oidIfOutOct    = "1.3.6.1.2.1.2.2.1.16"
-	oidIfOutErr    = "1.3.6.1.2.1.2.2.1.20"
-	oidIfName      = "1.3.6.1.2.1.31.1.1.1.1"
-	oidIfHCIn      = "1.3.6.1.2.1.31.1.1.1.6"
-	oidIfHCOut     = "1.3.6.1.2.1.31.1.1.1.10"
-	oidIfHighSpeed = "1.3.6.1.2.1.31.1.1.1.15"
-	oidIfAlias     = "1.3.6.1.2.1.31.1.1.1.18"
+	oidIfTable     = "1.3.6.1.2.1.2.2.1"
+	oidIfXTable    = "1.3.6.1.2.1.31.1.1.1"
 	oidHrCPU       = "1.3.6.1.2.1.25.3.3.1.2"
 )
 
-const unreachableReason = "The device didn't answer SNMP. Check that it's online and that its address and credentials are right."
+const (
+	unreachableReason = "The device isn't responding at all. Check that it's online and reachable from NOCOne."
+	snmpDownReason    = "The device is online but didn't answer SNMP. Check its SNMP settings, credentials and any firewall."
+)
 
 // Writer stores samples.
 type Writer interface {
@@ -61,16 +54,26 @@ type Poller struct {
 	timeout time.Duration
 	retries int
 
-	mu    sync.Mutex
-	state map[string]*deviceState
+	mu     sync.Mutex
+	state  map[string]*deviceState
+	tuning map[string]tuning
+	lib    *profile.Library
+	// lastRun is when each device last collected each profile spec.
+	lastRun map[string]map[string]time.Time
 }
 
 // deviceState remembers the previous counters so rates can be calculated.
 type deviceState struct {
 	at        time.Time
 	uptimeSec int64
-	counters  map[int]counterPair
-	operUp    map[int]bool
+	counters  map[string]counterPair
+	operUp    map[string]bool
+}
+
+// tuning remembers what each agent can cope with, across polls.
+type tuning struct {
+	maxRepetitions uint32
+	noBulk         bool
 }
 
 type counterPair struct {
@@ -83,6 +86,8 @@ type Options struct {
 	Workers int
 	Timeout time.Duration
 	Retries int
+	// Library holds device profiles. Without one, only system and port data is collected.
+	Library *profile.Library
 }
 
 // New creates a Poller.
@@ -97,7 +102,7 @@ func New(pool *pgxpool.Pool, box *secret.Box, writer Writer, opts Options) *Poll
 		opts.Retries = 1
 	}
 	return &Poller{pool: pool, box: box, writer: writer, slots: make(chan struct{}, opts.Workers),
-		timeout: opts.Timeout, retries: opts.Retries, state: map[string]*deviceState{}}
+		timeout: opts.Timeout, retries: opts.Retries, state: map[string]*deviceState{}, tuning: map[string]tuning{}, lib: opts.Library, lastRun: map[string]map[string]time.Time{}}
 }
 
 // Run polls due devices every second until ctx is cancelled.
@@ -205,25 +210,42 @@ func (p *Poller) Poll(ctx context.Context, job Job) error {
 	if err := json.Unmarshal(plain, &creds); err != nil {
 		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", started)
 	}
-	client, err := snmp.Dial(ctx, job.Host, job.Port, creds, snmp.Options{Timeout: p.timeout, Retries: p.retries})
+	p.mu.Lock()
+	tune := p.tuning[job.ID]
+	p.mu.Unlock()
+	client, err := snmp.Dial(ctx, job.Host, job.Port, creds, snmp.Options{Timeout: p.timeout, Retries: p.retries, MaxRepetitions: tune.maxRepetitions, NoBulk: tune.noBulk})
 	if err != nil {
 		slog.Debug("open connection", "device", job.ID, "error", err)
-		return p.markDown(ctx, job, unreachableReason, started)
+		return p.markUnreachable(ctx, job, started)
 	}
 	defer client.Close()
 	result, err := collect(client)
+	maxReps, noBulk := client.Tuning()
+	p.mu.Lock()
+	p.tuning[job.ID] = tuning{maxRepetitions: maxReps, noBulk: noBulk}
+	p.mu.Unlock()
 	if err != nil {
 		slog.Debug("collect", "device", job.ID, "error", err)
-		return p.markDown(ctx, job, unreachableReason, started)
+		return p.markUnreachable(ctx, job, started)
 	}
-	return p.store(ctx, job, result, started)
+	if up, rtt := Probe(ctx, job.Host); up {
+		ms := float64(rtt.Microseconds()) / 1000
+		result.LatencyMs = &ms
+	}
+	if err := p.store(ctx, job, result, started); err != nil {
+		return err
+	}
+	p.collectEntities(ctx, client, job, result)
+	return nil
 }
 
 // DeviceData is everything collected in one poll.
 type DeviceData struct {
 	SysName, SysDescr, SysLocation, SysContact string
+	SysObjectID                                string
 	UptimeSec                                  int64
 	CPU                                        *float64
+	LatencyMs                                  *float64
 	Ports                                      []PortData
 }
 
@@ -240,12 +262,13 @@ type PortData struct {
 }
 
 func collect(c *snmp.Client) (DeviceData, error) {
-	sys, err := c.Get(oidSysDescr, oidSysUpTime, oidSysContact, oidSysName, oidSysLocation)
+	sys, err := c.Get(oidSysDescr, oidSysObjectID, oidSysUpTime, oidSysContact, oidSysName, oidSysLocation)
 	if err != nil {
 		return DeviceData{}, err
 	}
 	data := DeviceData{
 		SysDescr:    sys[oidSysDescr].String(),
+		SysObjectID: strings.TrimPrefix(sys[oidSysObjectID].String(), "."),
 		SysContact:  sys[oidSysContact].String(),
 		SysName:     sys[oidSysName].String(),
 		SysLocation: sys[oidSysLocation].String(),
@@ -260,47 +283,73 @@ func collect(c *snmp.Client) (DeviceData, error) {
 		}
 		return p
 	}
-	columns := []struct {
-		oid string
-		set func(*PortData, snmp.Var)
-	}{
-		{oidIfDescr, func(p *PortData, v snmp.Var) {
+	// One walk per table rather than per column, which takes far fewer requests.
+	ifRows, err := c.Walk(oidIfTable)
+	if err != nil {
+		return DeviceData{}, fmt.Errorf("walk ifTable: %w", err)
+	}
+	for _, row := range ifRows {
+		column, index, ok := tableCell(row.OID, oidIfTable)
+		if !ok {
+			continue
+		}
+		p := at(index)
+		switch column {
+		case 2:
 			if p.Name == "" {
-				p.Name = v.String()
+				p.Name = row.String()
 			}
-		}},
-		{oidIfType, func(p *PortData, v snmp.Var) { p.Type = int(v.Uint64()) }},
-		{oidIfSpeed, func(p *PortData, v snmp.Var) { p.SpeedBps = clampInt64(v.Uint64()) }},
-		{oidIfAdmin, func(p *PortData, v snmp.Var) { p.AdminUp = v.Uint64() == 1 }},
-		{oidIfOper, func(p *PortData, v snmp.Var) { p.OperUp = v.Uint64() == 1 }},
-		{oidIfInOct, func(p *PortData, v snmp.Var) { p.InOct = v.Uint64() }},
-		{oidIfOutOct, func(p *PortData, v snmp.Var) { p.OutOct = v.Uint64() }},
-		{oidIfInErr, func(p *PortData, v snmp.Var) { p.InErrors = v.Uint64() }},
-		{oidIfOutErr, func(p *PortData, v snmp.Var) { p.OutErr = v.Uint64() }},
-		{oidIfName, func(p *PortData, v snmp.Var) {
-			if s := v.String(); s != "" {
+		case 3:
+			p.Type = int(row.Uint64())
+		case 5:
+			if p.SpeedBps == 0 {
+				p.SpeedBps = clampInt64(row.Uint64())
+			}
+		case 7:
+			p.AdminUp = row.Uint64() == 1
+		case 8:
+			p.OperUp = row.Uint64() == 1
+		case 10:
+			if p.CounterBits == 32 {
+				p.InOct = row.Uint64()
+			}
+		case 14:
+			p.InErrors = row.Uint64()
+		case 16:
+			if p.CounterBits == 32 {
+				p.OutOct = row.Uint64()
+			}
+		case 20:
+			p.OutErr = row.Uint64()
+		}
+	}
+	// ifXTable names, 64-bit counters and high speeds replace the older values where a device has them.
+	xRows, err := c.Walk(oidIfXTable)
+	if err != nil {
+		return DeviceData{}, fmt.Errorf("walk ifXTable: %w", err)
+	}
+	for _, row := range xRows {
+		column, index, ok := tableCell(row.OID, oidIfXTable)
+		if !ok {
+			continue
+		}
+		p := at(index)
+		switch column {
+		case 1:
+			if s := row.String(); s != "" {
 				p.Name = s
 			}
-		}},
-		{oidIfAlias, func(p *PortData, v snmp.Var) { p.Alias = v.String() }},
-		// 64-bit counters and high-speed values replace the 32-bit ones where the device has them.
-		{oidIfHCIn, func(p *PortData, v snmp.Var) { p.InOct = v.Uint64(); p.CounterBits = 64 }},
-		{oidIfHCOut, func(p *PortData, v snmp.Var) { p.OutOct = v.Uint64() }},
-		{oidIfHighSpeed, func(p *PortData, v snmp.Var) {
-			if mbps := v.Uint64(); mbps > 0 {
+		case 6:
+			p.InOct = row.Uint64()
+			p.CounterBits = 64
+		case 10:
+			p.OutOct = row.Uint64()
+		case 15:
+			if mbps := row.Uint64(); mbps > 0 {
 				p.SpeedBps = clampInt64(mbps * 1_000_000)
 			}
-		}},
-	}
-	for _, col := range columns {
-		rows, err := c.Walk(col.oid)
-		if err != nil {
-			return DeviceData{}, fmt.Errorf("walk %s: %w", col.oid, err)
-		}
-		for _, row := range rows {
-			if index, ok := lastIndex(row.OID); ok {
-				col.set(at(index), row)
-			}
+		case 18:
+			p.Alias = row.String()
 		}
 	}
 	for index := range ports {
@@ -318,13 +367,92 @@ func collect(c *snmp.Client) (DeviceData, error) {
 	return data, nil
 }
 
-func lastIndex(oid string) (int, bool) {
-	i := strings.LastIndexByte(oid, '.')
-	if i < 0 {
-		return 0, false
+// portKeys identifies each port by name, which survives the renumbering some devices do on reboot.
+// A port with no name, or sharing its name, falls back to its index.
+func portKeys(ports []PortData) map[int]string {
+	seen := make(map[string]int, len(ports))
+	for _, port := range ports {
+		seen[port.Name]++
 	}
-	n, err := strconv.Atoi(oid[i+1:])
-	return n, err == nil
+	keys := make(map[int]string, len(ports))
+	for _, port := range ports {
+		if port.Name != "" && seen[port.Name] == 1 {
+			keys[port.Index] = "name:" + port.Name
+		} else {
+			keys[port.Index] = "index:" + strconv.Itoa(port.Index)
+		}
+	}
+	return keys
+}
+
+// keepPortIdentity moves a renumbered port's row to its new index before the upsert, so the port
+// keeps its ID and therefore its graph history. Indexes are parked on negative values first
+// because two ports can swap numbers.
+func keepPortIdentity(ctx context.Context, tx pgx.Tx, deviceID string, ports []PortData, keys map[int]string) error {
+	rows, err := tx.Query(ctx, `SELECT id::text, if_index, name FROM ports WHERE device_id = $1`, deviceID)
+	if err != nil {
+		return err
+	}
+	type existing struct {
+		id    string
+		index int
+	}
+	byName := map[string]existing{}
+	for rows.Next() {
+		var e existing
+		var name string
+		if err := rows.Scan(&e.id, &e.index, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		byName["name:"+name] = e
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	type move struct {
+		id     string
+		target int
+	}
+	var moves []move
+	for _, port := range ports {
+		if e, ok := byName[keys[port.Index]]; ok && e.index != port.Index {
+			moves = append(moves, move{e.id, port.Index})
+		}
+	}
+	for i, m := range moves {
+		if _, err := tx.Exec(ctx, `UPDATE ports SET if_index = $2 WHERE id = $1`, m.id, -(i + 1)); err != nil {
+			return err
+		}
+	}
+	// Whatever still holds a target index is a stale row for a port that's gone.
+	for _, m := range moves {
+		if _, err := tx.Exec(ctx, `DELETE FROM ports WHERE device_id = $1 AND if_index = $2`, deviceID, m.target); err != nil {
+			return err
+		}
+	}
+	for _, m := range moves {
+		if _, err := tx.Exec(ctx, `UPDATE ports SET if_index = $2 WHERE id = $1`, m.id, m.target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tableCell splits an OID such as <table>.<column>.<index>.
+func tableCell(oid, table string) (column, index int, ok bool) {
+	rest, found := strings.CutPrefix(oid, table+".")
+	if !found {
+		return 0, 0, false
+	}
+	columnText, indexText, found := strings.Cut(rest, ".")
+	if !found {
+		return 0, 0, false
+	}
+	column, err1 := strconv.Atoi(columnText)
+	index, err2 := strconv.Atoi(indexText)
+	return column, index, err1 == nil && err2 == nil
 }
 
 func clampInt64(v uint64) int64 {
@@ -352,20 +480,22 @@ func CounterDelta(prev, cur uint64, bits int, rebooted bool) (uint64, bool) {
 type portRate struct{ in, out float64 }
 
 // rates works out each port's traffic since the last poll and updates the remembered state.
-func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int]portRate, bool, map[int]bool) {
+func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int]portRate, bool, map[string]bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	prev := p.state[deviceID]
 	out := make(map[int]portRate, len(data.Ports))
 	rebooted := prev != nil && data.UptimeSec < prev.uptimeSec
-	next := &deviceState{at: now, uptimeSec: data.UptimeSec, counters: make(map[int]counterPair, len(data.Ports)), operUp: make(map[int]bool, len(data.Ports))}
+	next := &deviceState{at: now, uptimeSec: data.UptimeSec, counters: make(map[string]counterPair, len(data.Ports)), operUp: make(map[string]bool, len(data.Ports))}
+	keys := portKeys(data.Ports)
 	for _, port := range data.Ports {
-		next.counters[port.Index] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits}
-		next.operUp[port.Index] = port.OperUp
+		key := keys[port.Index]
+		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits}
+		next.operUp[key] = port.OperUp
 		if prev == nil {
 			continue
 		}
-		last, ok := prev.counters[port.Index]
+		last, ok := prev.counters[key]
 		elapsed := now.Sub(prev.at).Seconds()
 		if !ok || elapsed <= 0 || last.bits != port.CounterBits {
 			continue
@@ -377,7 +507,7 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 		}
 	}
 	p.state[deviceID] = next
-	var prevOper map[int]bool
+	var prevOper map[string]bool
 	if prev != nil {
 		prevOper = prev.operUp
 	}
@@ -387,6 +517,7 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 func (p *Poller) store(ctx context.Context, job Job, data DeviceData, started time.Time) error {
 	now := time.Now()
 	rates, rebooted, prevOper := p.rates(job.ID, data, now)
+	keys := portKeys(data.Ports)
 	elapsedMs := int(time.Since(started).Milliseconds())
 	portIDs := map[int]string{}
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
@@ -396,12 +527,12 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, started ti
 		}
 		_, err := tx.Exec(ctx, `
 			UPDATE devices SET status = 'up', status_reason = '', sys_name = $2, sys_descr = $3, sys_location = $4, sys_contact = $5,
-				uptime_s = $6, cpu_percent = $7, last_polled_at = $8, last_poll_ms = $9
-			WHERE id = $1`, job.ID, data.SysName, data.SysDescr, data.SysLocation, data.SysContact, data.UptimeSec, data.CPU, now, elapsedMs)
+				uptime_s = $6, cpu_percent = $7, last_polled_at = $8, last_poll_ms = $9, latency_ms = $10
+			WHERE id = $1`, job.ID, data.SysName, data.SysDescr, data.SysLocation, data.SysContact, data.UptimeSec, data.CPU, now, elapsedMs, data.LatencyMs)
 		if err != nil {
 			return err
 		}
-		if oldStatus == "down" {
+		if oldStatus == "down" || oldStatus == "snmp_down" {
 			if err := addEvent(ctx, tx, job, "good", "Device is back up"); err != nil {
 				return err
 			}
@@ -410,6 +541,9 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, started ti
 			if err := addEvent(ctx, tx, job, "warning", "Device restarted"); err != nil {
 				return err
 			}
+		}
+		if err := keepPortIdentity(ctx, tx, job.ID, data.Ports, keys); err != nil {
+			return err
 		}
 		batch := &pgx.Batch{}
 		indexes := make([]int32, 0, len(data.Ports))
@@ -440,7 +574,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, started ti
 			return err
 		}
 		for _, port := range data.Ports {
-			if was, known := prevOper[port.Index]; known && was != port.OperUp && port.AdminUp {
+			if was, known := prevOper[keys[port.Index]]; known && was != port.OperUp && port.AdminUp {
 				severity, message := "serious", "Port "+port.Name+" went down"
 				if port.OperUp {
 					severity, message = "good", "Port "+port.Name+" came up"
@@ -468,6 +602,9 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 		{Name: "nocone_device_up", Labels: device, Value: 1, At: at},
 		{Name: "nocone_device_poll_seconds", Labels: device, Value: took.Seconds(), At: at},
 	}
+	if data.LatencyMs != nil {
+		samples = append(samples, metrics.Sample{Name: "nocone_device_latency_ms", Labels: device, Value: *data.LatencyMs, At: at})
+	}
 	if data.CPU != nil {
 		samples = append(samples, metrics.Sample{Name: "nocone_device_cpu_percent", Labels: device, Value: *data.CPU, At: at})
 	}
@@ -490,7 +627,19 @@ func addEvent(ctx context.Context, tx pgx.Tx, job Job, severity, message string)
 	return err
 }
 
+// markUnreachable tells a dead device apart from one that's alive but not answering SNMP.
+func (p *Poller) markUnreachable(ctx context.Context, job Job, started time.Time) error {
+	if up, _ := Probe(ctx, job.Host); up {
+		return p.setFailed(ctx, job, "snmp_down", "warning", "SNMP stopped responding", snmpDownReason, started)
+	}
+	return p.markDown(ctx, job, unreachableReason, started)
+}
+
 func (p *Poller) markDown(ctx context.Context, job Job, reason string, started time.Time) error {
+	return p.setFailed(ctx, job, "down", "critical", "Device stopped responding", reason, started)
+}
+
+func (p *Poller) setFailed(ctx context.Context, job Job, status, severity, event, reason string, started time.Time) error {
 	now := time.Now()
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		var old string
@@ -500,16 +649,16 @@ func (p *Poller) markDown(ctx context.Context, job Job, reason string, started t
 			}
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE devices SET status = 'down', status_reason = $2, last_polled_at = $3, last_poll_ms = $4 WHERE id = $1`,
-			job.ID, reason, now, int(time.Since(started).Milliseconds())); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET status = $5, status_reason = $2, last_polled_at = $3, last_poll_ms = $4, latency_ms = NULL WHERE id = $1`,
+			job.ID, reason, now, int(time.Since(started).Milliseconds()), status); err != nil {
 			return err
 		}
 		// The last rates are no longer true, so they mustn't count as current traffic.
 		if _, err := tx.Exec(ctx, `UPDATE ports SET in_bps = 0, out_bps = 0 WHERE device_id = $1`, job.ID); err != nil {
 			return err
 		}
-		if old != "down" {
-			return addEvent(ctx, tx, job, "critical", "Device stopped responding")
+		if old != status {
+			return addEvent(ctx, tx, job, severity, event)
 		}
 		return nil
 	})

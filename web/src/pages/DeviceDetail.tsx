@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { RangeSelect, type Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
 import { AlertTable } from './Alerts'
+import { EntityTabs } from './Entities'
 import { Card, Confirm, DeviceStatus, Events, Meter, PortStatus, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count, duration, speed } from '../lib/format'
@@ -74,12 +75,14 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
         {canWrite && <button className="btn danger" onClick={() => setConfirming(true)}>Delete</button>}
       </div>
       {d.maintenance_until && <div className="warn" style={{ marginBottom: 14 }} role="status">In maintenance until {new Date(d.maintenance_until).toLocaleString()}. New alerts and notifications are held.</div>}
-      {d.status === 'down' && <div className="notice" role="alert">{d.status_reason || 'The device is not responding.'}</div>}
+      {(d.status === 'down' || d.status === 'snmp_down') && <div className="notice" role="alert">{d.status_reason || 'The device is not responding.'}</div>}
       {remove.isError && <div className="notice" role="alert">{remove.error.message}</div>}
       <div className="grid">
         {!!alerts.data?.length && <Card className="s12" title="Active alerts"><AlertTable alerts={alerts.data} canAck={canWrite} hideDevice /></Card>}
         <section className="card s12">
           <dl className="facts">
+            <div><dt>Type</dt><dd>{d.vendor ? `${d.vendor}${d.device_type ? `, ${d.device_type}` : ''}` : 'Generic SNMP device'}</dd></div>
+            <div><dt>Latency</dt><dd>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</dd></div>
             <div><dt>Address</dt><dd className="mono">{d.host}:{d.port}</dd></div>
             <div><dt>Location</dt><dd>{d.sys_location || '–'}</dd></div>
             <div><dt>Contact</dt><dd>{d.sys_contact || '–'}</dd></div>
@@ -127,6 +130,7 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
             </div>
           )}
         </Card>
+        <EntityTabs deviceId={id} range={range} />
         {d.cpu_percent != null && (
           <Card className="s12" title="CPU">
             <div className="chart small"><UPlotChart data={cpu.data} colors={['--series-1']} fmt={v => `${Math.round(v)}%`} yMax={100} label="CPU over time" /></div>

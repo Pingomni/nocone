@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, useState } from 'react'
+import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './components/Brand'
 import { ApiError, api, type User } from './lib/api'
 import { Login } from './pages/Login'
@@ -9,13 +9,26 @@ import { AddDevice, EditDevice } from './pages/AddDevice'
 import { AlertRules, Alerts, Channels } from './pages/Alerts'
 import type { Alert as AlertType } from './lib/types'
 import { Audit } from './pages/Audit'
+import { Discovery, EventLog, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
 import { ThemeContext, applyTheme, type Theme } from './theme'
 
+const NetworkMap = lazy(() => import('./pages/NetworkMap'))
+
 const ME = ['me']
+
+function SearchBox() {
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  return (
+    <form role="search" onSubmit={event => { event.preventDefault(); if (query.trim()) navigate(`/search?q=${encodeURIComponent(query.trim())}`) }}>
+      <input className="search" type="search" aria-label="Search devices, ports, addresses" placeholder="Search devices, ports, IPs, MACs" value={query} onChange={e => setQuery(e.target.value)} />
+    </form>
+  )
+}
 
 function Shell({ user, children }: { user: User; children: React.ReactNode }) {
   const queryClient = useQueryClient()
@@ -43,10 +56,14 @@ function Shell({ user, children }: { user: User; children: React.ReactNode }) {
         <nav className="nav" aria-label="Main">
           <NavLink to="/" end>Overview</NavLink>
           <NavLink to="/devices">Devices</NavLink>
+          <NavLink to="/ports">Ports</NavLink>
+          <NavLink to="/map">Map</NavLink>
           <NavLink to="/alerts">Alerts{!!firing && <span className="badge" aria-label={`${firing} active`}>{firing}</span>}</NavLink>
+          <NavLink to="/events">Events</NavLink>
           {user.role === 'admin' && <NavLink to="/users">Users</NavLink>}
           {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
+        <SearchBox />
         <div className="user">
           <NavLink className="user-link" to="/account">{user.display_name || user.username}</NavLink>
           <button className="btn" onClick={toggleTheme}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
@@ -95,6 +112,12 @@ export default function App() {
         <Route path="/devices/new" element={canWrite ? <AddDevice /> : <Navigate to="/devices" replace />} />
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canWrite} />} />
         <Route path="/devices/:id/edit" element={canWrite ? <EditDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/discover" element={canWrite ? <Discovery /> : <Navigate to="/devices" replace />} />
+        <Route path="/ports" element={<Ports />} />
+        <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
+        <Route path="/events" element={<EventLog />} />
+        <Route path="/search" element={<Search />} />
+        <Route path="/profiles" element={<Profiles />} />
         <Route path="/alerts" element={<Alerts canWrite={canWrite} />} />
         <Route path="/alerts/rules" element={<AlertRules canWrite={canWrite} isAdmin={isAdmin} />} />
         <Route path="/alerts/channels" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />

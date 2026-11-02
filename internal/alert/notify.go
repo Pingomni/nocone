@@ -102,6 +102,9 @@ func (m Message) subject() string {
 	if m.Event == "resolved" {
 		return "Resolved: " + m.Text
 	}
+	if m.Event == "escalated" {
+		return "Unacknowledged " + m.Severity + ": " + m.Text
+	}
 	return strings.ToUpper(m.Severity[:1]) + m.Severity[1:] + ": " + m.Text
 }
 

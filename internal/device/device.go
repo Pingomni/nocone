@@ -44,6 +44,11 @@ type Device struct {
 	SysContact   string     `json:"sys_contact"`
 	UptimeSec    int64      `json:"uptime_s"`
 	CPUPercent   *float32   `json:"cpu_percent"`
+	LatencyMs    *float32   `json:"latency_ms"`
+	ParentID     *string    `json:"parent_id"`
+	ProfileID    string     `json:"profile_id"`
+	Vendor       string     `json:"vendor"`
+	DeviceType   string     `json:"device_type"`
 	LastPolledAt *time.Time `json:"last_polled_at"`
 	LastPollMs   int        `json:"last_poll_ms"`
 	// MaintenanceUntil is when a maintenance window ends, if one is running.
@@ -133,13 +138,13 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
-	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END`
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil)
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType)
 	return d, err
 }
 
@@ -189,6 +194,8 @@ type DeviceUpdate struct {
 	DisplayName  string            `json:"display_name"`
 	PollInterval int               `json:"poll_interval_s"`
 	SNMP         *snmp.Credentials `json:"snmp"`
+	// ParentID is the device this one depends on: if the parent is down, this one's alerts are held.
+	ParentID *string `json:"parent_id"`
 }
 
 // Normalize validates an edit using the same rules as adding a device.
@@ -202,6 +209,41 @@ func (u *DeviceUpdate) Normalize() error {
 	}
 	u.Host, u.Port, u.DisplayName, u.PollInterval = check.Host, check.Port, check.DisplayName, check.PollInterval
 	return nil
+}
+
+// ErrParentLoop means a dependency would make a device depend on itself.
+var ErrParentLoop = errors.New("a device can't depend on itself, directly or through another device")
+
+// setParent records a dependency, refusing loops. The parent must be visible to this tenant,
+// which row-level security guarantees for the lookup.
+func setParent(ctx context.Context, tx pgx.Tx, id string, parent *string) error {
+	if parent != nil && *parent != "" {
+		var loop bool
+		err := tx.QueryRow(ctx, `
+			WITH RECURSIVE chain AS (
+				SELECT id, parent_id FROM devices WHERE id = $2
+				UNION ALL
+				SELECT d.id, d.parent_id FROM devices d JOIN chain c ON d.id = c.parent_id
+			)
+			SELECT EXISTS (SELECT 1 FROM chain WHERE id = $1)`, id, *parent).Scan(&loop)
+		if err != nil {
+			return err
+		}
+		if loop {
+			return ErrParentLoop
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, *parent).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		_, err = tx.Exec(ctx, `UPDATE devices SET parent_id = $2 WHERE id = $1`, id, *parent)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE devices SET parent_id = NULL WHERE id = $1`, id)
+	return err
 }
 
 // Credentials returns a device and its decrypted credentials, for testing a changed address.
@@ -243,7 +285,10 @@ func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u Dev
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		detail := map[string]any{"port": u.Port, "poll_interval_s": u.PollInterval, "credentials_changed": u.SNMP != nil}
+		if err := setParent(ctx, tx, id, u.ParentID); err != nil {
+			return err
+		}
+		detail := map[string]any{"port": u.Port, "poll_interval_s": u.PollInterval, "credentials_changed": u.SNMP != nil, "parent_id": u.ParentID}
 		if u.SNMP != nil {
 			plain, err := json.Marshal(u.SNMP)
 			if err != nil {
@@ -270,7 +315,7 @@ func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u Dev
 func (s *Store) List(ctx context.Context, tenantID string) ([]Device, error) {
 	out := []Device{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d ORDER BY d.status = 'down' DESC, lower(COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host))`)
+		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d ORDER BY d.status IN ('down', 'snmp_down') DESC, lower(COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host))`)
 		if err != nil {
 			return err
 		}
@@ -417,7 +462,7 @@ func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, err
 	o := Overview{Down: []Device{}, BusiestPorts: []Port{}}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			SELECT count(*), count(*) FILTER (WHERE status = 'up'), count(*) FILTER (WHERE status = 'down') FROM devices`).
+			SELECT count(*), count(*) FILTER (WHERE status = 'up'), count(*) FILTER (WHERE status IN ('down', 'snmp_down')) FROM devices`).
 			Scan(&o.DevicesTotal, &o.DevicesUp, &o.DevicesDown)
 		if err != nil {
 			return err
@@ -430,7 +475,7 @@ func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, err
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.status = 'down' ORDER BY d.host LIMIT 20`)
+		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.status IN ('down', 'snmp_down') ORDER BY d.host LIMIT 20`)
 		if err != nil {
 			return err
 		}
@@ -470,4 +515,28 @@ func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, err
 	}
 	o.Events, err = s.Events(ctx, tenantID, "", 8)
 	return o, err
+}
+
+// AllEvents returns the tenant's event log, newest first. beforeID pages backwards; 0 starts at the newest.
+func (s *Store) AllEvents(ctx context.Context, tenantID string, beforeID int64, limit int) ([]Event, error) {
+	out := []Event{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT e.id, e.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), e.severity, e.message, e.at
+			FROM device_events e JOIN devices d ON d.id = e.device_id
+			WHERE ($1 = 0 OR e.id < $1) ORDER BY e.id DESC LIMIT $2`, beforeID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e Event
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Severity, &e.Message, &e.At); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
 }

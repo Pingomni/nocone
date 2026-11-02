@@ -14,7 +14,9 @@ function DeviceForm({ existing }: { existing?: Device }) {
   const [name, setName] = useState(existing?.display_name ?? '')
   const [interval, setIntervalValue] = useState(String(existing?.poll_interval_s ?? 60))
   const [replaceCreds, setReplaceCreds] = useState(!existing)
-  const [version, setVersion] = useState<'2c' | '3'>(existing?.snmp_version === '3' ? '3' : '2c')
+  const [parent, setParent] = useState(existing?.parent_id ?? '')
+  const candidates = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: !!existing })
+  const [version, setVersion] = useState<'1' | '2c' | '3'>(existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
   const [community, setCommunity] = useState('')
   const [username, setUsername] = useState('')
   const [authProto, setAuthProto] = useState('SHA256')
@@ -32,7 +34,8 @@ function DeviceForm({ existing }: { existing?: Device }) {
         display_name: name,
         poll_interval_s: Number(interval),
         force,
-        snmp: !replaceCreds ? undefined : version === '2c'
+        parent_id: existing ? parent || null : undefined,
+        snmp: !replaceCreds ? undefined : version !== '3'
           ? { version, community }
           : { version, username, auth_proto: authProto, auth_pass: authPass, priv_proto: privProto, priv_pass: privProto ? privPass : '' },
       }
@@ -70,17 +73,26 @@ function DeviceForm({ existing }: { existing?: Device }) {
           <label className="field">Poll every (s)<input className="input" required type="number" min={5} max={3600} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
         </div>
         {existing && (
+          <label className="field">Depends on <span className="hint">If that device is down, alerts from this one are held, so you only hear about the real failure.</span>
+            <select className="input" value={parent} onChange={e => setParent(e.target.value)}>
+              <option value="">Nothing</option>
+              {candidates.data?.filter(d => d.id !== existing.id).map(d => <option key={d.id} value={d.id}>{deviceName(d)}</option>)}
+            </select>
+          </label>
+        )}
+        {existing && (
           <label className="check"><input type="checkbox" checked={replaceCreds} onChange={e => setReplaceCreds(e.target.checked)} /> Replace SNMP credentials <span className="hint">The stored ones are kept otherwise, and are never shown.</span></label>
         )}
         {replaceCreds && (
           <>
             <label className="field">SNMP version
-              <select className="input" value={version} onChange={e => setVersion(e.target.value as '2c' | '3')}>
+              <select className="input" value={version} onChange={e => setVersion(e.target.value as '1' | '2c' | '3')}>
                 <option value="2c">v2c</option>
+                <option value="1">v1</option>
                 <option value="3">v3</option>
               </select>
             </label>
-            {version === '2c' ? (
+            {version !== '3' ? (
               <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>
             ) : (
               <>

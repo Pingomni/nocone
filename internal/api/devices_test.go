@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
@@ -209,6 +210,63 @@ func TestEditDeviceKeepsOrReplacesCredentials(t *testing.T) {
 	}
 	if res := patch(t, srv.URL+"/api/v1/devices/00000000-0000-0000-0000-000000000000", `{"host":"192.0.2.1","poll_interval_s":30}`, cookie); res.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown device: %d", res.StatusCode)
+	}
+}
+
+func TestDiscoveryFindsDevicesAndSearchAndMapFindThem(t *testing.T) {
+	srv := testServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sim, err := simulator.Start(ctx, simulator.Config{Addr: "127.0.0.1:0", Community: "scan-me", Name: "found-switch", Ports: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := loginAs(t, srv.URL, "admin")
+	if res := post(t, srv.URL+"/api/v1/discovery", `{"target":"10.0.0.0/8","credentials":[{"version":"2c","community":"x"}]}`, nil, cookie); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("huge range: %d", res.StatusCode)
+	}
+	if res := post(t, srv.URL+"/api/v1/discovery", `{"target":"127.0.0.1","credentials":[]}`, nil, cookie); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no credentials: %d", res.StatusCode)
+	}
+	body := `{"target":"127.0.0.1","port":` + itoa(sim.Port()) + `,"poll_interval_s":60,"credentials":[{"version":"2c","community":"wrong"},{"version":"2c","community":"scan-me"}]}`
+	if res := post(t, srv.URL+"/api/v1/discovery", body, nil, cookie); res.StatusCode != http.StatusAccepted {
+		t.Fatalf("start: %d %s", res.StatusCode, readAll(t, res))
+	}
+	var job []struct {
+		Status string `json:"status"`
+		Found  int    `json:"found"`
+		Added  int    `json:"added"`
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if err := json.NewDecoder(get(t, srv.URL+"/api/v1/discovery", cookie).Body).Decode(&job); err != nil {
+			t.Fatal(err)
+		}
+		if len(job) > 0 && job[0].Status == "done" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job didn't finish: %+v", job)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if job[0].Found != 1 || job[0].Added != 1 {
+		t.Fatalf("job %+v", job[0])
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/devices", cookie)); !strings.Contains(text, `"host":"127.0.0.1"`) {
+		t.Fatalf("not added: %s", text)
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/search?q=127.0.0", cookie)); !strings.Contains(text, `"type":"device"`) {
+		t.Fatalf("search: %s", text)
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/search?q=%25", cookie)); strings.Contains(text, `"type":"device"`) {
+		t.Fatalf("a percent sign acted as a wildcard: %s", text)
+	}
+	if res := get(t, srv.URL+"/api/v1/topology", cookie); res.StatusCode != http.StatusOK {
+		t.Fatalf("topology: %d", res.StatusCode)
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/profiles", cookie)); !strings.Contains(text, `"id":"mikrotik"`) {
+		t.Fatalf("profiles: %s", text)
 	}
 }
 

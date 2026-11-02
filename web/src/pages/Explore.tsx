@@ -1,0 +1,228 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Card, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
+import { api } from '../lib/api'
+import { ago, bits, count, speed } from '../lib/format'
+import type { DeviceEvent, DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
+
+const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
+
+export function Ports() {
+  usePageTitle('Ports')
+  const [query, setQuery] = useState('')
+  const [state, setState] = useState('')
+  const ports = useQuery({
+    queryKey: ['ports', query, state],
+    queryFn: () => api.get<Port[]>(`/ports?q=${encodeURIComponent(query)}&state=${state}`),
+    refetchInterval: 30_000,
+    placeholderData: prev => prev,
+  })
+  return (
+    <>
+      <div className="head">
+        <h1>Ports<span className="sub">Across all devices, busiest first{ports.data?.length === 500 ? ' · showing the first 500' : ''}</span></h1>
+        <input className="input compact" type="search" aria-label="Filter ports" placeholder="Filter by name or description" value={query} onChange={e => setQuery(e.target.value)} />
+        <select className="btn" aria-label="Port state" value={state} onChange={e => setState(e.target.value)}>
+          <option value="">All states</option><option value="up">Up</option><option value="down">Down</option><option value="disabled">Disabled</option>
+        </select>
+      </div>
+      <section className="card">
+        {ports.isError && <div className="notice" role="alert">{ports.error.message}</div>}
+        {ports.data?.length === 0 && <p className="dim">No ports match.</p>}
+        {!!ports.data?.length && (
+          <div className="tbl">
+            <table>
+              <thead><tr><th>Device</th><th>Port</th><th>Description</th><th>Status</th><th className="num">Speed</th><th className="num">In</th><th className="num">Out</th><th className="num">Use</th><th /><th className="num">Errors</th></tr></thead>
+              <tbody>
+                {ports.data.map(p => (
+                  <tr key={p.id}>
+                    <td className="nw"><Link to={`/devices/${p.device_id}`}>{p.device_name}</Link></td>
+                    <td className="mono nw">{p.name || `#${p.if_index}`}</td>
+                    <td className="dim">{p.alias || '–'}</td>
+                    <td><PortStatus port={p} /></td>
+                    <td className="num">{speed(p.speed_bps)}</td>
+                    <td className="num nw">{bits(p.in_bps)}</td>
+                    <td className="num nw">{bits(p.out_bps)}</td>
+                    <td className="num">{p.speed_bps > 0 ? `${use(p).toFixed(0)}%` : '–'}</td>
+                    <td style={{ width: 100 }}>{p.speed_bps > 0 && <Meter percent={use(p)} />}</td>
+                    <td className="num">{count(p.in_errors + p.out_errors)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  )
+}
+
+export function EventLog() {
+  usePageTitle('Events')
+  const events = useInfiniteQuery({
+    queryKey: ['all-events'],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.get<DeviceEvent[]>(`/events?before=${pageParam}`),
+    getNextPageParam: last => (last.length === 100 ? last[last.length - 1].id : undefined),
+    refetchInterval: 30_000,
+  })
+  const list = events.data?.pages.flat() ?? []
+  return (
+    <>
+      <div className="head"><h1>Events<span className="sub">What changed on your devices.</span></h1></div>
+      <section className="card">
+        {events.isError && <div className="notice" role="alert">{events.error.message}</div>}
+        {events.isSuccess && list.length === 0 && <p className="dim">Nothing has happened yet.</p>}
+        {list.length > 0 && (
+          <div className="tbl">
+            <table>
+              <thead><tr><th>When</th><th>Severity</th><th>Device</th><th>Event</th></tr></thead>
+              <tbody>
+                {list.map(e => (
+                  <tr key={e.id}>
+                    <td className="nw">{new Date(e.at).toLocaleString()}</td>
+                    <td><Status kind={e.severity}>{e.severity === 'good' ? 'Recovered' : e.severity.charAt(0).toUpperCase() + e.severity.slice(1)}</Status></td>
+                    <td className="nw"><Link to={`/devices/${e.device_id}`}>{e.device_name}</Link></td>
+                    <td>{e.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {events.hasNextPage && <div style={{ marginTop: 12 }}><button className="btn" disabled={events.isFetchingNextPage} onClick={() => events.fetchNextPage()}>Load older</button></div>}
+      </section>
+    </>
+  )
+}
+
+export function Search() {
+  const [params] = useSearchParams()
+  const query = params.get('q') ?? ''
+  usePageTitle(`Search: ${query}`)
+  const results = useQuery({ queryKey: ['search', query], queryFn: () => api.get<SearchResult[]>(`/search?q=${encodeURIComponent(query)}`), enabled: !!query })
+  return (
+    <>
+      <div className="head"><h1>Search<span className="sub">Results for “{query}”</span></h1></div>
+      <section className="card">
+        {results.isPending && query && <p role="status">Searching…</p>}
+        {results.isError && <div className="notice" role="alert">{results.error.message}</div>}
+        {results.data?.length === 0 && <p className="dim">Nothing matches. You can search device names, addresses, port names and descriptions, MAC addresses and more.</p>}
+        {!!results.data?.length && (
+          <div className="tbl">
+            <table>
+              <thead><tr><th>Type</th><th>Match</th><th>Where</th></tr></thead>
+              <tbody>
+                {results.data.map((r, i) => (
+                  <tr key={`${r.device_id}-${i}`}>
+                    <td className="dim nw">{r.type.charAt(0).toUpperCase() + r.type.slice(1)}</td>
+                    <td><Link to={`/devices/${r.device_id}`}>{r.title}</Link></td>
+                    <td className="dim">{r.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  )
+}
+
+export function Discovery() {
+  usePageTitle('Discover devices')
+  const queryClient = useQueryClient()
+  const [target, setTarget] = useState('')
+  const [port, setPort] = useState('161')
+  const [interval, setIntervalValue] = useState('60')
+  const [communities, setCommunities] = useState('')
+  const [error, setError] = useState('')
+  const jobs = useQuery({ queryKey: ['discovery'], queryFn: () => api.get<DiscoveryJob[]>('/discovery'), refetchInterval: query => (query.state.data?.some(j => j.status === 'running') ? 2000 : 15_000) })
+  const body = () => ({
+    target,
+    port: Number(port),
+    poll_interval_s: Number(interval),
+    credentials: communities.split(/[\s,]+/).filter(Boolean).map(community => ({ version: '2c', community })),
+  })
+  const onDone = {
+    onSuccess: () => { setError(''); queryClient.invalidateQueries({ queryKey: ['discovery'] }) },
+    onError: (e: Error) => setError(e.message),
+  }
+  const scan = useMutation({ mutationFn: () => api.post('/discovery', body()), ...onDone })
+  const neighbours = useMutation({ mutationFn: () => api.post('/discovery/neighbours', body()), ...onDone })
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    scan.mutate()
+  }
+  return (
+    <>
+      <div className="head"><h1>Discover devices<span className="sub">Scan a range for devices that answer SNMP, and add them automatically.</span></h1><Link className="btn" to="/devices">Back to devices</Link></div>
+      <div className="grid">
+        <Card className="s12" title="New scan">
+          <form className="form" onSubmit={submit}>
+            {error && <div className="flash" role="alert">{error}</div>}
+            <div className="row">
+              <label className="field">Address or range <span className="hint">Up to 1,024 addresses, such as 10.0.0.0/24.</span><input className="input" required spellCheck={false} placeholder="10.0.0.0/24" value={target} onChange={e => setTarget(e.target.value)} /></label>
+              <label className="field">SNMP port<input className="input" required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)} /></label>
+            </div>
+            <div className="row">
+              <label className="field">SNMP v2c communities <span className="hint">Tried in order. Separate several with spaces.</span><input className="input" type="password" required autoComplete="off" value={communities} onChange={e => setCommunities(e.target.value)} /></label>
+              <label className="field">Poll every (s)<input className="input" required type="number" min={5} max={3600} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
+            </div>
+            <div className="form-actions">
+              <button className="btn primary" disabled={scan.isPending}>Start scan</button>
+              <button type="button" className="btn" disabled={neighbours.isPending || !communities} onClick={() => { setError(''); neighbours.mutate() }}>Scan known neighbours instead</button>
+            </div>
+          </form>
+        </Card>
+        <Card className="s12" title="Recent scans">
+          {jobs.data?.length === 0 && <p className="dim">No scans yet.</p>}
+          {!!jobs.data?.length && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Target</th><th>Status</th><th>Progress</th><th className="num">Answered</th><th className="num">Added</th><th className="num">Started</th></tr></thead>
+                <tbody>
+                  {jobs.data.map(j => (
+                    <tr key={j.id}>
+                      <td className="mono nw">{j.target}</td>
+                      <td>{j.status === 'running' ? <Status kind="warning">Scanning</Status> : j.status === 'done' ? <Status kind="good">Finished</Status> : <span title={j.error}><Status kind="serious">Stopped</Status></span>}</td>
+                      <td><div className="progress" role="img" aria-label={`${j.scanned} of ${j.total} addresses`}><span style={{ width: `${j.total ? ((j.status === 'done' ? j.total : j.scanned) / j.total) * 100 : 0}%` }} /></div></td>
+                      <td className="num">{count(j.found)}</td>
+                      <td className="num">{count(j.added)}</td>
+                      <td className="num nw">{ago(j.started_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+    </>
+  )
+}
+
+export function Profiles() {
+  usePageTitle('Device support')
+  const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api.get<ProfileInfo[]>('/profiles') })
+  return (
+    <>
+      <div className="head"><h1>Device support<span className="sub">Device families NOCOne recognises. Anything else still works through standard MIBs. These profiles haven't been checked against real hardware yet.</span></h1></div>
+      <section className="card">
+        {profiles.isError && <div className="notice" role="alert">{profiles.error.message}</div>}
+        {!!profiles.data?.length && (
+          <div className="tbl">
+            <table>
+              <thead><tr><th>Family</th><th>Vendor</th><th>Type</th><th className="num">Data sets</th><th>Based on</th></tr></thead>
+              <tbody>
+                {profiles.data.map(p => <tr key={p.id}><td className="nw"><strong>{p.name}</strong></td><td className="dim nw">{p.vendor || '–'}</td><td className="dim">{p.type || '–'}</td><td className="num">{p.items}</td><td className="dim">{p.provenance.join(', ')}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  )
+}
