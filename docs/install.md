@@ -36,11 +36,11 @@ GRANT pg_read_all_data TO nocone_backup;
 ```bash
 export NOCONE_BACKUP_DATABASE_URL='postgres://nocone_backup:...@127.0.0.1:5432/nocone'
 scripts/backup.sh /var/backups/nocone
-# Into an empty database, as a superuser, on a server where the nocone role exists:
+# Into an empty database owned by nocone, as a superuser: CREATE DATABASE restored OWNER nocone;
 scripts/restore.sh /var/backups/nocone/nocone-TIMESTAMP "$ADMIN_DATABASE_URL"
 ```
 
-Restoring into an empty database was tested on 2026-11-03, including signing in and reading stored device credentials afterwards. The script stops with an error if a dump looks incomplete.
+Restoring into an empty database was tested on 2026-11-02: migrating the copy forward, signing in, and decrypting stored device credentials all worked. The script stops with an error if a dump looks incomplete.
 
 The script records a VictoriaMetrics snapshot name. Graph history lives in that snapshot, under VictoriaMetrics' data folder, so copy it elsewhere too. Restoring graph history hasn't been tested.
 
