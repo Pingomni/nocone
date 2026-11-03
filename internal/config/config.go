@@ -30,6 +30,8 @@ type Config struct {
 	SyslogUDP, SyslogTCP, SyslogTLS, TrapListen string
 	// Roles chooses what this instance runs, so that busy parts can run on their own servers.
 	Roles map[string]bool
+	// OIDC is set when single sign-on is configured.
+	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL, OIDCTenant, OIDCRole, OIDCLabel string
 }
 
 // Load reads settings from the environment and reports every problem at once.
@@ -54,6 +56,16 @@ func Load() (Config, error) {
 	cfg.TrapListen = os.Getenv("NOCONE_TRAP_LISTEN")
 	if cfg.SyslogTLS != "" && cfg.TLSCert == "" {
 		errs = append(errs, errors.New("NOCONE_SYSLOG_TLS needs NOCONE_TLS_CERT and NOCONE_TLS_KEY"))
+	}
+	cfg.OIDCIssuer = os.Getenv("NOCONE_OIDC_ISSUER")
+	cfg.OIDCClientID = os.Getenv("NOCONE_OIDC_CLIENT_ID")
+	cfg.OIDCClientSecret = os.Getenv("NOCONE_OIDC_CLIENT_SECRET")
+	cfg.OIDCRedirectURL = os.Getenv("NOCONE_OIDC_REDIRECT_URL")
+	cfg.OIDCTenant = envOr("NOCONE_OIDC_TENANT", "Default")
+	cfg.OIDCRole = os.Getenv("NOCONE_OIDC_ROLE")
+	cfg.OIDCLabel = os.Getenv("NOCONE_OIDC_LABEL")
+	if cfg.OIDCIssuer != "" && (cfg.OIDCClientID == "" || cfg.OIDCRedirectURL == "") {
+		errs = append(errs, errors.New("NOCONE_OIDC_ISSUER also needs NOCONE_OIDC_CLIENT_ID and NOCONE_OIDC_REDIRECT_URL"))
 	}
 	cfg.Roles = map[string]bool{}
 	known := map[string]bool{"api": true, "poller": true, "alerts": true, "ingest": true, "checks": true}

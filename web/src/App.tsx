@@ -9,7 +9,7 @@ import { AddDevice, EditDevice } from './pages/AddDevice'
 import { AlertRules, Alerts, Channels } from './pages/Alerts'
 import type { Alert as AlertType } from './lib/types'
 import { Audit } from './pages/Audit'
-import { Fleet, Groups, Logs, MyDashboard, Services } from './pages/Operations'
+import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Operations'
 import { Discovery, EventLog, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
@@ -65,6 +65,7 @@ function Shell({ user, children }: { user: User; children: React.ReactNode }) {
           <NavLink to="/logs">Logs</NavLink>
           <NavLink to="/services">Services</NavLink>
           <NavLink to="/events">Events</NavLink>
+          <NavLink to="/reports">Reports</NavLink>
           {user.role === 'admin' && <NavLink to="/users">Users</NavLink>}
           {user.role === 'admin' && <NavLink to="/groups">Groups</NavLink>}
           {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
@@ -126,6 +127,7 @@ export default function App() {
         <Route path="/dashboard" element={<MyDashboard />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
         <Route path="/events" element={<EventLog />} />
+        <Route path="/reports" element={<Reports />} />
         <Route path="/search" element={<Search />} />
         <Route path="/profiles" element={<Profiles />} />
         <Route path="/alerts" element={<Alerts canWrite={canWrite} />} />

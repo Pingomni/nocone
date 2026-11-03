@@ -471,6 +471,27 @@ func (s *Service) ListAudit(ctx context.Context, tenantID string, beforeID int64
 	return out, err
 }
 
+// ExportAudit returns audit records after an ID, oldest first, so that an export can resume.
+func (s *Service) ExportAudit(ctx context.Context, tenantID string, afterID int64, limit int) ([]AuditEntry, error) {
+	out := []AuditEntry{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id, actor_name, action, target, ip, detail, at FROM audit_log WHERE id > $1 ORDER BY id LIMIT $2`, afterID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e AuditEntry
+			if err := rows.Scan(&e.ID, &e.ActorName, &e.Action, &e.Target, &e.IP, &e.Detail, &e.At); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 func capitalize(s string) string {
 	if s == "" {
 		return s

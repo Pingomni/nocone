@@ -57,6 +57,31 @@ Migrations can be rolled back one at a time with goose, but restoring the backup
 `NOCONE_ROLES` chooses what each instance runs: `api`, `poller`, `alerts`, `ingest`, `checks`. Several instances can run the same role against one database:
 polls and checks are claimed with row locks, and only one instance evaluates alerts at a time. All instances currently need direct access to PostgreSQL and VictoriaMetrics.
 
+## Single sign-on
+
+Works with any OpenID Connect provider, such as Keycloak, Entra ID, Okta or Google. Tested only against a stand-in provider so far.
+
+```bash
+NOCONE_OIDC_ISSUER=https://idp.example.com/realms/main
+NOCONE_OIDC_CLIENT_ID=nocone
+NOCONE_OIDC_CLIENT_SECRET=...
+NOCONE_OIDC_REDIRECT_URL=https://nocone.example.com/api/v1/auth/oidc/callback
+NOCONE_OIDC_TENANT=Default     # new accounts join this tenant
+NOCONE_OIDC_ROLE=viewer        # with this role; an administrator can raise it
+```
+
+Accounts are linked by the provider's stable subject. If someone's username already belongs to a local account, sign-in is refused rather than taking that account over.
+
+## Agent
+
+For what SNMP can't see from inside a Linux host. Create a device in NOCOne and a read-and-write API token, then:
+
+```bash
+NOCONE_TOKEN=noc_... nocone-agent --server https://nocone.example.com --device DEVICE_ID
+```
+
+It reports memory, load and disk use. Linux only for now.
+
 ## Grafana
 
 Add VictoriaMetrics as a Prometheus data source. The metrics are `nocone_port_in_octets_total`, `nocone_port_out_octets_total`, `nocone_device_up`, `nocone_device_latency_ms`, `nocone_device_cpu_percent` and `nocone_entity_value`.

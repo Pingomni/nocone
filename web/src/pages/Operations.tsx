@@ -280,6 +280,45 @@ export function Groups() {
   )
 }
 
+const REPORTS = {
+  availability: { label: 'Availability', note: 'How much of the time each device answered. Downtime is an estimate from poll results.' },
+  capacity: { label: 'Capacity forecast', note: 'A straight line through 14 days of hourly peaks, projected ahead. A rough estimate, so use it to decide what to look at.' },
+  billing: { label: 'Traffic billing', note: '95th percentile from 5-minute rates, as transit is commonly billed.' },
+} as const
+
+export function Reports() {
+  usePageTitle('Reports')
+  const [kind, setKind] = useState<keyof typeof REPORTS>('availability')
+  const [days, setDays] = useState('30')
+  const report = useQuery({ queryKey: ['report', kind, days], queryFn: () => api.get<{ columns: string[]; rows: string[][] }>(`/reports/${kind}?days=${days}`) })
+  return (
+    <>
+      <div className="head">
+        <h1>Reports<span className="sub">{REPORTS[kind].note}</span></h1>
+        <select className="btn" aria-label={kind === 'capacity' ? 'Days ahead' : 'Period'} value={days} onChange={e => setDays(e.target.value)}>
+          {[7, 30, 90, 365].map(d => <option key={d} value={d}>{kind === 'capacity' ? `${d} days ahead` : `Last ${d} days`}</option>)}
+        </select>
+        <a className="btn" href={`/api/v1/reports/${kind}?days=${days}&format=csv`}>Download CSV</a>
+        <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
+      </div>
+      <section className="card">
+        <div className="subtabs" role="group" aria-label="Report">
+          {Object.entries(REPORTS).map(([k, r]) => <button key={k} aria-pressed={k === kind} onClick={() => setKind(k as keyof typeof REPORTS)}>{r.label}</button>)}
+        </div>
+        {report.isPending && <p role="status">Building the report…</p>}
+        {report.isError && <div className="notice" role="alert">{report.error.message}</div>}
+        {report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
+        {!!report.data?.rows.length && (
+          <div className="tbl"><table>
+            <thead><tr>{report.data.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
+            <tbody>{report.data.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={/^-?[0-9.]+$/.test(cell) ? 'num' : ''}>{cell}</td>)}</tr>)}</tbody>
+          </table></div>
+        )}
+      </section>
+    </>
+  )
+}
+
 const WIDGETS: Record<string, { title: string; w: number; h: number }> = {
   traffic: { title: 'Traffic', w: 8, h: 9 },
   alerts: { title: 'Active alerts', w: 12, h: 7 },

@@ -49,6 +49,7 @@ type Server struct {
 	alerts       *alert.Store
 	discovery    *discovery.Service
 	checks       *checks.Service
+	oidc         *auth.OIDC
 	profiles     *profile.Library
 	cookieSecure bool
 	ui           fs.FS
@@ -122,6 +123,9 @@ func (s *Server) Handler() http.Handler {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"), s.limits.middleware)
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/login/verify", s.handleLoginVerify)
+		r.Get("/auth/options", s.handleAuthOptions)
+		r.Get("/auth/oidc/start", s.handleOIDCStart)
+		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/auth/me", s.handleMe)

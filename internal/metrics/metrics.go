@@ -177,6 +177,58 @@ func (c *Client) queryOne(ctx context.Context, query string, start, end, step in
 	return decodeMatrix(body, start, step, points)
 }
 
+// QueryVector runs an instant query and returns each result's value keyed by one of its labels.
+func (c *Client) QueryVector(ctx context.Context, query, label string) (map[string]float64, error) {
+	form := url.Values{"query": {query}, "latency_offset": {"1s"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/query", strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("query metrics: %w", err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read metrics: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("query metrics: status %d: %s", res.StatusCode, truncate(body))
+	}
+	return decodeVector(body, label)
+}
+
+func decodeVector(body []byte, label string) (map[string]float64, error) {
+	var parsed struct {
+		Data struct {
+			Result []struct {
+				Metric map[string]string  `json:"metric"`
+				Value  [2]json.RawMessage `json:"value"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("decode metrics: %w", err)
+	}
+	out := make(map[string]float64, len(parsed.Data.Result))
+	for _, item := range parsed.Data.Result {
+		var text string
+		if err := json.Unmarshal(item.Value[1], &text); err != nil {
+			return nil, fmt.Errorf("decode metric value: %w", err)
+		}
+		value, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			continue
+		}
+		if key := item.Metric[label]; key != "" {
+			out[key] = value
+		}
+	}
+	return out, nil
+}
+
 func decodeMatrix(body []byte, start, step int64, points int) ([]*float64, error) {
 	var parsed struct {
 		Data struct {

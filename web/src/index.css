@@ -213,3 +213,5 @@ select.btn{appearance:auto}
 .top .nav{scrollbar-width:thin}
 .react-grid-item.react-grid-placeholder{background:var(--accent);opacity:.15;border-radius:10px}
 .react-resizable-handle::after{border-color:var(--axis)!important}
+.btn.sso{display:block;text-align:center;text-decoration:none;color:var(--ink);min-height:42px;line-height:28px}
+@media print{.top,.head select,.head .btn,.head button,.subtabs{display:none}body{background:#fff}.card{border:0}}

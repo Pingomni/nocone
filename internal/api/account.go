@@ -36,6 +36,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 			r.Delete("/2fa", s.handleResetTwoFactor)
 		})
 		r.Get("/audit", s.handleAudit)
+		r.Get("/audit/export", s.handleAuditExport)
 	})
 }
 

@@ -205,6 +205,16 @@ func runServer(ctx context.Context) error {
 	defer finder.Wait()
 	apiServer.UseDiscovery(finder, library)
 	apiServer.UseChecks(checker)
+	if cfg.OIDCIssuer != "" {
+		sso, err := auth.NewOIDC(ctx, authSvc, auth.OIDCConfig{
+			Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret, RedirectURL: cfg.OIDCRedirectURL,
+			TenantName: cfg.OIDCTenant, DefaultRole: cfg.OIDCRole, Label: cfg.OIDCLabel,
+		})
+		if err != nil {
+			return err
+		}
+		apiServer.UseOIDC(sso)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           apiServer.Handler(),

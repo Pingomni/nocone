@@ -49,6 +49,51 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 	return out, err
 }
 
+// AgentItem is one measurement from an installed agent.
+type AgentItem struct {
+	Kind  string            `json:"kind"`
+	Key   string            `json:"key"`
+	Name  string            `json:"name"`
+	Value *float64          `json:"value"`
+	Unit  string            `json:"unit"`
+	Attrs map[string]string `json:"attrs"`
+}
+
+// StoreAgentReport replaces what the agent last reported for a device.
+func (s *Store) StoreAgentReport(ctx context.Context, tenantID, deviceID string, items []AgentItem) error {
+	return db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, deviceID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		keys := make([]string, 0, len(items))
+		for _, item := range items {
+			if item.Kind == "" || item.Key == "" || len(item.Key) > 200 || len(item.Name) > 200 || len(item.Kind) > 40 {
+				continue
+			}
+			key := "agent:" + item.Key
+			keys = append(keys, key)
+			attrs, err := json.Marshal(item.Attrs)
+			if err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, attrs)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'))
+				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, attrs = COALESCE($8::jsonb, '{}'), last_seen = now()`,
+				tenantID, deviceID, item.Kind, key, item.Name, item.Value, item.Unit, attrs)
+			if err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND key LIKE 'agent:%' AND NOT (key = ANY($2))`, deviceID, keys)
+		return err
+	})
+}
+
 // AllEntities lists collected items across devices, with problems first.
 func (s *Store) AllEntities(ctx context.Context, tenantID, kind, state string) ([]FleetEntity, error) {
 	out := []FleetEntity{}

@@ -5,8 +5,8 @@ alongside RadiusOne and DNSOne. It aims to cover the same job as Observium CE 26
 SNMP polling, graphs, alerts, syslog) with a modern architecture. The name still needs a trademark
 search before public use.
 
-**Status: early development.** Sign-in, device management, SNMP polling, live graphs and events work.
-See [TODO.md](TODO.md) for what's built and what's next.
+**Status: pre-release.** Works end to end against simulated devices, but hasn't been tested against real equipment or reviewed for release.
+See [TODO.md](TODO.md) for exactly what's done, partly done and not done.
 
 ## Run it locally
 
@@ -36,6 +36,8 @@ make test                   # needs make dev-up and source .dev/env first
 | [docs/architecture.md](docs/architecture.md) | Earlier target design and improvements; the enterprise plan wins where they differ |
 | [docs/tools.md](docs/tools.md) | Chosen tools, versions, licenses, and rejected alternatives |
 | [brand/BRAND.md](brand/BRAND.md) | Name, logo files, teal colors and chart colors |
+| [docs/install.md](docs/install.md), [docs/operations.md](docs/operations.md) | Install, back up, upgrade and run it |
+| [docs/results/](docs/results/) | Load test results |
 | [docs/mockups/](docs/mockups/) | UI concepts with sample data: NOC overview, executive report, device detail, live chart demo |
 | [web/](web/) | React frontend demo using uPlot, ECharts, Cytoscape.js and React Grid Layout |
 | [TODO.md](TODO.md) | The full do list, by phase, with exit criteria and estimates |

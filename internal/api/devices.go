@@ -36,6 +36,9 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
 	r.Get("/search", s.handleSearch)
+	r.Get("/reports/availability", s.handleAvailabilityReport)
+	r.Get("/reports/capacity", s.handleCapacityReport)
+	r.Get("/reports/billing", s.handleBillingReport)
 	r.Get("/logs", s.handleLogs)
 	r.Get("/traps", s.handleTraps)
 	r.Get("/checks", s.handleListChecks)
@@ -59,6 +62,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/metrics", s.handleDeviceMetrics)
 		r.With(requireWrite).Patch("/", s.handleUpdateDevice)
 		r.With(requireWrite).Post("/poll", s.handlePollNow)
+		r.With(requireWrite).Post("/agent", s.handleAgentReport)
 		r.With(requireWrite).Post("/maintenance", s.handleMaintenance)
 		r.With(requireWrite).Delete("/", s.handleDeleteDevice)
 	})
@@ -392,6 +396,26 @@ func (s *Server) handleDeviceEntities(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dbPool() *pgxpool.Pool { return s.pool }
+
+// handleAgentReport stores what an installed agent saw. Only agent-owned keys can be written,
+// so an agent can't overwrite data from SNMP.
+func (s *Server) handleAgentReport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Items []device.AgentItem `json:"items"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Items) > 2000 {
+		writeError(w, http.StatusBadRequest, "A report can hold at most 2000 items.")
+		return
+	}
+	if err := s.devices.StoreAgentReport(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"), req.Items); err != nil {
+		s.fail(w, "store agent report", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	severity, err := strconv.Atoi(r.URL.Query().Get("severity"))

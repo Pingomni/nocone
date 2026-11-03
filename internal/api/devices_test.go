@@ -436,6 +436,50 @@ func TestRateLimiter(t *testing.T) {
 	}
 }
 
+func TestAgentReportAndCSVSafety(t *testing.T) {
+	srv := testServer(t)
+	admin := loginAs(t, srv.URL, "admin")
+	res := post(t, srv.URL+"/api/v1/devices", `{"host":"192.0.2.60","display_name":"=HYPERLINK(1)","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, admin)
+	var d struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&d); err != nil {
+		t.Fatal(err)
+	}
+	report := `{"items":[{"kind":"memory","key":"mem","name":"Memory","value":42,"unit":"%"},{"kind":"service","key":"svc:ssh","name":"ssh","attrs":{"state":"running"}}]}`
+	if res := post(t, srv.URL+"/api/v1/devices/"+d.ID+"/agent", report, nil, admin); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("report: %d", res.StatusCode)
+	}
+	text := readAll(t, get(t, srv.URL+"/api/v1/devices/"+d.ID+"/entities", admin))
+	if !strings.Contains(text, `"name":"Memory"`) || !strings.Contains(text, `"state":"running"`) {
+		t.Fatalf("entities %s", text)
+	}
+	// The next report replaces the last, so something the agent stopped reporting goes away.
+	if res := post(t, srv.URL+"/api/v1/devices/"+d.ID+"/agent", `{"items":[{"kind":"memory","key":"mem","name":"Memory","value":43,"unit":"%"}]}`, nil, admin); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("second report: %d", res.StatusCode)
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/devices/"+d.ID+"/entities", admin)); strings.Contains(text, "ssh") {
+		t.Fatalf("stale item kept: %s", text)
+	}
+	csvBody := readAll(t, get(t, srv.URL+"/api/v1/reports/availability?format=csv", admin))
+	if strings.Contains(csvBody, "\n=HYPERLINK") || !strings.Contains(csvBody, "'=HYPERLINK") {
+		t.Fatalf("spreadsheet formula not neutralised: %s", csvBody)
+	}
+	for _, path := range []string{"capacity", "billing"} {
+		if res := get(t, srv.URL+"/api/v1/reports/"+path, admin); res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d", path, res.StatusCode)
+		}
+	}
+	if text := readAll(t, get(t, srv.URL+"/api/v1/audit/export", admin)); !strings.Contains(text, `"action":"device.create"`) {
+		t.Fatalf("audit export: %s", text)
+	}
+	addUser(t, "Acme", "report-viewer", "viewer")
+	viewer := loginAs(t, srv.URL, "report-viewer")
+	if res := get(t, srv.URL+"/api/v1/audit/export", viewer); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("viewer exported the audit log: %d", res.StatusCode)
+	}
+}
+
 func TestViewerCannotChangeDevices(t *testing.T) {
 	srv := testServer(t)
 	addUser(t, "Acme", "viewer", "viewer")

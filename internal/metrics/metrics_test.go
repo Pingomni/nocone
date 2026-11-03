@@ -15,6 +15,14 @@ func TestEncodeSampleEscapesLabels(t *testing.T) {
 	}
 }
 
+func TestDecodeVectorSkipsBadValues(t *testing.T) {
+	body := []byte(`{"data":{"result":[{"metric":{"device":"a"},"value":[1,"0.5"]},{"metric":{"device":"b"},"value":[1,"NaN"]},{"metric":{},"value":[1,"1"]}]}}`)
+	got, err := decodeVector(body, "device")
+	if err != nil || len(got) != 1 || got["a"] != 0.5 {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
 func TestTrimEmptyKeepsMiddleGaps(t *testing.T) {
 	v := 1.0
 	r := trimEmpty(RangeResult{
