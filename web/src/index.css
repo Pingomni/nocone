@@ -535,3 +535,15 @@ select.btn{appearance:auto}
 .port-descr{font-size:12px!important;color:var(--muted)!important}
 .stack-list{display:flex;flex-wrap:wrap;gap:4px}
 .stack-list a{text-decoration:none}
+
+/* The port header stays one short strip, so the graphs start near the top of the page. */
+.port-hero{grid-template-columns:minmax(120px,max-content) 120px minmax(0,1fr);gap:18px;padding:8px 14px;margin-bottom:8px}
+.port-hero h1{font-size:16px}
+.port-hero-name p{margin:0;font-size:12px}
+.port-hero-tags{gap:6px;margin-top:2px;font-size:12px}
+.port-hero-graph .port-spark{height:34px}
+.port-hero-facts{grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:4px 14px}
+.port-hero-facts dd{font-size:12px;white-space:nowrap}
+.port-hero-facts dd small{display:inline;margin-left:5px;font-size:11px}
+@media (max-width:1000px){.port-hero{grid-template-columns:minmax(0,1fr);gap:8px}.port-hero-graph{display:none}}
+@media (max-width:480px){.port-hero-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.port-hero-facts dd{white-space:normal}}

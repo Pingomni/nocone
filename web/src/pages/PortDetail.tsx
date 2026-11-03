@@ -116,7 +116,6 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
             {gone ? <Status kind="off">Removed</Status> : <Status kind={state === 'up' ? 'good' : state === 'down' ? 'critical' : 'off'}>{PORT_STATE_LABEL[state]}</Status>}
             <span className="addr-type">{isPhysical(port) ? 'Physical' : 'Virtual'}</span>
             {port.promiscuous && <span className="addr-type">Promiscuous</span>}
-            {isPhysical(port) && !port.connector_present && port.descr && <span className="addr-type">No connector</span>}
           </div>
         </div>
         <div className="port-hero-graph">{spark ? <Sparkline data={spark} className="port-spark" label={`Traffic on ${port.name}, last 24 hours`} /> : <span className="dim">No graph yet</span>}</div>
@@ -125,7 +124,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
           <div><dt>Out</dt><dd>{bits(port.out_bps)} <small>{packetRate(port.out_pps)}</small></dd></div>
           <div><dt>Speed</dt><dd>{speed(port.speed_bps)}{port.duplex && <small>{port.duplex} duplex</small>}</dd></div>
           <div><dt>Type</dt><dd>{ifTypeName(port.if_type)}{port.mtu > 0 && <small>MTU {port.mtu}</small>}</dd></div>
-          <div><dt>VLAN</dt><dd>{port.pvid > 0 ? port.pvid : '–'}{port.trunk && <small>Trunk</small>}</dd></div>
+          {(port.pvid > 0 || port.trunk) && <div><dt>VLAN</dt><dd>{port.pvid > 0 ? port.pvid : '–'}{port.trunk && <small>Trunk</small>}</dd></div>}
           <div><dt>MAC address</dt><dd className="mono">{port.mac || '–'}</dd></div>
           <div><dt>Last change</dt><dd title={port.last_change_at ? new Date(port.last_change_at).toLocaleString() : undefined}>{port.last_change_at ? ago(port.last_change_at) : 'Not recently'}</dd></div>
           <div><dt>Errors</dt><dd className={port.in_errors + port.out_errors > 0 ? 'hero-bad' : undefined}>{count(port.in_errors)} in, {count(port.out_errors)} out</dd></div>
