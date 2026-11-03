@@ -230,6 +230,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
 	start(cfg.Roles["checks"], func() { checker.Run(ctx) })
+	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
 	if cfg.Roles["ingest"] {
 		startIngest(ctx, cfg, pool, box, &workers)
 	}

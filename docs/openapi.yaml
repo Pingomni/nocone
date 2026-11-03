@@ -184,6 +184,10 @@ paths:
   /devices/{id}/ports/deleted: {get: {summary: "Ports that have gone from this device, most recent first. Kept for 90 days", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}}}}
   /devices/{id}/ports/deleted/{portID}: {delete: {summary: "Forget a gone port, so that if it returns it starts afresh", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}, {name: portID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Forgotten}}}}
   /devices/{id}/ports/graphs: {get: {summary: "Every port's traffic over time, in one answer", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/range'}], responses: {'200': {description: OK}}}}
+  /maintenance-windows:
+    get: {summary: "Planned maintenance, with whether each is scheduled, active or finished", responses: {'200': {description: OK}}}
+    post: {summary: "Plan a window for one device, one group or everything, once or repeating daily or weekly. Alerts and notifications are held while it runs", responses: {'201': {description: Planned}}}
+  /maintenance-windows/{windowID}: {delete: {summary: "Remove a window. One under way releases its devices", parameters: [{name: windowID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}}
   /connections: {get: {summary: "Ports whose description says what they're for, written as Role: Name [100M] {circuit} (note). Roles are customer, transit, peering, core and server", responses: {'200': {description: OK}}}}
   /devices/{id}/notes:
     parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]

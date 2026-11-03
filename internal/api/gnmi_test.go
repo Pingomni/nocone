@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -696,5 +697,142 @@ func TestDeletedPortsCanBeListedAndForgotten(t *testing.T) {
 	}
 	if status, body := call(t, http.MethodGet, url, "", admin); status != http.StatusOK || strings.Contains(body, "gone1") {
 		t.Errorf("after forgetting %d %s", status, body)
+	}
+}
+
+func TestMaintenanceWindowsHoldTheirDevices(t *testing.T) {
+	var pool *pgxpool.Pool
+	var store *device.Store
+	srv := testServerWith(t, func(s *Server, p *pgxpool.Pool) {
+		pool = p
+		store = s.devices
+	})
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	add := func(session *http.Cookie, host string) string {
+		t.Helper()
+		status, body := call(t, http.MethodPost, base+"/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"c"}}`, session)
+		if status != http.StatusCreated {
+			t.Fatalf("device %d %s", status, body)
+		}
+		id := body[strings.Index(body, `"id":"`)+6:]
+		return id[:strings.Index(id, `"`)]
+	}
+	one, two, three := add(admin, "192.0.2.105"), add(admin, "192.0.2.106"), add(admin, "192.0.2.107")
+	if err := auth.CreateUser(ctx, pool, "Windows other", "windows-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "windows-other", "correct horse battery")
+	foreign := add(other, "192.0.2.108")
+	held := func(id string, session *http.Cookie) bool {
+		t.Helper()
+		status, body := call(t, http.MethodGet, base+"/devices/"+id, "", session)
+		if status != http.StatusOK {
+			t.Fatalf("device %d", status)
+		}
+		return !strings.Contains(body, `"maintenance_until":null`)
+	}
+	window := func(session *http.Cookie, name string, from, to time.Duration, extra string) (int, string) {
+		t.Helper()
+		now := time.Now().UTC()
+		return call(t, http.MethodPost, base+"/maintenance-windows", fmt.Sprintf(`{"name":%q,"starts_at":%q,"ends_at":%q%s}`, name, now.Add(from).Format(time.RFC3339), now.Add(to).Format(time.RFC3339), extra), session)
+	}
+
+	// In the future, nothing is held yet.
+	status, body := window(admin, "Later", time.Hour, 2*time.Hour, `,"device_id":"`+one+`"`)
+	if status != http.StatusCreated {
+		t.Fatalf("later %d %s", status, body)
+	}
+	if held(one, admin) {
+		t.Error("a future window held its device")
+	}
+	if err := store.ApplyWindows(ctx, time.Now().Add(90*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if !held(one, admin) || held(two, admin) {
+		t.Errorf("when it comes due: one %v, two %v", held(one, admin), held(two, admin))
+	}
+
+	// Under way already: it applies at once, to a group's members only.
+	status, body = call(t, http.MethodPost, base+"/groups", `{"name":"Site B","devices":["`+two+`"]}`, admin)
+	if status >= 300 {
+		t.Fatalf("group %d %s", status, body)
+	}
+	status, body = call(t, http.MethodGet, base+"/groups", "", admin)
+	var groups []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &groups); err != nil || status != http.StatusOK || len(groups) != 1 {
+		t.Fatalf("groups %d %s %v", status, body, err)
+	}
+	status, body = window(admin, "Now", -time.Minute, time.Hour, `,"group_id":"`+groups[0].ID+`"`)
+	if status != http.StatusCreated {
+		t.Fatalf("now %d %s", status, body)
+	}
+	var made struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &made); err != nil {
+		t.Fatal(err)
+	}
+	if !held(two, admin) || held(three, admin) {
+		t.Errorf("group window: two %v, three %v", held(two, admin), held(three, admin))
+	}
+	status, body = call(t, http.MethodGet, base+"/maintenance-windows", "", admin)
+	if status != http.StatusOK || !strings.Contains(body, `"status":"active"`) || !strings.Contains(body, `"target_name":"Site B"`) {
+		t.Errorf("list %d %s", status, body)
+	}
+
+	// Removing it releases the device.
+	if status, _ := call(t, http.MethodDelete, base+"/maintenance-windows/"+made.ID, "", other); status != http.StatusNotFound {
+		t.Errorf("delete across tenants: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/maintenance-windows/"+made.ID, "", admin); status != http.StatusNoContent {
+		t.Fatalf("delete: %d", status)
+	}
+	if held(two, admin) {
+		t.Error("removing a window should release its devices")
+	}
+
+	// One with no target covers this tenant only, and a longer hold by hand isn't cut short.
+	longer := time.Now().Add(48 * time.Hour)
+	if status, body := call(t, http.MethodPost, base+"/devices/"+three+"/maintenance", `{"minutes":2880}`, admin); status >= 300 {
+		t.Fatalf("by hand %d %s", status, body)
+	}
+	if status, body := window(admin, "Everything", -time.Minute, time.Hour, ""); status != http.StatusCreated {
+		t.Fatalf("everything %d %s", status, body)
+	}
+	if !held(two, admin) || held(foreign, other) {
+		t.Errorf("everything: two %v, another tenant's %v", held(two, admin), held(foreign, other))
+	}
+	var until time.Time
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT maintenance_until FROM devices WHERE id = $1`, three).Scan(&until)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if until.Before(longer.Add(-time.Minute)) {
+		t.Errorf("a longer hold was cut short: %v", until)
+	}
+
+	// Another tenant's device or group can't be named, nor can bad input get through.
+	for name, extra := range map[string]string{"device": `,"device_id":"` + foreign + `"`, "group": `,"group_id":"` + foreign + `"`, "nonsense": `,"device_id":"x' OR 1=1"`} {
+		if status, _ := window(admin, "Bad", time.Hour, 2*time.Hour, extra); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	if status, _ := window(admin, "Backwards", 2*time.Hour, time.Hour, ""); status != http.StatusBadRequest {
+		t.Errorf("backwards: %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/users", `{"username":"windows-viewer","role":"viewer","password":"correct horse battery"}`, admin); status != http.StatusCreated {
+		t.Fatalf("user %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = false WHERE username = 'windows-viewer'`); err != nil {
+		t.Fatal(err)
+	}
+	viewer := signIn(t, srv.URL, "windows-viewer", "correct horse battery")
+	if status, _ := window(viewer, "Viewer", time.Hour, 2*time.Hour, ""); status != http.StatusForbidden {
+		t.Errorf("a viewer planned a window: %d", status)
 	}
 }

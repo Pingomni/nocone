@@ -32,7 +32,7 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 | Alert rules for devices, ports, entities, syslog and traps | Partly, 11 fixed kinds | |
 | Free-form checkers on any entity's values | No | 1 |
 | Per-sensor thresholds | Partly, states from the device | 1 |
-| Scheduled maintenance, by time and group | Partly, on one device starting now | 1 |
+| Scheduled maintenance, by time and group | Yes, once, daily or weekly | |
 | Contacts tied to rules | Partly, channels | 2 |
 | Notification transports | Partly, the common ones | 3 |
 

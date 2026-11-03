@@ -493,3 +493,5 @@ select.btn{appearance:auto}
 .notes-text{margin:0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .location-device td{background:var(--raise);font-size:13px}
 .location-device td:first-child{padding-left:22px}
+.form.maintenance-form{max-width:900px}
+.maintenance-form input{min-width:0;box-sizing:border-box;width:100%}

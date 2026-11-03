@@ -110,7 +110,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <NavMenu
             label="Alerts"
             badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
-            items={[{ to: '/alerts', label: 'Active alerts', end: true }, { to: '/alerts/rules', label: 'Alert rules' }, { to: '/events', label: 'Events' }, { to: '/logs', label: 'Logs' }]}
+            items={[{ to: '/alerts', label: 'Active alerts', end: true }, { to: '/alerts/rules', label: 'Alert rules' }, { to: '/maintenance', label: 'Maintenance' }, { to: '/events', label: 'Events' }, { to: '/logs', label: 'Logs' }]}
           />
           <NavLink className="nav-link" to="/map">Map</NavLink>
           <NavLink className="nav-link" to="/reports">Reports</NavLink>

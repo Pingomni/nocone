@@ -43,6 +43,9 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/search", s.handleSearch)
 	r.Get("/flows", s.handleFleetFlows)
 	r.Get("/connections", s.handleConnections)
+	r.Get("/maintenance-windows", s.handleListWindows)
+	r.With(requirePermission(auth.PermMaintenance), requireUnscoped).Post("/maintenance-windows", s.handleCreateWindow)
+	r.With(requirePermission(auth.PermMaintenance), requireUnscoped, validParam("windowID")).Delete("/maintenance-windows/{windowID}", s.handleDeleteWindow)
 	r.Get("/reports/availability", s.handleReport("availability"))
 	r.Get("/reports/capacity", s.handleReport("capacity"))
 	r.Get("/reports/billing", s.handleReport("billing"))
@@ -624,6 +627,47 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) handleListWindows(w http.ResponseWriter, r *http.Request) {
+	windows, err := s.devices.Windows(r.Context(), userFrom(r.Context()).TenantID, time.Now())
+	if err != nil {
+		s.fail(w, "list maintenance windows", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, windows)
+}
+
+func (s *Server) handleCreateWindow(w http.ResponseWriter, r *http.Request) {
+	var req device.NewWindow
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	for _, id := range []string{req.DeviceID, req.GroupID} {
+		if id != "" && !uuidPattern.MatchString(id) {
+			writeError(w, http.StatusBadRequest, "That device or group doesn't exist.")
+			return
+		}
+	}
+	id, err := s.devices.CreateWindow(r.Context(), userFrom(r.Context()), clientOf(r).IP, req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (s *Server) handleDeleteWindow(w http.ResponseWriter, r *http.Request) {
+	err := s.devices.DeleteWindow(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "windowID"))
+	if errors.Is(err, device.ErrWindowNotFound) {
+		writeError(w, http.StatusNotFound, "That window no longer exists.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "delete maintenance window", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleConnections(w http.ResponseWriter, r *http.Request) {
