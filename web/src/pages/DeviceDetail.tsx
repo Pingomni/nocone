@@ -1,4 +1,5 @@
 import { ConfigBackup } from '../components/ConfigBackup'
+import { StreamingTelemetry } from '../components/StreamingTelemetry'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -105,6 +106,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         <Card className="s4" title="Recent events"><Events events={events.data ?? []} /></Card>
         <TopTalkers deviceId={d.id} />
         {isAdmin && <ConfigBackup deviceId={d.id} />}
+        <StreamingTelemetry deviceId={d.id} isAdmin={isAdmin} />
 
         {selected && (
           <Card className="s12" title={`Port ${selected.name || `#${selected.if_index}`}`} note={selected.alias} action={<button className="btn small" onClick={() => setSelectedPort(null)}>Close</button>}>

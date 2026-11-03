@@ -2,14 +2,19 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	neturl "net/url"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/gnmi"
+	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/secret"
 )
 
@@ -65,5 +70,78 @@ func TestGNMISettingsStayWithAdminsAndHideThePassword(t *testing.T) {
 	}
 	if status, _ := call(t, http.MethodDelete, url, "", admin); status != http.StatusNoContent {
 		t.Fatalf("delete %d", status)
+	}
+}
+
+func TestTelemetryShowsStreamedValuesAndStaysInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.61","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	status, body = call(t, http.MethodGet, base+"/auth/me", "", admin)
+	if status != http.StatusOK {
+		t.Fatalf("me %d %s", status, body)
+	}
+	var me struct {
+		TenantID string `json:"tenant_id"`
+	}
+	if err := json.Unmarshal([]byte(body), &me); err != nil {
+		t.Fatal(err)
+	}
+	// A quote and a backslash, because a path comes from the device and goes into a query.
+	path := `/interfaces/interface[name="Eth1\\0"]/state/counters/in-octets`
+	now := time.Now()
+	sample := metrics.Sample{Name: "nocone_gnmi_value", Labels: map[string]string{"tenant": me.TenantID, "device": created.ID, "path": path}, Value: 42, At: now.Add(-time.Minute)}
+	if err := metrics.New(os.Getenv("NOCONE_VM_URL")).Write(context.Background(), []metrics.Sample{sample}); err != nil {
+		t.Fatal(err)
+	}
+	listURL := base + "/devices/" + created.ID + "/telemetry"
+	var rows []TelemetryValue
+	for range 60 {
+		status, body = call(t, http.MethodGet, listURL, "", admin)
+		if status != http.StatusOK {
+			t.Fatalf("list %d %s", status, body)
+		}
+		if err := json.Unmarshal([]byte(body), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) > 0 {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if len(rows) != 1 || rows[0].Path != path || rows[0].Value != 42 {
+		t.Fatalf("rows %+v, body %s", rows, body)
+	}
+	graph := base + "/devices/" + created.ID + "/metrics?kind=gnmi&range=1h&path=" + neturl.QueryEscape(path)
+	status, body = call(t, http.MethodGet, graph, "", admin)
+	if status != http.StatusOK || !strings.Contains(body, "42") {
+		t.Fatalf("graph %d %s", status, body)
+	}
+	// An attempt to break out of the path mustn't reach another tenant's numbers.
+	escape := base + "/devices/" + created.ID + "/metrics?kind=gnmi&range=1h&path=" + neturl.QueryEscape(`x"} or nocone_gnmi_value{path=~".+`)
+	status, body = call(t, http.MethodGet, escape, "", admin)
+	if status != http.StatusOK || strings.Contains(body, "42") {
+		t.Fatalf("escape %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/devices/"+created.ID+"/metrics?kind=gnmi&range=1h", "", admin); status != http.StatusBadRequest {
+		t.Errorf("no path: %d", status)
+	}
+	if err := auth.CreateUser(context.Background(), pool, "Other", "other-admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "other-admin", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, listURL, "", other); status != http.StatusNotFound {
+		t.Errorf("list across tenants: %d", status)
 	}
 }

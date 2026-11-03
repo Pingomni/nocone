@@ -199,7 +199,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] Service checks: HTTP, TCP, DNS and TLS expiry. No Nagios plugins, because running local commands needs a security design first
 - [ ] 🔌 IPMI and Windows monitoring
 - [x] Traffic billing report (95th percentile)
-- [~] 🔌 gNMI streaming: subscriptions over real gRPC against a stand-in target, with failover between servers by database lock. Numbers go to the metric store, for Grafana. Set up through the API only, with no page or graphs in the app, and never tried on a real device
+- [~] 🔌 gNMI streaming: subscriptions over real gRPC against a stand-in target, with failover between servers by database lock. Set up, status, latest values and graphs are on the device page, checked in a browser. Never tried on a real router
 - [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with per-device top talkers kept for 7 days. 🔌 Not tried with a router's exporter. No fleet-wide report, ASNs or application names, and no sampling option reporting by anything other than field 34
 - [~] Prometheus endpoint, and a bundled Grafana dashboard whose queries were checked against VictoriaMetrics. The dashboard has never been loaded into Grafana itself
 - [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Tested against a stand-in. No diffs or version history

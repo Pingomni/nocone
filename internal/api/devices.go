@@ -62,6 +62,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/events", s.handleDeviceEvents)
 		r.Get("/entities", s.handleDeviceEntities)
 		r.Get("/metrics", s.handleDeviceMetrics)
+		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.With(requirePermission(auth.PermDevicesManage)).Patch("/", s.handleUpdateDevice)
 		r.With(requirePermission(auth.PermDevicesPoll)).Post("/poll", s.handlePollNow)
 		r.With(requirePermission(auth.PermAgentReport)).Post("/agent", s.handleAgentReport)
@@ -377,6 +378,16 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 		// Entities can be collected every 5 minutes, so the window must span at least that.
 		window := max(rate, 11*time.Minute)
 		query := fmt.Sprintf(`avg_over_time(nocone_entity_value{%s,entity="%s"}[%ds])`, selector, entity, int(window.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Value", Query: query}}, start, end, step)
+	case "gnmi":
+		path := r.URL.Query().Get("path")
+		if path == "" || len(path) > maxTelemetryPath {
+			writeError(w, http.StatusBadRequest, "Unknown path.")
+			return
+		}
+		// Streams can pause between changes, so the window must span more than one graph step.
+		window := max(rate, 5*time.Minute)
+		query := fmt.Sprintf(`avg_over_time(nocone_gnmi_value{%s,path=%s}[%ds])`, selector, strconv.Quote(path), int(window.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Value", Query: query}}, start, end, step)
 	default:
 		writeError(w, http.StatusBadRequest, "Unknown metric.")
