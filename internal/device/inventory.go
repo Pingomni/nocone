@@ -126,7 +126,8 @@ func (s *Store) AllEntities(ctx context.Context, tenantID, kind, state string) (
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT e.id::text, e.device_id::text, e.kind, e.name, e.value, e.unit, e.state, e.state_text, e.attrs, e.last_seen,
-				COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host)
+				COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host),
+				e.limit_low, e.limit_high, e.limit_warn_low, e.limit_warn_high, e.limits_auto, e.baseline_value, e.ignored, e.event_changed_at
 			FROM entities e JOIN devices d ON d.id = e.device_id
 			WHERE ($1 = '' OR e.kind = $1) AND ($2 = '' OR e.state = $2)
 			ORDER BY CASE e.state WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, e.value DESC NULLS LAST, e.name
@@ -137,9 +138,16 @@ func (s *Store) AllEntities(ctx context.Context, tenantID, kind, state string) (
 		defer rows.Close()
 		for rows.Next() {
 			var e FleetEntity
-			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen, &e.DeviceName); err != nil {
+			var baseline *float64
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen, &e.DeviceName, &e.LimitLow, &e.LimitHigh, &e.LimitWarnLow, &e.LimitWarnHigh, &e.LimitsAuto, &baseline, &e.Ignored, &e.EventChangedAt); err != nil {
 				return err
 			}
+			e.Class = SensorClass(e.Unit)
+			e.Limits = SensorLimits{Low: e.LimitLow, WarnLow: e.LimitWarnLow, WarnHigh: e.LimitWarnHigh, High: e.LimitHigh}
+			if e.Kind == "sensor" {
+				e.Limits = EffectiveLimits(e.Class, baseline, e.LimitsAuto, e.Limits)
+			}
+			e.Event = ReadingEvent(e.Value, e.Limits, e.State, e.Ignored)
 			out = append(out, e)
 		}
 		return rows.Err()

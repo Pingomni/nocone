@@ -11,7 +11,8 @@ import { Account, ForcePasswordChange, ForceTwoFactor } from './pages/Account'
 import { AddDevice, EditDevice } from './pages/AddDevice'
 import { AlertLogPage, AlertRules, Alerts, Channels } from './pages/Alerts'
 import { Audit } from './pages/Audit'
-import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Operations'
+import { Dashboards } from './pages/Dashboards'
+import { Fleet, Groups, Logs, Reports, Services } from './pages/Operations'
 import { Discovery, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
@@ -76,7 +77,7 @@ export default function App() {
         <Route path="/locations" element={<Locations />} />
         <Route path="/logs" element={<Logs isAdmin={isAdmin} />} />
         <Route path="/services" element={<Services canWrite={can('checks.manage')} />} />
-        <Route path="/dashboard" element={<MyDashboard />} />
+        <Route path="/dashboard" element={<Dashboards />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
         <Route path="/events" element={<Navigate to="/logs?view=events" replace />} />
         <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />

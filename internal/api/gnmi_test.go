@@ -1346,3 +1346,73 @@ func TestBillsOverTheAPIStayInTenant(t *testing.T) {
 		t.Errorf("delete: %d", status)
 	}
 }
+
+func TestDashboardsBelongToTheirOwnersAndShareOnPurpose(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1/dashboards"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	create := func(body string, who *http.Cookie) string {
+		t.Helper()
+		status, out := call(t, http.MethodPost, base, body, who)
+		if status != http.StatusCreated {
+			t.Fatalf("create %d %s", status, out)
+		}
+		id := out[strings.Index(out, `"id":"`)+6:]
+		return id[:strings.Index(id, `"`)]
+	}
+	layout := `[{"id":"a","widget":"graph","x":0,"y":0,"w":6,"h":8,"config":{"device":"x","range":"24h"}}]`
+	private := create(`{"name":"Private","layout":`+layout+`}`, admin)
+	shared := create(`{"name":"Wall","shared":true,"layout":`+layout+`}`, admin)
+	status, body := call(t, http.MethodGet, base, "", admin)
+	if status != http.StatusOK || !strings.Contains(body, `"range":"24h"`) || !strings.Contains(body, `"device":"x"`) || !strings.Contains(body, `"can_edit":true`) {
+		t.Errorf("settings should come back as saved: %d %s", status, body)
+	}
+	for name, bad := range map[string]string{
+		"no name":        `{"name":" "}`,
+		"long name":      `{"name":"` + strings.Repeat("x", 81) + `"}`,
+		"off the grid":   `{"name":"x","layout":[{"id":"a","widget":"g","x":50,"y":0,"w":6,"h":8}]}`,
+		"too wide":       `{"name":"x","layout":[{"id":"a","widget":"g","x":0,"y":0,"w":13,"h":8}]}`,
+		"same id twice":  `{"name":"x","layout":[{"id":"a","widget":"g","x":0,"y":0,"w":1,"h":1},{"id":"a","widget":"g","x":0,"y":0,"w":1,"h":1}]}`,
+		"settings shape": `{"name":"x","layout":[{"id":"a","widget":"g","x":0,"y":0,"w":1,"h":1,"config":[1]}]}`,
+	} {
+		if status, _ := call(t, http.MethodPost, base, bad, admin); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	// A colleague sees what's shared but can only copy it, and can't see the private one.
+	addUser(t, "Acme", "dash-viewer", "viewer")
+	colleague := signIn(t, srv.URL, "dash-viewer", "correct horse battery")
+	_, body = call(t, http.MethodGet, base, "", colleague)
+	if !strings.Contains(body, `"Wall"`) || strings.Contains(body, "Private") || strings.Contains(body, `"can_edit":true`) {
+		t.Errorf("colleague sees: %s", body)
+	}
+	for _, id := range []string{shared, private} {
+		if status, _ := call(t, http.MethodPut, base+"/"+id, `{"name":"Taken"}`, colleague); status != http.StatusNotFound {
+			t.Errorf("colleague changed %s: %d", id, status)
+		}
+		if status, _ := call(t, http.MethodDelete, base+"/"+id, "", colleague); status != http.StatusNotFound {
+			t.Errorf("colleague deleted %s: %d", id, status)
+		}
+	}
+	mine := create(`{"name":"Colleague's"}`, colleague)
+	// An administrator can look after what's shared, but not someone's private dashboard.
+	if status, _ := call(t, http.MethodPut, base+"/"+mine, `{"name":"Mine now"}`, admin); status != http.StatusNotFound {
+		t.Errorf("admin changed a private dashboard: %d", status)
+	}
+	// Another tenant sees nothing, shared or not.
+	if err := auth.CreateUser(ctx, pool, "Dash other", "dash-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "dash-other", "correct horse battery")
+	if _, body := call(t, http.MethodGet, base, "", other); strings.Contains(body, "Wall") {
+		t.Errorf("another tenant's dashboards: %s", body)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/"+shared, "", other); status != http.StatusNotFound {
+		t.Errorf("across tenants: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/"+shared, "", admin); status != http.StatusNoContent {
+		t.Errorf("own delete: %d", status)
+	}
+}

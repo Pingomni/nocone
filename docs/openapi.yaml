@@ -48,6 +48,12 @@ paths:
     delete: {summary: "Delete a bill and its history", responses: {'204': {description: Success}}}
   /bills/{billID}/samples:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
+  /dashboards:
+    get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
+    post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}
+  /dashboards/{dashboardID}:
+    put: {summary: "Save a dashboard", responses: {'204': {description: Success}}}
+    delete: {summary: "Delete a dashboard", responses: {'204': {description: Success}}}
   /version:
     get: {summary: "The version of NOCOne this server is running", responses: {'200': {description: Success}}}
   /auth/options:

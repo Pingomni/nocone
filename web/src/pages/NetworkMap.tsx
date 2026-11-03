@@ -27,6 +27,11 @@ const GLYPH: Record<string, string> = { up: '✓', down: '×', snmp_down: '!', u
 
 export default function NetworkMap() {
   usePageTitle('Network map')
+  return <MapView />
+}
+
+// The map alone can sit in a dashboard, where the page's heading and table don't belong.
+export function MapView({ embedded }: { embedded?: boolean }) {
   const theme = useContext(ThemeContext)
   const navigate = useNavigate()
   const topology = useQuery({ queryKey: ['topology'], queryFn: () => api.get<Topology>('/topology'), refetchInterval: 30_000 })
@@ -83,11 +88,11 @@ export default function NetworkMap() {
 
   const data = topology.data
   return (
-    <>
-      <div className="head">
+    <div className={embedded ? 'map-embedded' : undefined}>
+      {!embedded && <div className="head">
         <h1>Network map<span className="sub">Built from LLDP and CDP. Link color shows current load. Drag to arrange, and select a device to open it.</span></h1>
         <button className="btn" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Map' : 'Table'}</button>
-      </div>
+      </div>}
       <section className="card">
         <div className="legend">
           <span><i className="sq" style={{ background: 'var(--series-1)' }} />Under 50%</span>
@@ -114,7 +119,7 @@ export default function NetworkMap() {
           <div className="map"><div className="cy" ref={host} role="img" aria-label="Network map. Use the Table button for a list of links." /></div>
         )}
       </section>
-    </>
+    </div>
   )
 }
 

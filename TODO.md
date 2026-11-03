@@ -163,6 +163,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Custom alert checkers: conditions on any value of devices, ports and collected items, all or any, associations by device, group and item, a test before saving, an entries page, reading limits, silencing one alert, per-checker recovery and channels
 - [x] Sensors as Observium has them: class, calculated limits from the first reading, warning levels, status and events. Checker conditions typed one per line with every Observium comparison, its metric names and @previous, nested association rules, and an alert list with types and status filter
 - [x] Traffic accounting: bills by 95th percentile or quota, with their own permanent five-minute samples, finished periods frozen with their terms, CSV, and a Create bill link on each port
+- [x] Dashboards: several per person, private or shared, 24 kinds of configurable widget, an edit mode, templates and a full-screen wall mode that rotates
 - [~] Vendor logos kept in the app for 17 brands, shown on the device page, device list and device support page. Arista, Aruba, Extreme, HPE, Microsoft and APC have none, so they show an initial. 👤 Needs the lawyer's view before release
 
 ### Alerting

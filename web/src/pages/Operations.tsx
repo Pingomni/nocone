@@ -1,20 +1,14 @@
 import { BellRing, History, Radio, Terminal } from 'lucide-react'
 import { LogViewer } from '../components/LogViewer'
-import { AlertsRaisedBody } from '../components/AlertsRaised'
 import { DowntimeChart } from '../components/DowntimeChart'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent, type ReactNode } from 'react'
-import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from 'react-grid-layout'
-import 'react-grid-layout/css/styles.css'
+import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { RangeSelect, type Range } from '../charts/RangeSelect'
-import { UPlotChart } from '../charts/UPlotChart'
-import { Card, Confirm, Events, Meter, Status, usePageTitle } from '../components/ui'
+import { Card, Confirm, Meter, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
-import { ago, bits, count } from '../lib/format'
-import type { Alert, Channel, Device, DeviceGroup, FleetEntity, Overview, RangeResult, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
-import { AlertTable } from './Alerts'
+import { ago, count } from '../lib/format'
+import type { Channel, Device, DeviceGroup, FleetEntity, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
 
 const FLEET_TABS = [
   { label: 'Problems', kind: '', state: 'critical' },
@@ -346,123 +340,3 @@ export function Reports({ isAdmin }: { isAdmin: boolean }) {
   )
 }
 
-const WIDGETS: Record<string, { title: string; w: number; h: number }> = {
-  traffic: { title: 'Traffic', w: 8, h: 9 },
-  alerts: { title: 'Active alerts', w: 12, h: 7 },
-  alert_history: { title: 'Alerts raised', w: 4, h: 9 },
-  events: { title: 'Recent events', w: 4, h: 9 },
-  ports: { title: 'Busiest ports', w: 6, h: 8 },
-  down: { title: 'Devices down', w: 6, h: 8 },
-  checks: { title: 'Failing service checks', w: 6, h: 8 },
-}
-
-function Widget({ type, range }: { type: string; range: Range }) {
-  const enabled = (t: string) => t === type
-  const traffic = useQuery({ queryKey: ['overview-traffic', range], queryFn: () => api.get<RangeResult>(`/overview/traffic?range=${range}`), refetchInterval: 30_000, enabled: enabled('traffic'), placeholderData: p => p })
-  const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000, enabled: enabled('alerts') })
-  const overview = useQuery({ queryKey: ['overview'], queryFn: () => api.get<Overview>('/overview'), refetchInterval: 15_000, enabled: ['events', 'ports', 'down'].includes(type) })
-  const checks = useQuery({ queryKey: ['checks'], queryFn: () => api.get<ServiceCheck[]>('/checks'), refetchInterval: 15_000, enabled: enabled('checks') })
-  let body: ReactNode = null
-  if (type === 'traffic') body = <div className="fill-chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label="Traffic over time" /></div>
-  if (type === 'alert_history') body = <div className="fill-chart"><AlertsRaisedBody /></div>
-  if (type === 'alerts') body = alerts.data?.length ? <AlertTable alerts={alerts.data} canAck={false} /> : <p className="dim">Nothing needs attention.</p>
-  if (type === 'events') body = <Events events={overview.data?.events ?? []} showDevice />
-  if (type === 'ports') {
-    body = (
-      <div className="bars">
-        {overview.data?.busiest_ports.map(p => {
-          const percent = (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100
-          return <div className="bar-row" key={p.id}><Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.device_name} {p.name}</Link><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, percent)}%` }} /></div><span className="val">{percent.toFixed(0)}%</span></div>
-        })}
-      </div>
-    )
-  }
-  if (type === 'down') body = overview.data?.down.length ? <ul className="plain">{overview.data.down.map(d => <li key={d.id}><Link to={`/devices/${d.id}`}>{d.display_name || d.sys_name || d.host}</Link></li>)}</ul> : <p className="dim">All devices are responding.</p>
-  if (type === 'checks') {
-    const failing = checks.data?.filter(c => c.status === 'failed') ?? []
-    body = failing.length ? <ul className="plain">{failing.map(c => <li key={c.id}><strong>{c.name}</strong>: {c.detail}</li>)}</ul> : <p className="dim">All service checks are passing.</p>
-  }
-  return <>{body}</>
-}
-
-interface Placed {
-  id: string
-  widget: string
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-const STARTER: Placed[] = [
-  { id: 'a', widget: 'alerts', x: 0, y: 0, w: 12, h: 7 },
-  { id: 'b', widget: 'traffic', x: 0, y: 7, w: 8, h: 9 },
-  { id: 'c', widget: 'events', x: 8, y: 7, w: 4, h: 9 },
-]
-
-export function MyDashboard() {
-  usePageTitle('My dashboard')
-  const saved = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Placed[]>('/account/dashboard'), refetchOnWindowFocus: false })
-  const [edited, setEdited] = useState<Placed[] | null>(null)
-  const items = edited ?? (saved.data ? (saved.data.length ? saved.data : STARTER) : null)
-  const [range, setRange] = useState<Range>('1h')
-  const [adding, setAdding] = useState('')
-  const { width, containerRef, mounted } = useContainerWidth()
-  const persist = useMutation({ mutationFn: (next: Placed[]) => api.put('/account/dashboard', next) })
-  const update = (next: Placed[]) => { setEdited(next); persist.mutate(next) }
-  const narrow = width > 0 && width < 900
-  const placed = items ?? []
-  const layout: Layout = (narrow ? placed.map((p, i) => ({ ...p, x: 0, y: i * 10, w: 12 })) : placed).map(p => ({ i: p.id, x: p.x, y: p.y, w: p.w, h: p.h, minW: 3, minH: 4 }))
-  function addWidget(widget: string) {
-    if (!widget) return
-    const size = WIDGETS[widget]
-    const bottom = placed.reduce((m, p) => Math.max(m, p.y + p.h), 0)
-    update([...placed, { id: crypto.randomUUID(), widget, x: 0, y: bottom, w: size.w, h: size.h }])
-    setAdding('')
-  }
-  return (
-    <>
-      <div className="head">
-        <h1>My dashboard<span className="sub">Drag a card by its title to move it, or its corner to resize. Saved to your account.</span></h1>
-        <RangeSelect value={range} onChange={setRange} />
-        <select className="btn" aria-label="Add a widget" value={adding} onChange={e => addWidget(e.target.value)}>
-          <option value="">Add widget…</option>
-          {Object.entries(WIDGETS).map(([k, w]) => <option key={k} value={k}>{w.title}</option>)}
-        </select>
-      </div>
-      {persist.isError && <div className="notice" role="alert">Your layout couldn't be saved: {persist.error.message}</div>}
-      <div ref={containerRef as React.Ref<HTMLDivElement>}>
-        {mounted && width > 0 && items && (
-          <ReactGridLayout
-            width={width}
-            layout={layout}
-            gridConfig={{ cols: 12, rowHeight: 30, margin: [14, 14], containerPadding: [0, 0] }}
-            dragConfig={{ enabled: !narrow, handle: '.card-head', cancel: 'button' }}
-            resizeConfig={{ enabled: !narrow, handles: ['se'] }}
-            onLayoutChange={next => {
-              if (narrow) return
-              const merged = placed.map(p => {
-                const found = next.find(n => n.i === p.id)
-                return found ? { ...p, x: found.x, y: found.y, w: found.w, h: found.h } : p
-              })
-              if (JSON.stringify(merged) !== JSON.stringify(placed)) update(merged)
-            }}
-            compactor={verticalCompactor}
-          >
-            {placed.map(p => (
-              <div key={p.id}>
-                <section className="card widget">
-                  <div className="card-head" style={{ cursor: 'grab' }}>
-                    <h2>{WIDGETS[p.widget]?.title ?? p.widget}</h2>
-                    <button className="btn small" aria-label={`Remove ${WIDGETS[p.widget]?.title}`} onClick={() => update(placed.filter(x => x.id !== p.id))}>Remove</button>
-                  </div>
-                  <div className="widget-body"><Widget type={p.widget} range={range} /></div>
-                </section>
-              </div>
-            ))}
-          </ReactGridLayout>
-        )}
-      </div>
-    </>
-  )
-}

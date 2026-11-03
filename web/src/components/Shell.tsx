@@ -110,7 +110,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <MenuIcon aria-hidden="true" />
         </button>
         <nav className={`nav${drawer ? ' open' : ''}`} aria-label="Main">
-          <NavMenu label="Overview" icon={LayoutDashboard} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'My dashboard', icon: LayoutGrid }]} />
+          <NavMenu label="Overview" icon={LayoutDashboard} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
           <NavMenu label="Devices" icon={Server} items={deviceItems} />
           <NavMenu
             label="Alerts"

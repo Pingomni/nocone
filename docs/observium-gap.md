@@ -65,6 +65,15 @@ Observium's device and port pages, checked against its page files, and where eac
 | Port: Create Bill | Yes |
 | Port: CoS queues, ADSL, PAgP, MAC Accounting, ATM VPs | No |
 
+## Dashboards
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| Several dashboards, each private or shared | Yes | |
+| Map, alert table, alert boxes, alert log, status summary, syslog, event log and graphs as widgets | Yes | |
+| Traffic composition and syslog alerts widgets | No | 3 |
+| Settings on each widget, an edit mode, templates, wall screen with rotation | Yes | |
+
 ## Logs
 
 | Feature | NOCOne | Priority |
