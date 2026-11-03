@@ -1190,3 +1190,30 @@ func TestSensorEventsAreLoggedAndTheBaselineStays(t *testing.T) {
 		t.Fatalf("back to normal: %v %s %d", baseline, event, logged)
 	}
 }
+
+type countingWalker struct {
+	profile.Walker
+	walks map[string]int
+}
+
+func (w *countingWalker) Walk(oid string) ([]snmp.Var, error) {
+	w.walks[oid]++
+	return []snmp.Var{{OID: oid + ".1"}}, nil
+}
+
+func TestEachTableIsWalkedOncePerPoll(t *testing.T) {
+	inner := &countingWalker{walks: map[string]int{}}
+	shared := &sharedWalks{Walker: inner, tables: map[string]walkResult{}}
+	for range 6 {
+		rows, err := shared.Walk("1.2.3")
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%v %v", rows, err)
+		}
+	}
+	if _, err := shared.Walk("1.2.4"); err != nil {
+		t.Fatal(err)
+	}
+	if inner.walks["1.2.3"] != 1 || inner.walks["1.2.4"] != 1 {
+		t.Errorf("walks: %v", inner.walks)
+	}
+}

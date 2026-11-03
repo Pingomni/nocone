@@ -154,6 +154,8 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	for _, port := range data.Ports {
 		portNames[port.Index] = port.Name
 	}
+	// Several specs often read one table, and a slow device shouldn't be walked once for each.
+	client = &sharedWalks{Walker: client, tables: map[string]walkResult{}}
 	wanted := slices.DeleteFunc(slices.Clone(c.lib.Effective(chosen)), func(spec profile.Spec) bool {
 		return slices.Contains(target.DisabledKinds, spec.Kind)
 	})
@@ -181,6 +183,26 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 		}
 		result.Specs = append(result.Specs, SpecResult{SpecID: spec.ID, Kind: spec.Kind, Rows: rows})
 	}
+}
+
+type walkResult struct {
+	rows []snmp.Var
+	err  error
+}
+
+// sharedWalks reads each table once, however many specs ask for it during one poll.
+type sharedWalks struct {
+	profile.Walker
+	tables map[string]walkResult
+}
+
+func (w *sharedWalks) Walk(oid string) ([]snmp.Var, error) {
+	if known, ok := w.tables[oid]; ok {
+		return known.rows, known.err
+	}
+	rows, err := w.Walker.Walk(oid)
+	w.tables[oid] = walkResult{rows, err}
+	return rows, err
 }
 
 func (c *Collector) dueSpecs(deviceID string, specs []profile.Spec, now time.Time) []profile.Spec {
