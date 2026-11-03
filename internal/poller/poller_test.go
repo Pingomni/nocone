@@ -1060,7 +1060,7 @@ func TestMembersOf(t *testing.T) {
 }
 
 func TestRestartKeepsPortRatesUntilTheNextReading(t *testing.T) {
-	d, _, p, _ := pollOnce(t, simulator.Config{Name: "restart", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"})
+	d, _, p, _ := pollOnce(t, simulator.Config{Name: "restart", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
 	ctx := context.Background()
 	job, err := p.LoadJob(ctx, d.ID)
 	if err != nil {
