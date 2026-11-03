@@ -210,7 +210,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 ## Phase 8: Scale, HA and v1.0
 
 - [x] Remote collectors over HTTPS: site assignment, shared work with failover, disk buffer through outages, ordered replay, offline alert. Tested with real collector processes and simulators. Not yet tested across a real WAN or a long outage
-- [~] Failover among pollers works by row claims, so another instance picks up due work. No test of a killed instance
+- [x] Failover among pollers works by row claims, tested by killing an instance. See [results](docs/results/failure-test-2026-11-03.md)
 - [~] Results are claimed once, and rate state survives renumbering. No message redelivery exists yet
 - [~] Stateless API, and one alert evaluator at a time. PostgreSQL replication isn't set up or tested
 - [~] VictoriaMetrics retention is a setting. No downsampling or cluster guidance
@@ -220,7 +220,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] SBOM generated. Signed releases are written in `release.yml`, but have never run
 - [ ] 👤 Observium data importer, only if counsel approves
 - [x] User, admin and profile-author documentation
-- [~] Upgrades: an older backup migrated forward once. No automated test between versions
+- [x] Upgrades: an automated test (`scripts/failure-test.py`) runs an older version on the new schema, then replaces it
 
 **Exit:** not met.
 
@@ -232,8 +232,8 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [ ] Custom roles with per-action permissions. Three fixed roles exist, with per-group device access
 
 ### Reliability and operations
-- [ ] Failure tests: node loss, site link loss, database failover
-- [ ] Zero-downtime upgrades, with rolling upgrade tests
+- [~] Failure tests: instance killed, database lost and restarted, metric store lost, site link lost for a collector, all on one machine. No real network partition or failover to a database replica
+- [~] Rolling upgrade tested across one version step, with no polling gap. No load balancer was in the test, so a request to the instance being replaced still fails
 - [~] Helm chart written, but never deployed. No air-gapped bundle
 - [~] Restore drill done once. No disaster recovery drill
 - [ ] ClickHouse pipeline. Syslog is in PostgreSQL partitions, which is the plan for smaller sites
