@@ -1,0 +1,19 @@
+{
+  "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos"]},
+  "citrix": {"title": "Citrix", "hex": "452170", "profiles": ["citrix-adc"]},
+  "dell": {"title": "Dell", "hex": "007DB8", "profiles": ["dell"], "guidelines": true},
+  "f5": {"title": "F5", "hex": "E4002B", "profiles": ["f5"]},
+  "fortinet": {"title": "Fortinet", "hex": "EE3124", "profiles": ["fortinet"]},
+  "freebsd": {"title": "FreeBSD", "hex": "AB2B28", "profiles": ["freebsd"]},
+  "pfsense": {"title": "pfSense", "hex": "212121", "profiles": []},
+  "huawei": {"title": "Huawei", "hex": "FF0000", "profiles": ["huawei"], "guidelines": true},
+  "junipernetworks": {"title": "Juniper Networks", "hex": "84B135", "profiles": ["juniper"], "guidelines": true},
+  "linux": {"title": "Linux", "hex": "FCC624", "profiles": ["linux"]},
+  "mikrotik": {"title": "MikroTik", "hex": "293239", "profiles": ["mikrotik"]},
+  "nokia": {"title": "Nokia", "hex": "005AFF", "profiles": ["nokia"]},
+  "paloaltonetworks": {"title": "Palo Alto Networks", "hex": "F04E23", "profiles": ["paloalto"], "guidelines": true},
+  "qnap": {"title": "QNAP", "hex": "0C2E82", "profiles": ["qnap"], "guidelines": true},
+  "synology": {"title": "Synology", "hex": "B5B5B6", "profiles": ["synology"], "guidelines": true},
+  "ubiquiti": {"title": "Ubiquiti", "hex": "0559C9", "profiles": ["ubiquiti"]},
+  "vmware": {"title": "VMware", "hex": "607078", "profiles": ["vmware"]}
+}

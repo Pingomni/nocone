@@ -1,3 +1,4 @@
+import { VendorLogo } from '../components/VendorLogo'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -217,7 +218,7 @@ export function Profiles() {
             <table>
               <thead><tr><th>Family</th><th>Vendor</th><th>Type</th><th className="num">Data sets</th><th>Based on</th></tr></thead>
               <tbody>
-                {profiles.data.map(p => <tr key={p.id}><td className="nw"><strong>{p.name}</strong></td><td className="dim nw">{p.vendor || '–'}</td><td className="dim">{p.type || '–'}</td><td className="num">{p.items}</td><td className="dim">{p.provenance.join(', ')}</td></tr>)}
+                {profiles.data.map(p => <tr key={p.id}><td className="nw"><strong>{p.name}</strong></td><td className="dim nw"><span className="vendor-cell"><VendorLogo identity={{ vendor: p.vendor, profile_id: p.id }} size={16} withInitial />{p.vendor || '–'}</span></td><td className="dim">{p.type || '–'}</td><td className="num">{p.items}</td><td className="dim">{p.provenance.join(', ')}</td></tr>)}
               </tbody>
             </table>
           </div>

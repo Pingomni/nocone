@@ -72,6 +72,7 @@ source tree.
 3. Is a data importer for existing Observium installs acceptable?
 4. Does anything change between internal use, SaaS, and selling or open-sourcing the product?
 5. Patent and trademark checks in the target markets, since a clean room does not address patents.
+6. May NOCOne show vendor logos to identify monitored equipment? `brand/vendors` holds 17 of them, and six of those brands publish rules for using their logo. Is this acceptable in a commercial product, and should any be removed?
 
 ## Sources
 

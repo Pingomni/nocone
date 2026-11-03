@@ -5,6 +5,7 @@ import type { Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
 import { ConfigBackup } from '../components/ConfigBackup'
 import { Card, Confirm, DeviceStatus, usePageTitle } from '../components/ui'
+import { VendorLogo } from '../components/VendorLogo'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable } from '../device/AttrTable'
 import { GraphsTab } from '../device/GraphsTab'
@@ -29,10 +30,6 @@ const VLAN_COLUMNS = [
   { label: 'VLAN', keys: ['vlan'] },
   { label: 'Name', keys: ['name'] },
 ]
-
-function vendorMark(d: Device) {
-  return (d.vendor || d.sys_name || d.host).trim().charAt(0).toUpperCase()
-}
 
 function Facts({ d }: { d: Device }) {
   const rows: [string, React.ReactNode, boolean?][] = [
@@ -141,7 +138,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     <>
       <header className="device-hero">
         <div className="device-identity">
-          <span className="device-mark" aria-hidden="true">{vendorMark(d)}</span>
+          <span className="device-mark"><VendorLogo identity={d} size={26} withInitial decorative={false} /></span>
           <div className="device-title">
             <h1>{deviceName(d)}</h1>
             <p>{[d.vendor, d.sys_location].filter(Boolean).join(' · ') || d.host}</p>

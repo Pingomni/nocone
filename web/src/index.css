@@ -287,7 +287,7 @@ select.btn{appearance:auto}
 /* Device page */
 .device-hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin-bottom:12px}
 .device-identity{display:flex;align-items:center;gap:13px;min-width:0}
-.device-mark{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:11px;background:var(--accent-wash);color:var(--accent);font-size:20px;font-weight:700}
+.device-mark{display:grid;place-items:center;flex:none;width:68px;height:44px;padding:0 8px;box-sizing:border-box;border-radius:10px;background:var(--raise);color:var(--accent);font-size:20px;font-weight:700}
 .device-title{min-width:0}
 .device-title h1{margin:0;font-size:21px;font-weight:640;letter-spacing:-.015em;overflow-wrap:anywhere}
 .device-title p{margin:2px 0 0;font-size:13px;color:var(--ink2)}
@@ -442,3 +442,11 @@ select.btn{appearance:auto}
 @media (max-width:640px){.period-grid{grid-template-columns:minmax(0,1fr)}}
 .port-card-name .port-name+.port-state{margin-left:8px}
 .port-state.down{padding:0 6px}
+
+/* Vendor logos */
+.vendor-slot{display:inline-flex;align-items:center;flex:none}
+.vendor-logo{display:block}
+.vendor-cell{display:inline-flex;align-items:center;gap:8px}
+.vendor-initial{display:inline-grid;place-items:center;flex:none;border-radius:4px;background:var(--accent-wash);color:var(--accent);font-weight:700}
+.device-mark .vendor-slot{justify-content:center}
+.device-mark .vendor-logo{width:100%;height:100%}
