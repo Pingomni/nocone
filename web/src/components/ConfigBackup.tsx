@@ -20,7 +20,7 @@ async function readText(path: string): Promise<string> {
 }
 
 // Configurations hold passwords, and each view is recorded, so text is only fetched when asked for.
-export function ConfigBackup({ deviceId }: { deviceId: string }) {
+export function ConfigBackup({ deviceId, showWhenOff }: { deviceId: string; showWhenOff?: boolean }) {
   const queryClient = useQueryClient()
   const base = `/devices/${deviceId}/config`
   const integrations = useQuery({ queryKey: ['integrations'], queryFn: () => api.get<{ config_backup: boolean }>('/integrations'), staleTime: 300_000 })
@@ -28,7 +28,10 @@ export function ConfigBackup({ deviceId }: { deviceId: string }) {
   const [shown, setShown] = useState<{ label: string; text: string; diff: boolean } | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  if (!integrations.data?.config_backup) return null
+  if (!integrations.data?.config_backup) {
+    if (!showWhenOff || !integrations.data) return null
+    return <Card className="s12" title="Configuration backup"><p className="dim">Not set up. Connect an Oxidized server to the server's configuration, with NOCONE_OXIDIZED_URL, to keep each device's configuration and see what changed.</p></Card>
+  }
 
   async function load(path: string, label: string, diff = false) {
     setLoading(true)

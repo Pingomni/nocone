@@ -157,6 +157,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Connections page from port descriptions (customers, transit, peering, core, servers), Locations page, device notes, network stats graphs, and each port's addresses, ARP, MAC addresses and neighbours. The rest of the comparison with Observium is in [docs/observium-gap.md](docs/observium-gap.md)
 - [x] Ports that go from a device are kept for 90 days, with their graphs, and a port returning under its name carries on with its history. Ping-only hosts for equipment without SNMP
 - [x] Scheduled maintenance windows for a device, a group or everything, once, daily or weekly
+- [x] Event log, syslog and alert log with search, filters, dates and pages, across all devices and on each device. Events for an address changing MAC. Syslog listeners turned on and moved from Settings without a restart, with what to keep and for how long. Icons from Lucide on every menu and tab
 - [~] Vendor logos kept in the app for 17 brands, shown on the device page, device list and device support page. Arista, Aruba, Extreme, HPE, Microsoft and APC have none, so they show an initial. 👤 Needs the lawyer's view before release
 
 ### Alerting

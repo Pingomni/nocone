@@ -31,6 +31,7 @@ import (
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/gnmi"
+	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/tracing"
@@ -47,29 +48,30 @@ const (
 
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
-	auth         *auth.Service
-	devices      *device.Store
-	metrics      *metrics.Client
-	alerts       *alert.Store
-	discovery    *discovery.Service
-	checks       *checks.Service
-	oidc         *auth.OIDC
-	saml         *auth.SAML
-	configs      *configbackup.Store
-	settings     ServerSettings
-	portReader   PortReader
-	live         *liveCache
-	gnmi         *gnmi.Store
-	sites        *collector.Store
-	profiles     *profile.Library
-	cookieSecure bool
-	ui           fs.FS
-	proxies      []netip.Prefix
-	metricsToken string
-	pool         *pgxpool.Pool
-	limits       *rateLimiter
-	requests     atomic.Int64
-	serverErrors atomic.Int64
+	auth          *auth.Service
+	devices       *device.Store
+	metrics       *metrics.Client
+	alerts        *alert.Store
+	discovery     *discovery.Service
+	checks        *checks.Service
+	oidc          *auth.OIDC
+	saml          *auth.SAML
+	configs       *configbackup.Store
+	settings      ServerSettings
+	portReader    PortReader
+	syslogManager *ingest.Manager
+	live          *liveCache
+	gnmi          *gnmi.Store
+	sites         *collector.Store
+	profiles      *profile.Library
+	cookieSecure  bool
+	ui            fs.FS
+	proxies       []netip.Prefix
+	metricsToken  string
+	pool          *pgxpool.Pool
+	limits        *rateLimiter
+	requests      atomic.Int64
+	serverErrors  atomic.Int64
 }
 
 // TrustProxies sets the load balancers whose X-Forwarded-For header is believed.

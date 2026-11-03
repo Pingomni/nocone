@@ -80,19 +80,20 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		type known struct {
 			name, state string
+			mac         string
 			counter     *float64
 			counterAt   *time.Time
 		}
 		existing := map[string]known{}
 		prefix := spec.ID + ":"
-		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
+		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', '') FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
 		if err != nil {
 			return err
 		}
 		for list.Next() {
 			var key string
 			var k known
-			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt); err != nil {
+			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac); err != nil {
 				list.Close()
 				return err
 			}
@@ -134,6 +135,12 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			switch {
 			case !seen && inventoryKinds[row.Kind] && len(existing) > 0:
 				if err := addEvent(ctx, tx, job, "warning", "New hardware found: "+cleanText(row.Name)); err != nil {
+					return err
+				}
+			case seen && row.Kind == "arp" && old.mac != "" && row.Attrs["mac"] != "" && old.mac != row.Attrs["mac"]:
+				// An address moving between two hardware addresses can mean a failover, or a conflict.
+				message := fmt.Sprintf("MAC changed: %s: %s to %s", cleanText(row.Name), old.mac, row.Attrs["mac"])
+				if err := addEvent(ctx, tx, job, "warning", message); err != nil {
 					return err
 				}
 			case seen && old.state != row.State && row.State != "":

@@ -1,4 +1,4 @@
-import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SystemSettings } from './pages/Settings'
+import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SyslogSettings, SystemSettings } from './pages/Settings'
 import { Shell } from './components/Shell'
 import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
@@ -12,7 +12,7 @@ import { AddDevice, EditDevice } from './pages/AddDevice'
 import { AlertRules, Alerts, Channels } from './pages/Alerts'
 import { Audit } from './pages/Audit'
 import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Operations'
-import { Discovery, EventLog, Ports, Profiles, Search } from './pages/Explore'
+import { Discovery, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { PortDetail } from './pages/PortDetail'
@@ -72,11 +72,11 @@ export default function App() {
         <Route path="/maintenance" element={<Maintenance canWrite={can('devices.maintenance')} isAdmin={isAdmin} />} />
         <Route path="/connections" element={<Connections />} />
         <Route path="/locations" element={<Locations />} />
-        <Route path="/logs" element={<Logs />} />
+        <Route path="/logs" element={<Logs isAdmin={isAdmin} />} />
         <Route path="/services" element={<Services canWrite={can('checks.manage')} />} />
         <Route path="/dashboard" element={<MyDashboard />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
-        <Route path="/events" element={<EventLog />} />
+        <Route path="/events" element={<Navigate to="/logs?view=events" replace />} />
         <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
@@ -92,6 +92,7 @@ export default function App() {
           <Route path="general" element={<GeneralSettings />} />
           <Route path="security" element={<SecuritySettings user={me.data} />} />
           <Route path="data" element={<DataSettings />} />
+          <Route path="syslog" element={<SyslogSettings user={me.data} />} />
           <Route path="users" element={<Users me={me.data} />} />
           <Route path="roles" element={<Roles />} />
           <Route path="groups" element={<Groups />} />

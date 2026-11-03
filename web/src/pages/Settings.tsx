@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Boxes, Building2, ClipboardList, Cpu, Database, HardDrive, KeyRound, Send, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { Card, usePageTitle } from '../components/ui'
+import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
+import { ago, count } from '../lib/format'
 
 interface TenantSettings {
   organization: string
@@ -11,14 +13,16 @@ interface TenantSettings {
   require_two_factor: boolean
   event_retention_days: number | null
   alert_retention_days: number | null
+  syslog_retention_days: number | null
+  syslog_keep_severity: number
 }
 
-const SECTIONS: { title: string; platform?: boolean; items: { to: string; label: string }[] }[] = [
-  { title: 'Organization', items: [{ to: '/settings/general', label: 'General' }, { to: '/settings/security', label: 'Security' }, { to: '/settings/data', label: 'Data and history' }] },
-  { title: 'People', items: [{ to: '/settings/users', label: 'Users' }, { to: '/settings/roles', label: 'Roles' }, { to: '/settings/groups', label: 'Device groups' }] },
-  { title: 'Monitoring', items: [{ to: '/settings/notifications', label: 'Notifications' }, { to: '/settings/collectors', label: 'Remote collectors' }, { to: '/settings/profiles', label: 'Device support' }] },
-  { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log' }] },
-  { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants' }, { to: '/settings/system', label: 'System' }] },
+const SECTIONS: { title: string; platform?: boolean; items: { to: string; label: string; icon: LucideIcon }[] }[] = [
+  { title: 'Organization', items: [{ to: '/settings/general', label: 'General', icon: SlidersHorizontal }, { to: '/settings/security', label: 'Security', icon: Shield }, { to: '/settings/data', label: 'Data and history', icon: Database }] },
+  { title: 'People', items: [{ to: '/settings/users', label: 'Users', icon: Users }, { to: '/settings/roles', label: 'Roles', icon: KeyRound }, { to: '/settings/groups', label: 'Device groups', icon: Boxes }] },
+  { title: 'Monitoring', items: [{ to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/notifications', label: 'Notifications', icon: Send }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
+  { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log', icon: ClipboardList }] },
+  { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants', icon: Building2 }, { to: '/settings/system', label: 'System', icon: HardDrive }] },
 ]
 
 export function SettingsLayout({ user }: { user: User }) {
@@ -29,7 +33,7 @@ export function SettingsLayout({ user }: { user: User }) {
         {SECTIONS.filter(s => !s.platform || user.platform_admin).map(section => (
           <div key={section.title}>
             <h2>{section.title}</h2>
-            {section.items.map(item => <NavLink key={item.to} to={item.to}>{item.label}</NavLink>)}
+            {section.items.map(item => <NavLink key={item.to} to={item.to}><item.icon size={15} aria-hidden="true" />{item.label}</NavLink>)}
           </div>
         ))}
       </nav>
@@ -55,7 +59,7 @@ function useTenantSettings() {
   return { saved, draft, setDraft, save, dirty }
 }
 
-function SettingsForm({ title, sub, state, children }: { title: string; sub: string; state: ReturnType<typeof useTenantSettings>; children: (draft: TenantSettings, set: (change: Partial<TenantSettings>) => void) => ReactNode }) {
+function SettingsForm({ title, sub, state, after, children }: { title: string; sub: string; state: ReturnType<typeof useTenantSettings>; after?: ReactNode; children: (draft: TenantSettings, set: (change: Partial<TenantSettings>) => void) => ReactNode }) {
   usePageTitle(title)
   const { saved, draft, setDraft, save, dirty } = state
   function submit(event: FormEvent) {
@@ -78,6 +82,7 @@ function SettingsForm({ title, sub, state, children }: { title: string; sub: str
           </div>
         </form>
       )}
+      {after && <div className="settings-form settings-after">{after}</div>}
     </>
   )
 }
@@ -147,6 +152,128 @@ export function DataSettings() {
             <input className="input" type="number" min={7} max={3650} placeholder="365, the default" value={draft.alert_retention_days ?? ''} onChange={e => set({ alert_retention_days: optionalNumber(e.target.value) })} />
             <small className="hint">Anything older is removed within the hour. Open alerts are always kept, and so is the audit log. Graph history is set for the whole installation.</small>
           </label>
+        </Card>
+      )}
+    </SettingsForm>
+  )
+}
+
+interface ListenerState {
+  listening: boolean
+  port: number
+  error: string
+  fixed: boolean
+}
+
+interface SyslogAdmin {
+  settings: { udp_enabled: boolean; udp_port: number; tcp_enabled: boolean; tcp_port: number }
+  receives_here: boolean
+  status?: {
+    udp: ListenerState
+    tcp: ListenerState
+    received: number
+    unknown: number
+    filtered: number
+    dropped: number
+    ignored: { address: string; messages: number; last_seen: string }[]
+  }
+}
+
+const SYSLOG_LEVELS = ['Emergency', 'Alert', 'Critical', 'Error', 'Warning', 'Notice', 'Info', 'Debug']
+
+function listenerText(state: ListenerState | undefined, enabled: boolean) {
+  if (state?.error) return <Status kind="critical">Couldn't listen: {state.error}</Status>
+  if (state?.listening) return <Status kind="good">Listening on port {state.port}{state.fixed ? ', set in the server configuration' : ''}</Status>
+  if (enabled) return <Status kind="warning">Starting…</Status>
+  return <Status kind="off">Off</Status>
+}
+
+function SyslogListeners() {
+  const queryClient = useQueryClient()
+  const server = useQuery({ queryKey: ['syslog-admin'], queryFn: () => api.get<SyslogAdmin>('/platform/syslog'), refetchInterval: 5_000 })
+  const [draft, setDraft] = useState<SyslogAdmin['settings'] | null>(null)
+  useEffect(() => { if (server.data && !draft) setDraft(server.data.settings) }, [server.data, draft])
+  const save = useMutation({
+    mutationFn: (next: SyslogAdmin['settings']) => api.put('/platform/syslog', next),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['syslog-admin'] }),
+  })
+  const dirty = !!draft && !!server.data && JSON.stringify(draft) !== JSON.stringify(server.data.settings)
+  const status = server.data?.status
+  const host = window.location.hostname
+  const example = status?.udp.listening ? status.udp.port : draft?.udp_port ?? 514
+  return (
+    <>
+      <Card title="Listeners" note="For the whole installation">
+        {server.isError && <div className="notice" role="alert">{server.error.message}</div>}
+        {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
+        {server.data && !server.data.receives_here && <div className="warn" style={{ marginBottom: 10 }}>This server doesn't receive syslog, as its roles leave that to other servers. Settings still apply to them.</div>}
+        {draft && (
+          <form className="form" onSubmit={e => { e.preventDefault(); save.mutate(draft) }}>
+            <div className="syslog-listener">
+              <label className="check"><input type="checkbox" checked={draft.udp_enabled} disabled={status?.udp.fixed} onChange={e => setDraft({ ...draft, udp_enabled: e.target.checked })} /> Receive over UDP</label>
+              <label className="field">Port<input className="input" type="number" min={1} max={65535} required disabled={status?.udp.fixed} value={draft.udp_port} onChange={e => setDraft({ ...draft, udp_port: Number(e.target.value) })} /></label>
+              <div>{listenerText(status?.udp, draft.udp_enabled)}</div>
+            </div>
+            <div className="syslog-listener">
+              <label className="check"><input type="checkbox" checked={draft.tcp_enabled} disabled={status?.tcp.fixed} onChange={e => setDraft({ ...draft, tcp_enabled: e.target.checked })} /> Receive over TCP</label>
+              <label className="field">Port<input className="input" type="number" min={1} max={65535} required disabled={status?.tcp.fixed} value={draft.tcp_port} onChange={e => setDraft({ ...draft, tcp_port: Number(e.target.value) })} /></label>
+              <div>{listenerText(status?.tcp, draft.tcp_enabled)}</div>
+            </div>
+            <div className="form-actions"><button className="btn primary" disabled={!dirty || save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</button></div>
+          </form>
+        )}
+        <p className="warn" style={{ marginTop: 12 }}>Only addresses of known devices are stored, but syslog has no password, so anyone can send to an open port, and could pretend to be one of your devices. Use your firewall to allow it from your network equipment only.</p>
+      </Card>
+      {status && (
+        <Card title="Received since this server started">
+          <dl className="facts">
+            <div><dt>Received</dt><dd>{count(status.received)}</dd></div>
+            <div><dt>From unknown addresses</dt><dd>{count(status.unknown)}</dd></div>
+            <div><dt>Below the severity kept</dt><dd>{count(status.filtered)}</dd></div>
+            <div><dt>Lost because of overload</dt><dd>{count(status.dropped)}</dd></div>
+          </dl>
+          {status.ignored.length > 0 && (
+            <>
+              <h3 className="settings-sub">Ignored addresses</h3>
+              <p className="dim" style={{ marginTop: 0 }}>These sent messages but aren't devices here. A device sending from another address than the one it was added with appears in this list.</p>
+              <div className="tbl"><table>
+                <thead><tr><th>Address</th><th className="num">Messages</th><th>Last seen</th></tr></thead>
+                <tbody>{status.ignored.map(source => <tr key={source.address}><td className="mono">{source.address}</td><td className="num">{count(source.messages)}</td><td>{ago(source.last_seen)}</td></tr>)}</tbody>
+              </table></div>
+            </>
+          )}
+        </Card>
+      )}
+      <Card title="Point your devices here">
+        <p className="dim" style={{ marginTop: 0 }}>Send from the address each device was added with.</p>
+        <h3 className="settings-sub">MikroTik RouterOS</h3>
+        <pre className="config-text">/system logging action add name=nocone target=remote remote={host} remote-port={example}{'\n'}/system logging add action=nocone topics=info,warning,error,critical</pre>
+        <h3 className="settings-sub">Cisco IOS</h3>
+        <pre className="config-text">logging host {host} transport udp port {example}{'\n'}logging trap informational</pre>
+        <h3 className="settings-sub">Linux, with rsyslog</h3>
+        <pre className="config-text">*.* @{host}:{example}</pre>
+      </Card>
+    </>
+  )
+}
+
+export function SyslogSettings({ user }: { user: User }) {
+  const state = useTenantSettings()
+  return (
+    <SettingsForm title="Syslog" sub="Receive log messages from your devices, and choose what to keep." state={state} after={user.platform_admin ? <SyslogListeners /> : undefined}>
+      {(draft, set) => (
+        <Card title="What to keep" note="For this organization">
+          <label className="field">Keep messages of this severity and worse
+            <select className="input" value={draft.syslog_keep_severity} onChange={e => set({ syslog_keep_severity: Number(e.target.value) })}>
+              {SYSLOG_LEVELS.map((name, i) => <option key={name} value={i}>{i === 7 ? 'Everything, including debug' : name}</option>)}
+            </select>
+            <small className="hint">Anything less serious is discarded when it arrives. Applies within a minute.</small>
+          </label>
+          <label className="field">Keep messages for this many days
+            <input className="input" type="number" min={1} max={365} placeholder="30, the default" value={draft.syslog_retention_days ?? ''} onChange={e => set({ syslog_retention_days: optionalNumber(e.target.value) })} />
+            <small className="hint">Syslog can grow quickly on a busy network, so a long period needs plenty of disk.</small>
+          </label>
+          {!user.platform_admin && <p className="dim" style={{ marginBottom: 0 }}>Turning listeners on is for your platform administrator.</p>}
         </Card>
       )}
     </SettingsForm>

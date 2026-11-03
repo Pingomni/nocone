@@ -1,3 +1,4 @@
+import { ArrowDownUp, ChartNoAxesColumn, Globe, Network, Rows3, Table2, Unplug, Waypoints } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -168,14 +169,14 @@ export function PortsTab({ deviceId, ports, entities, canWrite }: { deviceId: st
   const fdb = byKind('fdb')
   const neighbours = byKind('neighbour')
   const items = [
-    { key: 'basic', label: 'Basic' },
-    { key: 'details', label: 'Details' },
-    ...(addresses.length ? [{ key: 'addresses', label: `IP addresses (${count(addresses.length)})` }] : []),
-    ...(arp.length ? [{ key: 'arp', label: `ARP (${count(arp.length)})` }] : []),
-    ...(fdb.length ? [{ key: 'fdb', label: `FDB table (${count(fdb.length)})` }] : []),
-    ...(neighbours.length ? [{ key: 'neighbours', label: `Neighbours (${count(neighbours.length)})` }] : []),
-    { key: 'flows', label: 'Top talkers' },
-    ...(removed.data?.length ? [{ key: 'removed', label: `Removed (${count(removed.data.length)})` }] : []),
+    { key: 'basic', label: 'Basic', icon: Rows3 },
+    { key: 'details', label: 'Details', icon: ChartNoAxesColumn },
+    ...(addresses.length ? [{ key: 'addresses', icon: Globe, label: `IP addresses (${count(addresses.length)})` }] : []),
+    ...(arp.length ? [{ key: 'arp', icon: Waypoints, label: `ARP (${count(arp.length)})` }] : []),
+    ...(fdb.length ? [{ key: 'fdb', icon: Table2, label: `FDB table (${count(fdb.length)})` }] : []),
+    ...(neighbours.length ? [{ key: 'neighbours', icon: Network, label: `Neighbours (${count(neighbours.length)})` }] : []),
+    { key: 'flows', label: 'Top talkers', icon: ArrowDownUp },
+    ...(removed.data?.length ? [{ key: 'removed', icon: Unplug, label: `Removed (${count(removed.data.length)})` }] : []),
   ]
   const [active, open] = useSubsection(items)
   const [filter, setFilter] = useState<PortState>('all')

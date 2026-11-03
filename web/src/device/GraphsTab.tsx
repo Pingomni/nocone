@@ -1,3 +1,4 @@
+import { ArrowDownUp, Cpu, Network, Radio, Server, Timer } from 'lucide-react'
 import { StreamingTelemetry } from '../components/StreamingTelemetry'
 import { bits, duration } from '../lib/format'
 import type { Entity } from '../lib/types'
@@ -10,12 +11,12 @@ const seconds = (v: number) => (v >= 10 ? `${v.toFixed(0)} s` : `${v.toFixed(2)}
 const days = (v: number) => duration(v * 86400)
 
 const ITEMS = [
-  { key: 'system', label: 'System' },
-  { key: 'traffic', label: 'Traffic' },
-  { key: 'processor', label: 'Processor' },
-  { key: 'netstats', label: 'Network stats' },
-  { key: 'poller', label: 'Polling' },
-  { key: 'streaming', label: 'Streaming' },
+  { key: 'system', label: 'System', icon: Server },
+  { key: 'traffic', label: 'Traffic', icon: ArrowDownUp },
+  { key: 'processor', label: 'Processor', icon: Cpu },
+  { key: 'netstats', label: 'Network stats', icon: Network },
+  { key: 'poller', label: 'Polling', icon: Timer },
+  { key: 'streaming', label: 'Streaming', icon: Radio },
 ]
 
 // Each graph pairs a measure's directions, which share a scale.

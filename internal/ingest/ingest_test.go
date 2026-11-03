@@ -539,3 +539,201 @@ func TestSNMPv3TrapReplaysAreRefused(t *testing.T) {
 		t.Errorf("warnings: %d", warnings)
 	}
 }
+
+func TestSyslogSettingsApplyWithoutARestart(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := f.pool.Exec(ctx, `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	d, err := device.NewStore(f.pool, f.box).Add(ctx, f.user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	syslog := NewSyslog(f.pool, NewResolver(f.pool))
+	go syslog.Writer(ctx)
+	manager := NewManager(f.pool, syslog, "", "")
+	port := freeUDPPort(t)
+	settings := ListenerSettings{UDPEnabled: false, UDPPort: port, TCPEnabled: false, TCPPort: port}
+	defer func() {
+		if err := SaveListenerSettings(context.Background(), f.pool, ListenerSettings{UDPPort: 514, TCPPort: 514}); err != nil {
+			t.Error(err)
+		}
+	}()
+	apply := func() {
+		t.Helper()
+		if err := SaveListenerSettings(ctx, f.pool, settings); err != nil {
+			t.Fatal(err)
+		}
+		manager.apply(ctx)
+		time.Sleep(200 * time.Millisecond)
+	}
+	send := func(line string) {
+		t.Helper()
+		conn, err := net.Dial("udp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func(want int) []LogEntry {
+		t.Helper()
+		var got []LogEntry
+		for range 50 {
+			var total int
+			got, total, err = SearchLogPage(ctx, f.pool, f.user.TenantID, LogSearch{DeviceID: d.ID, MaxSeverity: 7, Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if total != len(got) {
+				t.Fatalf("total %d, got %d", total, len(got))
+			}
+			if len(got) >= want {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return got
+	}
+
+	// Off: nothing listens, and nothing is received.
+	apply()
+	if s := manager.Status(); s.UDP.Listening || s.Received != 0 {
+		t.Fatalf("off: %+v", s)
+	}
+
+	// Turned on from settings: messages arrive with no restart.
+	settings.UDPEnabled = true
+	apply()
+	if s := manager.Status(); !s.UDP.Listening || s.UDP.Port != port {
+		t.Fatalf("on: %+v", s)
+	}
+	send("<13>Nov  3 10:00:00 router app: first message")
+	if got := stored(1); len(got) != 1 || got[0].Message == "" {
+		t.Fatalf("stored %+v", got)
+	}
+
+	// A tenant can choose to keep only serious messages. 3 is an error and 6 is informational.
+	if _, err := f.pool.Exec(ctx, `UPDATE tenants SET syslog_keep_severity = 4 WHERE id = $1`, f.user.TenantID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := f.pool.Exec(context.Background(), `UPDATE tenants SET syslog_keep_severity = 7, syslog_retention_days = NULL`); err != nil {
+			t.Error(err)
+		}
+	}()
+	manager.refreshKeep(ctx)
+	send("<14>Nov  3 10:00:01 router app: informational")
+	send("<11>Nov  3 10:00:02 router app: an error")
+	got := stored(2)
+	if len(got) != 2 || !strings.Contains(got[0].Message+got[1].Message, "an error") || strings.Contains(got[0].Message+got[1].Message, "informational") {
+		t.Fatalf("filtered: %+v", got)
+	}
+	if s := manager.Status(); s.Filtered != 1 {
+		t.Errorf("filtered count: %d", s.Filtered)
+	}
+
+	// Moved to another port: the old one is released, and the new one works.
+	old := port
+	port = freeUDPPort(t)
+	settings.UDPPort = port
+	apply()
+	if s := manager.Status(); !s.UDP.Listening || s.UDP.Port != port {
+		t.Fatalf("moved: %+v", s)
+	}
+	probe, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", old))
+	if err != nil {
+		t.Fatalf("the old port should be free: %v", err)
+	}
+	probe.Close()
+	send("<11>Nov  3 10:00:03 router app: after moving")
+	if got := stored(3); len(got) != 3 {
+		t.Fatalf("after moving: %+v", got)
+	}
+
+	// A port someone else holds is reported, and is taken once it's free.
+	busy, err := net.ListenPacket("udp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.UDPPort = busy.LocalAddr().(*net.UDPAddr).Port
+	apply()
+	if s := manager.Status(); s.UDP.Listening || s.UDP.Error == "" {
+		t.Errorf("port in use: %+v", s.UDP)
+	}
+	busy.Close()
+	manager.apply(ctx)
+	time.Sleep(200 * time.Millisecond)
+	if s := manager.Status(); !s.UDP.Listening || s.UDP.Error != "" {
+		t.Errorf("after it came free: %+v", s.UDP)
+	}
+
+	// Turned off again.
+	settings.UDPEnabled = false
+	apply()
+	if s := manager.Status(); s.UDP.Listening {
+		t.Errorf("off again: %+v", s.UDP)
+	}
+
+	// An address that isn't a device is listed for whoever is setting up, within a limit.
+	for i := range maxIgnoredSources + 5 {
+		syslog.accept(ctx, fmt.Sprintf("203.0.113.%d", i+1), []byte("<13>x"), time.Now().Add(time.Duration(i)*time.Second))
+	}
+	if s := manager.Status(); len(s.Ignored) != maxIgnoredSources || s.Ignored[0].Address != fmt.Sprintf("203.0.113.%d", maxIgnoredSources+5) {
+		t.Errorf("ignored: %d, newest %+v", len(s.Ignored), s.Ignored[0])
+	}
+}
+
+func TestPruneSyslogFollowsEachTenant(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	store := device.NewStore(f.pool, f.box)
+	d, err := store.Add(ctx, f.user, "", device.NewDevice{Host: "192.0.2.77", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	syslog := NewSyslog(f.pool, NewResolver(f.pool))
+	ref := deviceRef{tenantID: f.user.TenantID, deviceID: d.ID}
+	if err := syslog.write(ctx, []queued{
+		{ref: ref, source: "192.0.2.77", msg: Message{Severity: 5, Text: "old", At: now.AddDate(0, 0, -10)}},
+		{ref: ref, source: "192.0.2.77", msg: Message{Severity: 5, Text: "recent", At: now.AddDate(0, 0, -1)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		t.Helper()
+		_, total, err := SearchLogPage(ctx, f.pool, f.user.TenantID, LogSearch{DeviceID: d.ID, MaxSeverity: 7, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return total
+	}
+	if err := PruneSyslog(ctx, f.pool, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 2 {
+		t.Fatalf("default 30 days kept %d", got)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE tenants SET syslog_retention_days = 5 WHERE id = $1`, f.user.TenantID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := f.pool.Exec(context.Background(), `UPDATE tenants SET syslog_retention_days = NULL`); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := PruneSyslog(ctx, f.pool, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("5 days kept %d", got)
+	}
+}

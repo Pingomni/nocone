@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Activity, Bell, BellRing, Cable, ChartColumn, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
@@ -23,6 +24,7 @@ function Chevron() {
 interface MenuItem {
   to: string
   label: string
+  icon: LucideIcon
   end?: boolean
 }
 
@@ -55,12 +57,12 @@ function Menu({ label, align, active, children }: { label: ReactNode; align?: 'r
   )
 }
 
-function NavMenu({ label, items, badge }: { label: string; items: MenuItem[]; badge?: ReactNode }) {
+function NavMenu({ label, icon: Icon, items, badge }: { label: string; icon: LucideIcon; items: MenuItem[]; badge?: ReactNode }) {
   const { pathname } = useLocation()
   const matches = (item: MenuItem) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))
   return (
-    <Menu label={<>{label}{badge}</>} active={items.some(matches)}>
-      {items.map(item => <NavLink key={item.to} to={item.to} end={item.end}>{item.label}</NavLink>)}
+    <Menu label={<><Icon size={16} aria-hidden="true" />{label}{badge}</>} active={items.some(matches)}>
+      {items.map(item => <NavLink key={item.to} to={item.to} end={item.end}><item.icon size={15} aria-hidden="true" />{item.label}</NavLink>)}
     </Menu>
   )
 }
@@ -89,42 +91,43 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     setTheme(next)
   }
   const deviceItems: MenuItem[] = [
-    { to: '/devices', label: 'All devices', end: true },
-    { to: '/ports', label: 'Ports' },
-    { to: '/fleet', label: 'Health' },
-    { to: '/connections', label: 'Connections' },
-    { to: '/locations', label: 'Locations' },
-    { to: '/services', label: 'Services' },
-    ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device' }, { to: '/devices/discover', label: 'Discover devices' }] : []),
+    { to: '/devices', label: 'All devices', icon: Server, end: true },
+    { to: '/ports', label: 'Ports', icon: EthernetPort },
+    { to: '/fleet', label: 'Health', icon: HeartPulse },
+    { to: '/connections', label: 'Connections', icon: Cable },
+    { to: '/locations', label: 'Locations', icon: MapPin },
+    { to: '/services', label: 'Services', icon: Globe },
+    ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device', icon: Plus }, { to: '/devices/discover', label: 'Discover devices', icon: Radar }] : []),
   ]
   return (
     <>
       <header className="top">
         <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
         <button type="button" className="menu-toggle" aria-expanded={drawer} aria-label="Menu" onClick={() => setDrawer(!drawer)}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+          <MenuIcon aria-hidden="true" />
         </button>
         <nav className={`nav${drawer ? ' open' : ''}`} aria-label="Main">
-          <NavMenu label="Overview" items={[{ to: '/', label: 'Network overview', end: true }, { to: '/dashboard', label: 'My dashboard' }]} />
-          <NavMenu label="Devices" items={deviceItems} />
+          <NavMenu label="Overview" icon={LayoutDashboard} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'My dashboard', icon: LayoutGrid }]} />
+          <NavMenu label="Devices" icon={Server} items={deviceItems} />
           <NavMenu
             label="Alerts"
+            icon={Bell}
             badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
-            items={[{ to: '/alerts', label: 'Active alerts', end: true }, { to: '/alerts/rules', label: 'Alert rules' }, { to: '/maintenance', label: 'Maintenance' }, { to: '/events', label: 'Events' }, { to: '/logs', label: 'Logs' }]}
+            items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]}
           />
-          <NavLink className="nav-link" to="/map">Map</NavLink>
-          <NavLink className="nav-link" to="/reports">Reports</NavLink>
-          {isAdmin && <NavLink className="nav-link nav-settings" to="/settings">Settings</NavLink>}
+          <NavLink className="nav-link" to="/map"><Network size={16} aria-hidden="true" />Map</NavLink>
+          <NavLink className="nav-link" to="/reports"><ChartColumn size={16} aria-hidden="true" />Reports</NavLink>
+          {isAdmin && <NavLink className="nav-link nav-settings" to="/settings"><Settings size={16} aria-hidden="true" />Settings</NavLink>}
         </nav>
         <SearchBox />
-        <Menu align="right" label={<span className="user-name">{user.display_name || user.username}</span>}>
+        <Menu align="right" label={<><CircleUser size={16} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
           <div className="menu-note">
             <strong>{user.display_name || user.username}</strong>
             {user.organization && <span>{user.organization}</span>}
           </div>
-          <NavLink to="/account" end>Your account</NavLink>
-          <button type="button" onClick={toggleTheme}>{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button>
-          <button type="button" onClick={signOut}>Sign out</button>
+          <NavLink to="/account" end><UserIcon size={15} aria-hidden="true" />Your account</NavLink>
+          <button type="button" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button>
+          <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
         </Menu>
       </header>
       <ThemeContext.Provider value={theme}>

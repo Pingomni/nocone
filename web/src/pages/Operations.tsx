@@ -1,3 +1,5 @@
+import { BellRing, History, Radio, Terminal } from 'lucide-react'
+import { LogViewer } from '../components/LogViewer'
 import { AlertsRaisedBody } from '../components/AlertsRaised'
 import { DowntimeChart } from '../components/DowntimeChart'
 import { TopTalkers } from '../components/TopTalkers'
@@ -5,13 +7,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { RangeSelect, type Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
 import { Card, Confirm, Events, Meter, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
-import type { Alert, Channel, Device, DeviceGroup, FleetEntity, LogEntry, Overview, RangeResult, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
+import type { Alert, Channel, Device, DeviceGroup, FleetEntity, Overview, RangeResult, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
 import { AlertTable } from './Alerts'
 
 const FLEET_TABS = [
@@ -68,78 +70,51 @@ export function Fleet() {
   )
 }
 
-const SEVERITY = ['Emergency', 'Alert', 'Critical', 'Error', 'Warning', 'Notice', 'Info', 'Debug']
-const severityKind = (s: number) => (s <= 2 ? 'critical' : s === 3 ? 'serious' : s === 4 ? 'warning' : 'off')
 
-export function Logs() {
+const LOG_TABS = [
+  { key: 'events', label: 'Event log', icon: History },
+  { key: 'syslog', label: 'Syslog', icon: Terminal },
+  { key: 'alerts', label: 'Alert log', icon: BellRing },
+  { key: 'traps', label: 'SNMP traps', icon: Radio },
+] as const
+
+export function SyslogHelp({ isAdmin }: { isAdmin?: boolean }) {
+  return <>No messages yet. Point your devices' syslog at this server{isAdmin && <>, after turning it on in <Link to="/settings/syslog">Settings, Syslog</Link></>}.</>
+}
+
+export function Logs({ isAdmin }: { isAdmin: boolean }) {
   usePageTitle('Logs')
-  const [view, setView] = useState<'syslog' | 'traps'>('syslog')
-  const [query, setQuery] = useState('')
-  const [severity, setSeverity] = useState('7')
-  const logs = useQuery({
-    queryKey: ['logs', query, severity],
-    queryFn: () => api.get<LogEntry[]>(`/logs?q=${encodeURIComponent(query)}&severity=${severity}`),
-    refetchInterval: 15_000,
-    enabled: view === 'syslog',
-    placeholderData: prev => prev,
-  })
+  const [params, setParams] = useSearchParams()
+  const view = LOG_TABS.find(t => t.key === params.get('view'))?.key ?? 'events'
   const traps = useQuery({ queryKey: ['traps'], queryFn: () => api.get<TrapEntry[]>('/traps'), refetchInterval: 15_000, enabled: view === 'traps' })
   return (
     <>
-      <div className="head">
-        <h1>Logs<span className="sub">Syslog and SNMP traps sent by your devices. Only known device addresses are accepted.</span></h1>
-        {view === 'syslog' && <input className="input compact" type="search" aria-label="Search messages" placeholder="Search messages" value={query} onChange={e => setQuery(e.target.value)} />}
-        {view === 'syslog' && (
-          <select className="btn" aria-label="Minimum severity" value={severity} onChange={e => setSeverity(e.target.value)}>
-            <option value="7">All severities</option>
-            {SEVERITY.slice(0, 7).map((s, i) => <option key={s} value={i}>{s} and worse</option>)}
-          </select>
-        )}
-      </div>
-      <section className="card">
-        <div className="subtabs" role="group" aria-label="Log type">
-          <button aria-pressed={view === 'syslog'} onClick={() => setView('syslog')}>Syslog</button>
-          <button aria-pressed={view === 'traps'} onClick={() => setView('traps')}>SNMP traps</button>
-        </div>
-        {view === 'syslog' ? (
-          <>
-            {logs.isError && <div className="notice" role="alert">{logs.error.message}</div>}
-            {logs.data?.length === 0 && <p className="dim">No messages. Point your devices' syslog at this server's listener to see them here.</p>}
-            {!!logs.data?.length && (
-              <div className="tbl"><table>
-                <thead><tr><th>When</th><th>Device</th><th>Severity</th><th>App</th><th>Message</th></tr></thead>
-                <tbody>{logs.data.map(l => (
-                  <tr key={`${l.id}-${l.at}`}>
-                    <td className="nw">{new Date(l.at).toLocaleString()}</td>
-                    <td className="nw"><Link to={`/devices/${l.device_id}`}>{l.device_name}</Link></td>
-                    <td><Status kind={severityKind(l.severity)}>{SEVERITY[l.severity]}</Status></td>
-                    <td className="dim nw">{l.app || '–'}</td>
-                    <td>{l.message}</td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-            )}
-          </>
-        ) : (
-          <>
-            {traps.isError && <div className="notice" role="alert">{traps.error.message}</div>}
-            {traps.data?.length === 0 && <p className="dim">No traps received yet.</p>}
-            {!!traps.data?.length && (
-              <div className="tbl"><table>
-                <thead><tr><th>When</th><th>Device</th><th>Trap</th><th>Values</th></tr></thead>
-                <tbody>{traps.data.map(t => (
-                  <tr key={t.id}>
-                    <td className="nw">{new Date(t.at).toLocaleString()}</td>
-                    <td className="nw"><Link to={`/devices/${t.device_id}`}>{t.device_name}</Link></td>
-                    <td className={t.trap_name ? undefined : 'mono'} title={t.trap_oid}>{t.trap_name || t.trap_oid}</td>
-                    <td className="dim mono">{Object.entries(t.vars).slice(0, 4).map(([k, v]) => `${k}=${v}`).join('  ')}</td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-            )}
-          </>
-        )}
-      </section>
+      <div className="head"><h1>Logs<span className="sub">What changed, what your devices said, and what raised an alert.</span></h1></div>
+      <nav className="device-tabs" aria-label="Log type">
+        {LOG_TABS.map(t => <button type="button" key={t.key} aria-current={t.key === view ? 'page' : undefined} onClick={() => setParams({ view: t.key })}><t.icon size={15} aria-hidden="true" />{t.label}</button>)}
+      </nav>
+      {view === 'events' && <LogViewer kind="events" />}
+      {view === 'syslog' && <LogViewer kind="syslog" emptyHelp={<SyslogHelp isAdmin={isAdmin} />} />}
+      {view === 'alerts' && <LogViewer kind="alerts" />}
+      {view === 'traps' && (
+        <section className="panel">
+          {traps.isError && <div className="notice" role="alert">{traps.error.message}</div>}
+          {traps.data?.length === 0 && <p className="dim">No traps received yet.</p>}
+          {!!traps.data?.length && (
+            <div className="tbl"><table>
+              <thead><tr><th>When</th><th>Device</th><th>Trap</th><th>Values</th></tr></thead>
+              <tbody>{traps.data.map(t => (
+                <tr key={t.id}>
+                  <td className="nw">{new Date(t.at).toLocaleString()}</td>
+                  <td className="nw"><Link to={`/devices/${t.device_id}`}>{t.device_name}</Link></td>
+                  <td className={t.trap_name ? undefined : 'mono'} title={t.trap_oid}>{t.trap_name || t.trap_oid}</td>
+                  <td className="dim mono">{Object.entries(t.vars).slice(0, 4).map(([k, v]) => `${k}=${v}`).join('  ')}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+        </section>
+      )}
     </>
   )
 }

@@ -939,3 +939,48 @@ func TestPingOnlyHosts(t *testing.T) {
 		t.Error("test of an unreachable host should fail")
 	}
 }
+
+func TestARPChangesBecomeEvents(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.95", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	spec := profile.Spec{ID: "arp", Kind: "arp"}
+	save := func(mac string) {
+		t.Helper()
+		rows := []profile.Entity{{Kind: "arp", Key: "arp:10.0.0.5", Name: "10.0.0.5", Attrs: map[string]string{"mac": mac}}}
+		if _, err := p.storeEntities(ctx, job, spec, rows, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := func() []string {
+		t.Helper()
+		list, err := store.Events(ctx, user.TenantID, d.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, e := range list {
+			out = append(out, e.Message)
+		}
+		return out
+	}
+	save("aa:aa:aa:aa:aa:aa")
+	save("aa:aa:aa:aa:aa:aa")
+	if got := events(); len(got) != 0 {
+		t.Fatalf("no change yet: %v", got)
+	}
+	save("bb:bb:bb:bb:bb:bb")
+	if got := events(); len(got) != 1 || got[0] != "MAC changed: 10.0.0.5: aa:aa:aa:aa:aa:aa to bb:bb:bb:bb:bb:bb" {
+		t.Fatalf("after a change: %v", got)
+	}
+	// An entry that lost its address, as incomplete ones do, isn't a change.
+	save("")
+	if got := events(); len(got) != 1 {
+		t.Fatalf("incomplete: %v", got)
+	}
+}

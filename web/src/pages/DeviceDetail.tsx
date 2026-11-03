@@ -9,6 +9,10 @@ import { VendorLogo } from '../components/VendorLogo'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable } from '../device/AttrTable'
 import { DeviceNotes } from '../device/DeviceNotes'
+import { Subnav, useSubsection } from '../device/Subnav'
+import { LogViewer } from '../components/LogViewer'
+import { Bell, BellRing, ChartLine, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
+import { SyslogHelp } from './Operations'
 import { GraphsTab } from '../device/GraphsTab'
 import { HealthPanel } from '../device/HealthPanel'
 import { HealthTab } from '../device/HealthTab'
@@ -70,6 +74,31 @@ function MiniGraph({ title, data, fmt, yMax, colors = ['--series-1'] }: { title:
   )
 }
 
+const LOG_ITEMS = [
+  { key: 'events', label: 'Event log', icon: History },
+  { key: 'syslog', label: 'Syslog', icon: Terminal },
+  { key: 'alerts', label: 'Alert log', icon: BellRing },
+  { key: 'config', label: 'Configuration', icon: FileCode },
+]
+
+function DeviceLogs({ deviceId, isAdmin }: { deviceId: string; isAdmin: boolean }) {
+  const items = LOG_ITEMS.filter(item => item.key !== 'config' || isAdmin)
+  const [active, open] = useSubsection(items)
+  return (
+    <>
+      <Subnav label="Log sections" items={items} active={active} onOpen={open} />
+      {active === 'events' && <LogViewer kind="events" deviceId={deviceId} />}
+      {active === 'syslog' && <LogViewer kind="syslog" deviceId={deviceId} emptyHelp={<SyslogHelp isAdmin={isAdmin} />} />}
+      {active === 'alerts' && <LogViewer kind="alerts" deviceId={deviceId} />}
+      {active === 'config' && <div className="grid"><ConfigBackupOrHelp deviceId={deviceId} /></div>}
+    </>
+  )
+}
+
+function ConfigBackupOrHelp({ deviceId }: { deviceId: string }) {
+  return <ConfigBackup deviceId={deviceId} showWhenOff />
+}
+
 export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }: { canWrite: boolean; canPoll: boolean; canMaintain: boolean; canAck: boolean; isAdmin: boolean }) {
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -125,15 +154,15 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const vlans = entityList.filter(e => e.kind === 'vlan')
   const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind))
   const tabs = [
-    { key: 'overview', label: 'Overview', show: true },
-    { key: 'graphs', label: 'Graphs', show: true },
-    { key: 'health', label: 'Health', show: has(HEALTH_KINDS) },
-    { key: 'ports', label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' },
-    { key: 'vlans', label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
-    { key: 'network', label: 'Routing and more', show: hasNetwork },
-    { key: 'inventory', label: 'Inventory', show: has(INVENTORY_KINDS) },
-    { key: 'logs', label: 'Logs', show: true },
-    { key: 'alerts', label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },
+    { key: 'overview', label: 'Overview', icon: LayoutDashboard, show: true },
+    { key: 'graphs', label: 'Graphs', icon: ChartLine, show: true },
+    { key: 'health', label: 'Health', icon: HeartPulse, show: has(HEALTH_KINDS) },
+    { key: 'ports', icon: EthernetPort, label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' },
+    { key: 'vlans', icon: Layers, label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
+    { key: 'network', label: 'Routing and more', icon: Route, show: hasNetwork },
+    { key: 'inventory', label: 'Inventory', icon: Package, show: has(INVENTORY_KINDS) },
+    { key: 'logs', label: 'Logs', icon: ScrollText, show: true },
+    { key: 'alerts', icon: Bell, label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },
   ].filter(t => t.show)
   const active = tabs.some(t => t.key === tab) ? tab : 'overview'
   const openPort = (portId: string) => navigate(portPath(id, portId))
@@ -150,7 +179,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
           <DeviceStatus device={d} />
         </div>
         <div className="device-actions">
-          <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>
+          {portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
           {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           {canMaintain && (d.maintenance_until
@@ -165,7 +194,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         </div>
       </header>
       <nav className="device-tabs" aria-label="Device sections">
-        {tabs.map(t => <button type="button" key={t.key} aria-current={t.key === active ? 'page' : undefined} onClick={() => openTab(t.key)}>{t.label}</button>)}
+        {tabs.map(t => <button type="button" key={t.key} aria-current={t.key === active ? 'page' : undefined} onClick={() => openTab(t.key)}><t.icon size={15} aria-hidden="true" />{t.label}</button>)}
       </nav>
       {d.maintenance_until && <div className="warn" style={{ marginBottom: 14 }} role="status">In maintenance until {new Date(d.maintenance_until).toLocaleString()}. New alerts and notifications are held.</div>}
       {(d.status === 'down' || d.status === 'snmp_down') && <div className="notice" role="alert">{d.status_reason || 'The device is not responding.'}</div>}
@@ -204,12 +233,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}
 
-      {active === 'logs' && (
-        <div className="grid">
-          <section className="panel s12"><h2 className="panel-title">Events</h2><EventLog events={events.data ?? []} /></section>
-          {isAdmin && <ConfigBackup deviceId={d.id} />}
-        </div>
-      )}
+      {active === 'logs' && <DeviceLogs deviceId={d.id} isAdmin={isAdmin} />}
 
       {active === 'alerts' && (
         <div className="grid">

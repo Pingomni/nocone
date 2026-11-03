@@ -836,3 +836,170 @@ func TestMaintenanceWindowsHoldTheirDevices(t *testing.T) {
 		t.Errorf("a viewer planned a window: %d", status)
 	}
 }
+
+func TestLogsSearchPageAndStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.109","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.110","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	otherDevice := body[strings.Index(body, `"id":"`)+6:]
+	otherDevice = otherDevice[:strings.Index(otherDevice, `"`)]
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		for i, e := range []struct {
+			device, severity, message string
+			age                       time.Duration
+		}{
+			{id, "warning", "Port ether1 speed changed from 1000 Mb/s to 100 Mb/s", time.Minute},
+			{id, "critical", "Device stopped responding", 2 * time.Minute},
+			{id, "warning", "MAC changed: 10.0.0.5: aa to bb", 3 * time.Minute},
+			{id, "good", "Device is back up", 48 * time.Hour},
+			{id, "warning", "Use is 100% now", 4 * time.Minute},
+			{otherDevice, "warning", "Port on another device changed", time.Minute},
+		} {
+			if _, err := tx.Exec(ctx, `INSERT INTO device_events (tenant_id, device_id, severity, message, at) VALUES ($1, $2, $3, $4, $5)`, tenant, e.device, e.severity, e.message, now.Add(-e.age).Add(time.Duration(i)*time.Millisecond)); err != nil {
+				return err
+			}
+		}
+		var rule string
+		if err := tx.QueryRow(ctx, `INSERT INTO alert_rules (tenant_id, name, kind, severity) VALUES ($1, 'Log test', 'device_down', 'critical') RETURNING id::text`, tenant).Scan(&rule); err != nil {
+			return err
+		}
+		for i, state := range []string{"firing", "resolved", "pending"} {
+			at := now.Add(-time.Duration(i+1) * time.Hour)
+			var resolved *time.Time
+			if state == "resolved" {
+				resolved = &now
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO alerts (tenant_id, rule_id, device_id, entity_key, state, severity, message, started_at, fired_at, resolved_at) VALUES ($1, $2, $3, $4, $5, 'critical', $6, $7, $7, $8)`, tenant, rule, id, state, state, "alert "+state, at, resolved); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type page struct {
+		Total int `json:"total"`
+		Items []struct {
+			Message  string `json:"message"`
+			Category string `json:"category"`
+		} `json:"items"`
+	}
+	get := func(session *http.Cookie, path string) page {
+		t.Helper()
+		status, body := call(t, http.MethodGet, base+path, "", session)
+		if status != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, status, body)
+		}
+		var out page
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	deviceFilter := "&device=" + id
+	if got := get(admin, "/logs/events?limit=2"+deviceFilter); got.Total != 5 || len(got.Items) != 2 || got.Items[0].Message != "Port ether1 speed changed from 1000 Mb/s to 100 Mb/s" || got.Items[0].Category != "port" {
+		t.Errorf("first page: %+v", got)
+	}
+	if got := get(admin, "/logs/events?limit=2&offset=2"+deviceFilter); got.Total != 5 || len(got.Items) != 2 || got.Items[0].Message != "MAC changed: 10.0.0.5: aa to bb" || got.Items[0].Category != "network" {
+		t.Errorf("second page: %+v", got)
+	}
+	if got := get(admin, "/logs/events?category=availability"+deviceFilter); got.Total != 2 {
+		t.Errorf("category: %+v", got)
+	}
+	if got := get(admin, "/logs/events?severity=critical"+deviceFilter); got.Total != 1 {
+		t.Errorf("severity: %+v", got)
+	}
+	if got := get(admin, "/logs/events?q=SPEED"+deviceFilter); got.Total != 1 {
+		t.Errorf("search: %+v", got)
+	}
+	// A percent sign is looked for as itself, not as a wildcard.
+	if got := get(admin, "/logs/events?q="+neturl.QueryEscape("100%")+deviceFilter); got.Total != 1 || got.Items[0].Message != "Use is 100% now" {
+		t.Errorf("literal percent: %+v", got)
+	}
+	from := now.Add(-24 * time.Hour).UTC().Format(time.RFC3339)
+	if got := get(admin, "/logs/events?from="+from+deviceFilter); got.Total != 4 {
+		t.Errorf("from: %+v", got)
+	}
+	if got := get(admin, "/logs/events?to="+from+deviceFilter); got.Total != 1 {
+		t.Errorf("to: %+v", got)
+	}
+	if got := get(admin, "/logs/events?limit=100"); got.Total != 6 {
+		t.Errorf("every device: %+v", got)
+	}
+	if got := get(admin, "/logs/alerts?limit=100"+deviceFilter); got.Total != 2 {
+		t.Errorf("alerts without pending ones: %+v", got)
+	}
+	if got := get(admin, "/logs/alerts?state=resolved"+deviceFilter); got.Total != 1 || got.Items[0].Message != "alert resolved" {
+		t.Errorf("alert state: %+v", got)
+	}
+	if got := get(admin, "/logs/alerts?q="+neturl.QueryEscape("50%")+deviceFilter); got.Total != 0 {
+		t.Errorf("alert literal percent: %+v", got)
+	}
+	if got := get(admin, "/logs/syslog?limit=10"+deviceFilter); got.Total != 0 {
+		t.Errorf("syslog: %+v", got)
+	}
+	for _, bad := range []string{"/logs/events?severity=x", "/logs/events?category=x", "/logs/events?device=x", "/logs/events?from=yesterday", "/logs/alerts?state=x", "/logs/syslog?device=x"} {
+		if status, _ := call(t, http.MethodGet, base+bad, "", admin); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, status)
+		}
+	}
+	if err := auth.CreateUser(ctx, pool, "Logs other", "logs-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "logs-other", "correct horse battery")
+	for _, path := range []string{"/logs/events?limit=100", "/logs/events?device=" + id, "/logs/alerts?device=" + id, "/logs/syslog?device=" + id} {
+		if got := get(other, path); got.Total != 0 {
+			t.Errorf("%s across tenants: %+v", path, got)
+		}
+	}
+
+	// Settings: keeping syslog is each tenant's choice, and listening on a port is the installation's.
+	if status, body := call(t, http.MethodPut, base+"/settings", `{"default_poll_interval_s":60,"syslog_retention_days":14,"syslog_keep_severity":5}`, admin); status != http.StatusOK || !strings.Contains(body, `"syslog_retention_days":14`) {
+		t.Errorf("tenant settings %d %s", status, body)
+	}
+	for _, bad := range []string{`{"default_poll_interval_s":60,"syslog_retention_days":0}`, `{"default_poll_interval_s":60,"syslog_keep_severity":9}`} {
+		if status, _ := call(t, http.MethodPut, base+"/settings", bad, admin); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, status)
+		}
+	}
+	if status, _ := call(t, http.MethodPut, base+"/settings", `{"default_poll_interval_s":60}`, admin); status != http.StatusOK {
+		t.Errorf("reset: %d", status)
+	}
+	listeners := `{"udp_enabled":true,"udp_port":1514,"tcp_enabled":false,"tcp_port":1514}`
+	if status, _ := call(t, http.MethodPut, base+"/platform/syslog", listeners, admin); status != http.StatusForbidden {
+		t.Errorf("a tenant's administrator changed listeners: %d", status)
+	}
+	if err := auth.SetPlatformAdmin(ctx, pool, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := call(t, http.MethodPut, base+"/platform/syslog", `{"udp_port":0,"tcp_port":514}`, admin); status != http.StatusBadRequest {
+		t.Errorf("bad port: %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodPut, base+"/platform/syslog", listeners, admin); status != http.StatusNoContent {
+		t.Errorf("listeners: %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodGet, base+"/platform/syslog", "", admin); status != http.StatusOK || !strings.Contains(body, `"udp_port":1514`) {
+		t.Errorf("read listeners %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodPut, base+"/platform/syslog", `{"udp_port":514,"tcp_port":514}`, admin); status != http.StatusNoContent {
+		t.Errorf("reset listeners: %d", status)
+	}
+}

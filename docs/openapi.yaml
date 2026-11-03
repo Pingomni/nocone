@@ -175,6 +175,12 @@ paths:
   /settings:
     get: {summary: "This tenant's settings (administrators)", responses: {'200': {description: OK}}}
     put: {summary: "Change organization name, default poll interval, idle timeout, required two-factor sign-in and history kept (administrators)", responses: {'200': {description: Saved}}}
+  /platform/syslog:
+    get: {summary: "Syslog listener settings, and what this server is doing, including addresses being ignored (platform administrators)", responses: {'200': {description: OK}}}
+    put: {summary: "Turn syslog listeners on or off, or change their ports. Applied within seconds (platform administrators)", responses: {'204': {description: Saved}}}
+  /logs/events: {get: {summary: "A page of the event log, with its total. Filter by device, q, severity, category, from and to", responses: {'200': {description: OK}}}}
+  /logs/syslog: {get: {summary: "A page of syslog, with its total. Filter by device, q, severity (this and worse), from and to", responses: {'200': {description: OK}}}}
+  /logs/alerts: {get: {summary: "A page of the alert log, with its total. Filter by device, q, severity, state, from and to", responses: {'200': {description: OK}}}}
   /platform/settings: {get: {summary: "How this installation is configured, without secrets (platform administrators)", responses: {'200': {description: OK}}}}
   /platform/tenants/{tenantID}/suspend: {post: {summary: "Stop a tenant: no sign-in, polling, alerts or notifications. Keeps its data (platform administrators)", parameters: [{name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Suspended}}}}
   /platform/tenants/{tenantID}/resume: {post: {summary: Restart a suspended tenant (platform administrators), parameters: [{name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Resumed}}}}

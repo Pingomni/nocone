@@ -1,11 +1,11 @@
 import { VendorLogo } from '../components/VendorLogo'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
-import type { DeviceEvent, DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
+import type { DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
 
 const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 
@@ -54,45 +54,6 @@ export function Ports() {
             </table>
           </div>
         )}
-      </section>
-    </>
-  )
-}
-
-export function EventLog() {
-  usePageTitle('Events')
-  const events = useInfiniteQuery({
-    queryKey: ['all-events'],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) => api.get<DeviceEvent[]>(`/events?before=${pageParam}`),
-    getNextPageParam: last => (last.length === 100 ? last[last.length - 1].id : undefined),
-    refetchInterval: 30_000,
-  })
-  const list = events.data?.pages.flat() ?? []
-  return (
-    <>
-      <div className="head"><h1>Events<span className="sub">What changed on your devices.</span></h1></div>
-      <section className="card">
-        {events.isError && <div className="notice" role="alert">{events.error.message}</div>}
-        {events.isSuccess && list.length === 0 && <p className="dim">Nothing has happened yet.</p>}
-        {list.length > 0 && (
-          <div className="tbl">
-            <table>
-              <thead><tr><th>When</th><th>Severity</th><th>Device</th><th>Event</th></tr></thead>
-              <tbody>
-                {list.map(e => (
-                  <tr key={e.id}>
-                    <td className="nw">{new Date(e.at).toLocaleString()}</td>
-                    <td><Status kind={e.severity}>{e.severity === 'good' ? 'Recovered' : e.severity.charAt(0).toUpperCase() + e.severity.slice(1)}</Status></td>
-                    <td className="nw"><Link to={`/devices/${e.device_id}`}>{e.device_name}</Link></td>
-                    <td>{e.message}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {events.hasNextPage && <div style={{ marginTop: 12 }}><button className="btn" disabled={events.isFetchingNextPage} onClick={() => events.fetchNextPage()}>Load older</button></div>}
       </section>
     </>
   )

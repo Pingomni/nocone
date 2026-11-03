@@ -495,3 +495,37 @@ select.btn{appearance:auto}
 .location-device td:first-child{padding-left:22px}
 .form.maintenance-form{max-width:900px}
 .maintenance-form input{min-width:0;box-sizing:border-box;width:100%}
+
+/* Icons */
+.menu-button svg:not(.chevron),.top .nav a.nav-link svg{flex:none;opacity:.85}
+.top .menu-list a,.menu-list>button{display:flex;align-items:center;gap:9px}
+.top .menu-list a svg,.menu-list>button svg{flex:none;color:var(--ink2)}
+.top .menu-list a.active svg{color:var(--accent)}
+.settings-nav a{display:flex;align-items:center;gap:9px}
+.settings-nav a svg{flex:none;opacity:.8}
+.settings-nav a.active svg{color:var(--accent);opacity:1}
+.device-tabs button{display:inline-flex;align-items:center;gap:6px}
+.device-tabs button[aria-current] svg{color:var(--accent)}
+.device-subnav button{display:inline-flex;align-items:center;gap:6px}
+/* Logs */
+.log-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.log-search{flex:1 1 240px;min-width:180px}
+.log-date{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2)}
+.log-empty{padding:14px 2px}
+.log-table td{vertical-align:top;font-size:13px}
+.log-message{overflow-wrap:anywhere;min-width:280px}
+.mono-soft{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.log-pages{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px}
+.pager{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px}
+.pager button{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 7px;border:0;border-radius:6px;background:transparent;color:var(--ink2);font:inherit;font-size:13px;cursor:pointer}
+.pager button:hover:not(:disabled){background:var(--raise);color:var(--ink)}
+.pager button:disabled{opacity:.35;cursor:default}
+.pager button[aria-current]{background:var(--accent-wash);color:var(--ink);font-weight:600}
+.pager .dim{padding:0 4px}
+.settings-after{margin-top:14px}
+.settings-sub{margin:12px 0 5px;font-size:13px;font-weight:600}
+.syslog-listener{display:grid;grid-template-columns:170px 150px minmax(0,1fr);gap:12px;align-items:center;padding:6px 0}
+.syslog-listener .field{display:flex;align-items:center;gap:8px;margin:0}
+.syslog-listener .check{margin:0}
+@media (max-width:640px){.syslog-listener{grid-template-columns:minmax(0,1fr)}}
+.syslog-listener .input{min-width:90px;box-sizing:border-box}

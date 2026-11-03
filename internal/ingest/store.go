@@ -141,3 +141,48 @@ func likePattern(query string) string {
 	}
 	return out + "%"
 }
+
+// LogSearch narrows a page of syslog.
+type LogSearch struct {
+	DeviceID    string
+	Query       string
+	MaxSeverity int
+	From, To    *time.Time
+	Limit       int
+	Offset      int
+}
+
+// maxCounted stops a count over a huge table taking longer than the search it describes.
+const maxCounted = 100000
+
+// SearchLogPage returns a page of messages, newest first, and how many match, up to maxCounted.
+func SearchLogPage(ctx context.Context, pool *pgxpool.Pool, tenantID string, f LogSearch) ([]LogEntry, int, error) {
+	out := []LogEntry{}
+	total := 0
+	const match = `m.severity <= $1 AND ($2 = '' OR m.device_id = NULLIF($2, '')::uuid)
+		AND ($3 = '' OR m.message ILIKE $3 OR m.app ILIKE $3)
+		AND ($4::timestamptz IS NULL OR m.at >= $4) AND ($5::timestamptz IS NULL OR m.at <= $5)`
+	err := db.InTenant(ctx, pool, tenantID, func(tx pgx.Tx) error {
+		args := []any{f.MaxSeverity, f.DeviceID, likePattern(f.Query), f.From, f.To}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM syslog_messages m WHERE `+match+` LIMIT $6) c`, append(args, maxCounted)...).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT m.id, m.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), m.severity, m.facility, m.app, m.message, m.at
+			FROM syslog_messages m JOIN devices d ON d.id = m.device_id
+			WHERE `+match+` ORDER BY m.at DESC, m.id DESC LIMIT $6 OFFSET $7`, append(args, f.Limit, f.Offset)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e LogEntry
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Severity, &e.Facility, &e.App, &e.Message, &e.At); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, total, err
+}

@@ -1,9 +1,14 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/ingest"
 )
 
 // ServerSettings is what the settings page shows. It holds no secrets or addresses of other
@@ -56,4 +61,16 @@ func (s *Server) handleSaveTenantSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) auditSettings(r *http.Request, username string, settings ingest.ListenerSettings) {
+	user := userFrom(r.Context())
+	err := db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
+		return auth.Audit(r.Context(), tx, user.TenantID, user.ID, username, "settings.syslog_listeners", "syslog", clientOf(r).IP, map[string]any{
+			"udp_enabled": settings.UDPEnabled, "udp_port": settings.UDPPort, "tcp_enabled": settings.TCPEnabled, "tcp_port": settings.TCPPort,
+		})
+	})
+	if err != nil {
+		slog.Error("audit syslog settings", "error", err)
+	}
 }

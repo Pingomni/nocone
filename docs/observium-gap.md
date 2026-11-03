@@ -25,6 +25,14 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 | MAC accounting | No | 3 |
 | ADSL and PAgP port details | No | 3 |
 
+## Logs
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| Event log, syslog and alert log, with filters and pages | Yes | |
+| ARP and MAC change events | Yes, for changes of address only | |
+| Syslog listeners from settings | Yes | |
+
 ## Alerting
 
 | Feature | NOCOne | Priority |

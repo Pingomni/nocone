@@ -1,3 +1,4 @@
+import { Bell, BellRing, ChartLine, Globe, History, Network, Table2, Waypoints, Zap } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
@@ -14,11 +15,11 @@ import { deviceName, type Alert, type Device, type DeletedPort, type DeviceEvent
 import { AlertTable } from './Alerts'
 
 const BASE_TABS = [
-  { key: 'graphs', label: 'Graphs' },
-  { key: 'live', label: 'Real time' },
-  { key: 'alerts', label: 'Alerts' },
-  { key: 'alert-log', label: 'Alert log' },
-  { key: 'events', label: 'Events' },
+  { key: 'graphs', label: 'Graphs', icon: ChartLine },
+  { key: 'live', label: 'Real time', icon: Zap },
+  { key: 'alerts', label: 'Alerts', icon: Bell },
+  { key: 'alert-log', label: 'Alert log', icon: BellRing },
+  { key: 'events', label: 'Events', icon: History },
 ]
 
 // What's known about each port is held under its name, in whichever attribute the profile uses.
@@ -60,10 +61,10 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const neighbours = mine('neighbour')
   const TABS = [
     ...BASE_TABS.filter(t => !gone || t.key !== 'live'),
-    ...(addresses.length ? [{ key: 'addresses', label: 'IP addresses' }] : []),
-    ...(arp.length ? [{ key: 'arp', label: 'ARP' }] : []),
-    ...(fdb.length ? [{ key: 'fdb', label: 'MAC addresses' }] : []),
-    ...(neighbours.length ? [{ key: 'neighbours', label: 'Neighbours' }] : []),
+    ...(addresses.length ? [{ key: 'addresses', label: 'IP addresses', icon: Globe }] : []),
+    ...(arp.length ? [{ key: 'arp', label: 'ARP', icon: Waypoints }] : []),
+    ...(fdb.length ? [{ key: 'fdb', label: 'MAC addresses', icon: Table2 }] : []),
+    ...(neighbours.length ? [{ key: 'neighbours', label: 'Neighbours', icon: Network }] : []),
   ]
   const tab = TABS.some(t => t.key === params.get('tab')) ? (params.get('tab') as string) : 'graphs'
   const metric = (kind: string) => `/devices/${id}/metrics?kind=${kind}&port=${port.id}`
@@ -103,7 +104,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
       <nav className="device-tabs" aria-label="Port sections">
         {TABS.map(t => {
           const count = t.key === 'alerts' ? openAlerts.length : 0
-          return <button type="button" key={t.key} aria-current={t.key === tab ? 'page' : undefined} onClick={() => setParams({ tab: t.key })}>{t.label}{count > 0 ? ` (${count})` : ''}</button>
+          return <button type="button" key={t.key} aria-current={t.key === tab ? 'page' : undefined} onClick={() => setParams({ tab: t.key })}><t.icon size={15} aria-hidden="true" />{t.label}{count > 0 ? ` (${count})` : ''}</button>
         })}
       </nav>
       {tab === 'graphs' && (

@@ -223,3 +223,52 @@ func (s *Store) ForgetDeletedPort(ctx context.Context, user auth.User, ip, devic
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "port.forget", name, ip, map[string]any{"device": deviceID})
 	})
 }
+
+// EventSearch narrows a page of the event log.
+type EventSearch struct {
+	DeviceID string
+	Query    string
+	Severity string
+	Category string
+	From, To *time.Time
+	Limit    int
+	Offset   int
+}
+
+// LoggedEvent is an event with what kind of thing it was.
+type LoggedEvent struct {
+	Event
+	Category string `json:"category"`
+}
+
+// SearchEvents returns a page of events, newest first, and how many match.
+func (s *Store) SearchEvents(ctx context.Context, tenantID string, f EventSearch) ([]LoggedEvent, int, error) {
+	out := []LoggedEvent{}
+	total := 0
+	const match = `($1 = '' OR e.device_id = NULLIF($1, '')::uuid) AND ($2 = '' OR e.message ILIKE $2)
+		AND ($3 = '' OR e.severity = $3) AND ($4 = '' OR e.category = $4)
+		AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at <= $6)`
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		args := []any{f.DeviceID, likePattern(f.Query), f.Severity, f.Category, f.From, f.To}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_events e WHERE `+match, args...).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT e.id, e.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), e.severity, e.message, e.at, e.category
+			FROM device_events e JOIN devices d ON d.id = e.device_id
+			WHERE `+match+` ORDER BY e.at DESC, e.id DESC LIMIT $7 OFFSET $8`, append(args, f.Limit, f.Offset)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e LoggedEvent
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Severity, &e.Message, &e.At, &e.Category); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	return out, total, err
+}

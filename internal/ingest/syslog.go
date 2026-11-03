@@ -231,6 +231,13 @@ type Syslog struct {
 	Received atomic.Int64
 	Dropped  atomic.Int64
 	Unknown  atomic.Int64
+	Filtered atomic.Int64
+
+	keepMu sync.RWMutex
+	keep   map[string]int
+
+	ignoredMu sync.Mutex
+	ignored   map[string]*IgnoredSource
 }
 
 // NewSyslog creates a Syslog receiver.
@@ -243,10 +250,16 @@ func (s *Syslog) accept(ctx context.Context, sourceIP string, line []byte, now t
 	ref, ok := s.resolver.lookup(ctx, sourceIP)
 	if !ok {
 		s.Unknown.Add(1)
+		s.noteIgnored(sourceIP, now)
+		return
+	}
+	msg := Parse(line, now)
+	if !s.keeps(ref.tenantID, msg.Severity) {
+		s.Filtered.Add(1)
 		return
 	}
 	select {
-	case s.queue <- queued{ref: ref, source: sourceIP, msg: Parse(line, now)}:
+	case s.queue <- queued{ref: ref, source: sourceIP, msg: msg}:
 	default:
 		s.Dropped.Add(1) // losing messages is better than the whole server falling over
 	}

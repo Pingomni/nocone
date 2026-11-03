@@ -231,8 +231,9 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
 	start(cfg.Roles["checks"], func() { checker.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
+	var syslogManager *ingest.Manager
 	if cfg.Roles["ingest"] {
-		startIngest(ctx, cfg, pool, box, &workers)
+		syslogManager = startIngest(ctx, cfg, pool, box, &workers)
 	}
 	if !cfg.Roles["api"] {
 		slog.Info("worker started without the API", "roles", cfg.Roles)
@@ -243,6 +244,7 @@ func runServer(ctx context.Context) error {
 	apiServer.TrustProxies(cfg.TrustedProxies)
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)
+	apiServer.UseSyslogManager(syslogManager)
 	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
 	finder := discovery.New(ctx, pool, devices, poller.Test)
 	defer finder.Wait()
@@ -317,7 +319,7 @@ func runServer(ctx context.Context) error {
 	return srv.Shutdown(shutdown)
 }
 
-func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, workers *sync.WaitGroup) {
+func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, workers *sync.WaitGroup) *ingest.Manager {
 	resolver := ingest.NewResolver(pool)
 	syslog := ingest.NewSyslog(pool, resolver)
 	serve := func(name string, run func() error) {
@@ -329,29 +331,34 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 			}
 		}()
 	}
-	if cfg.SyslogUDP != "" || cfg.SyslogTCP != "" || cfg.SyslogTLS != "" {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			syslog.Writer(ctx)
-		}()
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			ticker := time.NewTicker(time.Hour)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					if err := ingest.DropOldPartitions(ctx, pool, 30*24*time.Hour, time.Now()); err != nil && ctx.Err() == nil {
-						slog.Error("drop old syslog", "error", err)
-					}
+	// The writer and clean-up always run, as listeners can be turned on from the settings page.
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		syslog.Writer(ctx)
+	}()
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := ingest.PruneSyslog(ctx, pool, time.Now()); err != nil && ctx.Err() == nil {
+					slog.Error("prune syslog", "error", err)
 				}
 			}
-		}()
-	}
+		}
+	}()
+	manager := ingest.NewManager(pool, syslog, cfg.SyslogUDP, cfg.SyslogTCP)
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		manager.Run(ctx)
+	}()
 	if cfg.FlowListen != "" {
 		collector := flow.NewCollector(pool, resolver.Lookup)
 		serve("flows", func() error { return collector.Serve(ctx, cfg.FlowListen) })
@@ -392,6 +399,7 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 		traps := ingest.NewTraps(pool, box, resolver)
 		serve("traps", func() error { return traps.Serve(ctx, cfg.TrapListen) })
 	}
+	return manager
 }
 
 func cleanupLoop(ctx context.Context, svc *auth.Service) {

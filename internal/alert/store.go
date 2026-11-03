@@ -454,3 +454,48 @@ func capitalize(s string) string {
 	}
 	return s
 }
+
+// LogSearch narrows a page of the alert log.
+type LogSearch struct {
+	DeviceID string
+	Query    string
+	Severity string
+	State    string
+	From, To *time.Time
+	Limit    int
+	Offset   int
+}
+
+// SearchLog returns a page of alerts of any state, newest first, and how many match.
+func (s *Store) SearchLog(ctx context.Context, tenantID string, f LogSearch) ([]Alert, int, error) {
+	out := []Alert{}
+	total := 0
+	const match = `a.state <> 'pending' AND ($1 = '' OR a.device_id = NULLIF($1, '')::uuid) AND ($2 = '' OR a.message ILIKE $2)
+		AND ($3 = '' OR a.severity = $3) AND ($4 = '' OR a.state = $4)
+		AND ($5::timestamptz IS NULL OR COALESCE(a.fired_at, a.started_at) >= $5) AND ($6::timestamptz IS NULL OR COALESCE(a.fired_at, a.started_at) <= $6)`
+	pattern := ""
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pattern = "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+	}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		args := []any{f.DeviceID, pattern, f.Severity, f.State, f.From, f.To}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM alerts a WHERE `+match, args...).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT `+alertColumns+` FROM alerts a JOIN alert_rules r ON r.id = a.rule_id LEFT JOIN devices d ON d.id = a.device_id
+			WHERE `+match+` ORDER BY COALESCE(a.fired_at, a.started_at) DESC, a.id LIMIT $7 OFFSET $8`, append(args, f.Limit, f.Offset)...)
+		if err != nil {
+			return err
+		}
+		list, err := scanAlerts(rows)
+		if err != nil {
+			return err
+		}
+		if list != nil {
+			out = list
+		}
+		return nil
+	})
+	return out, total, err
+}
