@@ -1,4 +1,5 @@
 import { ConfigBackup } from '../components/ConfigBackup'
+import { PortHeatmap } from '../components/PortHeatmap'
 import { StreamingTelemetry } from '../components/StreamingTelemetry'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -113,6 +114,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
             <div className="chart"><UPlotChart data={portTraffic.data} colors={['--series-1', '--series-2']} fmt={bits} area showPercentile label={`Traffic on port ${selected.name}`} /></div>
           </Card>
         )}
+        <PortHeatmap ports={portList} onSelect={setSelectedPort} />
         <Card className="s12" title="Ports" note={`${count(portList.length)}, busiest first. Select a port to see its graph.`}>
           {portList.length === 0 ? <p className="dim">No ports found yet.</p> : (
             <div className="tbl">

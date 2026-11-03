@@ -90,6 +90,7 @@ paths:
   /reports/billing:
     get: {summary: "95th percentile billing report. Use format=csv for a file", responses: {'200': {description: Success}}}
   /overview: {get: {summary: Network summary, responses: {'200': {description: OK}}}}
+  /overview/alert-history: {get: {summary: "Alerts that started firing in each of the last 12 two-hour periods, by severity", responses: {'200': {description: OK}}}}
   /overview/traffic: {get: {summary: Total traffic over time, parameters: [{$ref: '#/components/parameters/range'}], responses: {'200': {description: 'Times and series'}}}}
   /devices:
     get: {summary: List devices (paged), parameters: [{$ref: '#/components/parameters/limit'}, {$ref: '#/components/parameters/offset'}], responses: {'200': {description: OK}}}

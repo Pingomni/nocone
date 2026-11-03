@@ -150,6 +150,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Inventory and event log pages
 - [~] Device add, edit and delete. A settings page shows how the installation is set up, for platform administrators. It's read-only: changes go in the configuration file
 - [x] Customisable personal dashboards
+- [x] Charts: uPlot for every time series, ECharts for alert history, port use, flow diagrams and downtime, Cytoscape for the network map, and react-grid-layout for My dashboard. ECharts downloads only on pages that use it
 
 ### Alerting
 - [~] State machine done, with 11 fixed rule kinds. Free-form `expr` rules were [decided against for now](docs/decisions/001-storage-and-messaging.md)

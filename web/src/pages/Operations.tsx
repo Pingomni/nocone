@@ -1,3 +1,5 @@
+import { AlertsRaisedBody } from '../components/AlertsRaised'
+import { DowntimeChart } from '../components/DowntimeChart'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
@@ -355,6 +357,7 @@ export function Reports({ isAdmin }: { isAdmin: boolean }) {
         {report.isPending && <p role="status">Building the report…</p>}
         {report.isError && <div className="notice" role="alert">{report.error.message}</div>}
         {report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
+        {kind === 'availability' && !!report.data?.rows.length && <DowntimeChart rows={report.data.rows} days={Number(days)} />}
         {!!report.data?.rows.length && (
           <div className="tbl"><table>
             <thead><tr>{report.data.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
@@ -371,6 +374,7 @@ export function Reports({ isAdmin }: { isAdmin: boolean }) {
 const WIDGETS: Record<string, { title: string; w: number; h: number }> = {
   traffic: { title: 'Traffic', w: 8, h: 9 },
   alerts: { title: 'Active alerts', w: 12, h: 7 },
+  alert_history: { title: 'Alerts raised', w: 4, h: 9 },
   events: { title: 'Recent events', w: 4, h: 9 },
   ports: { title: 'Busiest ports', w: 6, h: 8 },
   down: { title: 'Devices down', w: 6, h: 8 },
@@ -385,6 +389,7 @@ function Widget({ type, range }: { type: string; range: Range }) {
   const checks = useQuery({ queryKey: ['checks'], queryFn: () => api.get<ServiceCheck[]>('/checks'), refetchInterval: 15_000, enabled: enabled('checks') })
   let body: ReactNode = null
   if (type === 'traffic') body = <div className="fill-chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label="Traffic over time" /></div>
+  if (type === 'alert_history') body = <div className="fill-chart"><AlertsRaisedBody /></div>
   if (type === 'alerts') body = alerts.data?.length ? <AlertTable alerts={alerts.data} canAck={false} /> : <p className="dim">Nothing needs attention.</p>
   if (type === 'events') body = <Events events={overview.data?.events ?? []} showDevice />
   if (type === 'ports') {

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { FlowDiagram } from './FlowDiagram'
 import { Card } from './ui'
 import { api } from '../lib/api'
 import { count } from '../lib/format'
@@ -33,6 +34,7 @@ export function TopTalkers({ deviceId }: { deviceId?: string }) {
     }>
       {flows.isError && <div className="notice" role="alert">{flows.error.message}</div>}
       {flows.data?.length === 0 && <p className="dim">No flows in this time range.</p>}
+      {!!flows.data?.length && <FlowDiagram flows={flows.data} size={size} />}
       {!!flows.data?.length && (
         <div className="tbl">
           <table>

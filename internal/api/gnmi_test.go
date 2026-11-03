@@ -207,3 +207,73 @@ func TestFleetFlowsAddUpDevicesAndStayInTenant(t *testing.T) {
 		t.Fatalf("expected one row of 150 bytes, without the other tenant's: %s", body)
 	}
 }
+
+func TestAlertHistoryCountsBySeverityAndStaysInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if err := auth.CreateUser(ctx, pool, "Other", "history-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "history-other", "correct horse battery")
+	var tenant, otherTenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'history-other'`).Scan(&otherTenant); err != nil {
+		t.Fatal(err)
+	}
+	add := func(session *http.Cookie, host, tenantID, severity string, age time.Duration, key string) {
+		t.Helper()
+		status, body := call(t, http.MethodPost, base+"/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"c"}}`, session)
+		if status != http.StatusCreated && status != http.StatusConflict {
+			t.Fatalf("device %d %s", status, body)
+		}
+		err := db.InTenant(ctx, pool, tenantID, func(tx pgx.Tx) error {
+			var rule, device string
+			if err := tx.QueryRow(ctx, `INSERT INTO alert_rules (tenant_id, name, kind, severity) VALUES ($1, $2, 'device_down', $3) RETURNING id::text`, tenantID, "history "+key, severity).Scan(&rule); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT id::text FROM devices WHERE host = $1`, host).Scan(&device); err != nil {
+				return err
+			}
+			at := time.Now().Add(-age)
+			_, err := tx.Exec(ctx, `INSERT INTO alerts (tenant_id, rule_id, device_id, entity_key, state, severity, message, started_at, fired_at, resolved_at) VALUES ($1, $2, $3, $4, 'resolved', $5, 'x', $6, $6, $6)`, tenantID, rule, device, key, severity, at)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(admin, "192.0.2.93", tenant, "critical", 0, "a")
+	add(admin, "192.0.2.93", tenant, "warning", 0, "b")
+	add(admin, "192.0.2.93", tenant, "serious", 0, "c")
+	add(admin, "192.0.2.93", tenant, "critical", 40*time.Hour, "too-old")
+	add(other, "192.0.2.94", otherTenant, "critical", 0, "d")
+
+	status, body := call(t, http.MethodGet, base+"/overview/alert-history", "", admin)
+	if status != http.StatusOK {
+		t.Fatalf("%d %s", status, body)
+	}
+	var buckets []AlertBucket
+	if err := json.Unmarshal([]byte(body), &buckets); err != nil {
+		t.Fatal(err)
+	}
+	if len(buckets) != 12 {
+		t.Fatalf("buckets: %d", len(buckets))
+	}
+	total := AlertBucket{}
+	for _, b := range buckets {
+		total.Critical += b.Critical
+		total.Serious += b.Serious
+		total.Warning += b.Warning
+	}
+	if total.Critical != 1 || total.Serious != 1 || total.Warning != 1 {
+		t.Fatalf("totals %+v from %s", total, body)
+	}
+	if last := buckets[11]; last.Critical != 1 || !last.At.Add(2*time.Hour).After(time.Now()) {
+		t.Fatalf("the newest period: %+v", last)
+	}
+}

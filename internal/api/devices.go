@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/checks"
+	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/flow"
@@ -33,6 +35,7 @@ var ranges = map[string]time.Duration{
 func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/overview", s.handleOverview)
 	r.Get("/overview/traffic", s.handleOverviewTraffic)
+	r.Get("/overview/alert-history", s.handleAlertBuckets)
 	r.Get("/devices", s.handleListDevices)
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
@@ -299,6 +302,62 @@ func (s *Server) writeRange(w http.ResponseWriter, r *http.Request, queries []me
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// AlertBucket counts the alerts that started firing in one period.
+type AlertBucket struct {
+	At       time.Time `json:"at"`
+	Warning  int       `json:"warning"`
+	Serious  int       `json:"serious"`
+	Critical int       `json:"critical"`
+}
+
+// alertBuckets is 12 periods of 2 hours. Periods with no alerts are included, so a quiet time shows as one.
+func alertBuckets(now time.Time) []AlertBucket {
+	const period = 2 * time.Hour
+	last := now.Truncate(period)
+	out := make([]AlertBucket, 12)
+	for i := range out {
+		out[i].At = last.Add(time.Duration(i-11) * period)
+	}
+	return out
+}
+
+func (s *Server) handleAlertBuckets(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r.Context())
+	buckets := alertBuckets(time.Now())
+	err := db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT severity, fired_at FROM alerts WHERE fired_at >= $1`, buckets[0].At)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var severity string
+			var at time.Time
+			if err := rows.Scan(&severity, &at); err != nil {
+				return err
+			}
+			index := int(at.Sub(buckets[0].At) / (2 * time.Hour))
+			if index < 0 || index >= len(buckets) {
+				continue
+			}
+			switch severity {
+			case "critical":
+				buckets[index].Critical++
+			case "serious":
+				buckets[index].Serious++
+			default:
+				buckets[index].Warning++
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		s.fail(w, "read alert history", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, buckets)
 }
 
 func (s *Server) handleOverviewTraffic(w http.ResponseWriter, r *http.Request) {

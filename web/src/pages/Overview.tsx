@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RangeSelect, type Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
+import { AlertsRaised } from '../components/AlertsRaised'
 import { Card, DeviceStatus, Events, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
@@ -48,9 +49,10 @@ export function Overview({ canWrite }: { canWrite: boolean }) {
         <Card className="s8" title="Traffic, all ports" note="Traffic that crosses two devices counts twice">
           <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label="Total traffic over time" /></div>
         </Card>
+        <AlertsRaised />
         <Card className="s4" title="Recent events"><Events events={o.events} showDevice /></Card>
 
-        <Card className="s6" title="Busiest ports" note="By current use of port speed">
+        <Card className="s4" title="Busiest ports" note="By current use of port speed">
           {o.busiest_ports.length === 0 ? <p className="dim">No port data yet.</p> : (
             <div className="bars">
               {o.busiest_ports.map(p => {
@@ -66,7 +68,7 @@ export function Overview({ canWrite }: { canWrite: boolean }) {
             </div>
           )}
         </Card>
-        <Card className="s6" title="Devices down" note={o.down.length ? count(o.down.length) : undefined}>
+        <Card className="s4" title="Devices down" note={o.down.length ? count(o.down.length) : undefined}>
           {o.down.length === 0 ? <p className="dim">All devices are responding.</p> : (
             <div className="tbl"><table><tbody>
               {o.down.map(d => <tr key={d.id}><td className="nw"><Link to={`/devices/${d.id}`}>{deviceName(d)}</Link></td><td><DeviceStatus device={d} /></td><td className="dim">{d.status_reason}</td></tr>)}
