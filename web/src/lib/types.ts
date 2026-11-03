@@ -1,4 +1,14 @@
+export interface Collector {
+  id: string
+  name: string
+  site: string
+  last_seen_at: string | null
+  created_at: string
+  devices: number
+}
+
 export interface Device {
+  collector_site: string
   id: string
   host: string
   port: number

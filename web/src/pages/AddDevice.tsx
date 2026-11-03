@@ -15,6 +15,7 @@ function DeviceForm({ existing }: { existing?: Device }) {
   const [interval, setIntervalValue] = useState(String(existing?.poll_interval_s ?? 60))
   const [replaceCreds, setReplaceCreds] = useState(!existing)
   const [parent, setParent] = useState(existing?.parent_id ?? '')
+  const [site, setSite] = useState(existing?.collector_site ?? '')
   const candidates = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: !!existing })
   const [version, setVersion] = useState<'1' | '2c' | '3'>(existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
   const [community, setCommunity] = useState('')
@@ -34,6 +35,7 @@ function DeviceForm({ existing }: { existing?: Device }) {
         display_name: name,
         poll_interval_s: Number(interval),
         force,
+        collector_site: site,
         parent_id: existing ? parent || null : undefined,
         snmp: !replaceCreds ? undefined : version !== '3'
           ? { version, community }
@@ -72,6 +74,9 @@ function DeviceForm({ existing }: { existing?: Device }) {
           <label className="field">Name <span className="hint">Optional. Uses the device's own name if empty.</span><input className="input" maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
           <label className="field">Poll every (s)<input className="input" required type="number" min={5} max={3600} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
         </div>
+        <label className="field">Remote site <span className="hint">Leave empty to poll from this server. Otherwise a collector at that site polls it, and tests it on its first poll.</span>
+          <input className="input" maxLength={128} spellCheck={false} value={site} onChange={e => setSite(e.target.value)} />
+        </label>
         {existing && (
           <label className="field">Depends on <span className="hint">If that device is down, alerts from this one are held, so you only hear about the real failure.</span>
             <select className="input" value={parent} onChange={e => setParent(e.target.value)}>

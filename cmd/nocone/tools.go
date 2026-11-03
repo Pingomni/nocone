@@ -6,12 +6,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/capture"
+	"github.com/Pingomni/nocone/internal/collector"
 	"github.com/Pingomni/nocone/internal/config"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
@@ -86,6 +88,38 @@ func runCapture(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("Wrote %d values to %s. Identifying details were replaced, but review the file before sharing it.\n", n, *outPath)
+	return nil
+}
+
+// runCollector needs no database, only an address for the server, and so suits a remote site.
+func runCollector(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("collector", flag.ContinueOnError)
+	server := flags.String("server", "", "NOCOne address, such as https://nocone.example.com")
+	spool := flags.String("spool", "/var/lib/nocone/spool", "directory for results waiting to be sent")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	token := os.Getenv("NOCONE_COLLECTOR_TOKEN")
+	if *server == "" || token == "" {
+		return errors.New("--server and the NOCONE_COLLECTOR_TOKEN environment variable are required")
+	}
+	address, err := url.Parse(*server)
+	if err != nil {
+		return fmt.Errorf("--server: %w", err)
+	}
+	if address.Scheme != "https" && !(address.Scheme == "http" && address.Hostname() == "127.0.0.1") {
+		return errors.New("--server must use https, because device credentials pass over this link")
+	}
+	library, err := profile.Load()
+	if err != nil {
+		return err
+	}
+	agent, err := collector.NewAgent(strings.TrimRight(*server, "/"), token, *spool, library, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Collector started.")
+	agent.Run(ctx)
 	return nil
 }
 

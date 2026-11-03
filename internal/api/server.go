@@ -25,6 +25,7 @@ import (
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/checks"
+	"github.com/Pingomni/nocone/internal/collector"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
@@ -50,6 +51,7 @@ type Server struct {
 	discovery    *discovery.Service
 	checks       *checks.Service
 	oidc         *auth.OIDC
+	sites        *collector.Store
 	profiles     *profile.Library
 	cookieSecure bool
 	ui           fs.FS
@@ -124,6 +126,11 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/login/verify", s.handleLoginVerify)
 		r.Get("/auth/options", s.handleAuthOptions)
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireCollector)
+			r.Post("/collector/claim", s.handleCollectorClaim)
+			r.Post("/collector/results", s.handleCollectorResults)
+		})
 		r.Get("/auth/oidc/start", s.handleOIDCStart)
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
 		r.Group(func(r chi.Router) {
@@ -363,7 +370,13 @@ func (s *Server) uiHandler() http.Handler {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	return decodeLargeJSON(w, r, dst)
+}
+
+// decodeLargeJSON reads a body whose size limit the caller has already set.
+func decodeLargeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {

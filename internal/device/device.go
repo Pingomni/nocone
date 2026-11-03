@@ -30,27 +30,29 @@ var (
 
 // Device is a monitored device as shown to users. Credentials are never part of it.
 type Device struct {
-	ID           string     `json:"id"`
-	Host         string     `json:"host"`
-	Port         int        `json:"port"`
-	DisplayName  string     `json:"display_name"`
-	SNMPVersion  string     `json:"snmp_version"`
-	PollInterval int        `json:"poll_interval_s"`
-	Status       string     `json:"status"`
-	StatusReason string     `json:"status_reason"`
-	SysName      string     `json:"sys_name"`
-	SysDescr     string     `json:"sys_descr"`
-	SysLocation  string     `json:"sys_location"`
-	SysContact   string     `json:"sys_contact"`
-	UptimeSec    int64      `json:"uptime_s"`
-	CPUPercent   *float32   `json:"cpu_percent"`
-	LatencyMs    *float32   `json:"latency_ms"`
-	ParentID     *string    `json:"parent_id"`
-	ProfileID    string     `json:"profile_id"`
-	Vendor       string     `json:"vendor"`
-	DeviceType   string     `json:"device_type"`
-	LastPolledAt *time.Time `json:"last_polled_at"`
-	LastPollMs   int        `json:"last_poll_ms"`
+	ID           string   `json:"id"`
+	Host         string   `json:"host"`
+	Port         int      `json:"port"`
+	DisplayName  string   `json:"display_name"`
+	SNMPVersion  string   `json:"snmp_version"`
+	PollInterval int      `json:"poll_interval_s"`
+	Status       string   `json:"status"`
+	StatusReason string   `json:"status_reason"`
+	SysName      string   `json:"sys_name"`
+	SysDescr     string   `json:"sys_descr"`
+	SysLocation  string   `json:"sys_location"`
+	SysContact   string   `json:"sys_contact"`
+	UptimeSec    int64    `json:"uptime_s"`
+	CPUPercent   *float32 `json:"cpu_percent"`
+	LatencyMs    *float32 `json:"latency_ms"`
+	ParentID     *string  `json:"parent_id"`
+	ProfileID    string   `json:"profile_id"`
+	Vendor       string   `json:"vendor"`
+	DeviceType   string   `json:"device_type"`
+	// CollectorSite names the remote site that polls this device. Empty means the server polls it.
+	CollectorSite string     `json:"collector_site"`
+	LastPolledAt  *time.Time `json:"last_polled_at"`
+	LastPollMs    int        `json:"last_poll_ms"`
 	// MaintenanceUntil is when a maintenance window ends, if one is running.
 	MaintenanceUntil *time.Time `json:"maintenance_until"`
 	PortsTotal       int        `json:"ports_total"`
@@ -93,6 +95,8 @@ type NewDevice struct {
 	DisplayName  string           `json:"display_name"`
 	PollInterval int              `json:"poll_interval_s"`
 	SNMP         snmp.Credentials `json:"snmp"`
+	// CollectorSite makes a remote site poll this device. Empty means the server polls it.
+	CollectorSite string `json:"collector_site"`
 }
 
 var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
@@ -101,6 +105,10 @@ var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA
 func (n *NewDevice) Normalize() error {
 	n.Host = strings.TrimSpace(n.Host)
 	n.DisplayName = strings.TrimSpace(n.DisplayName)
+	n.CollectorSite = strings.TrimSpace(n.CollectorSite)
+	if len(n.CollectorSite) > 128 {
+		return errors.New("site must be at most 128 characters")
+	}
 	if net.ParseIP(n.Host) == nil && !hostnamePattern.MatchString(n.Host) {
 		return errors.New("enter a valid IP address or hostname")
 	}
@@ -138,13 +146,13 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
-	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type`
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType)
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite)
 	return d, err
 }
 
@@ -165,9 +173,9 @@ func (s *Store) Add(ctx context.Context, user auth.User, ip string, n NewDevice)
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO devices (id, tenant_id, host, port, display_name, snmp_version, snmp_secret, poll_interval_s)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			id, user.TenantID, n.Host, n.Port, n.DisplayName, n.SNMP.Version, sealed, n.PollInterval)
+			INSERT INTO devices (id, tenant_id, host, port, display_name, snmp_version, snmp_secret, poll_interval_s, collector_site)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			id, user.TenantID, n.Host, n.Port, n.DisplayName, n.SNMP.Version, sealed, n.PollInterval, n.CollectorSite)
 		if err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -196,6 +204,8 @@ type DeviceUpdate struct {
 	SNMP         *snmp.Credentials `json:"snmp"`
 	// ParentID is the device this one depends on: if the parent is down, this one's alerts are held.
 	ParentID *string `json:"parent_id"`
+	// CollectorSite moves polling to a remote site, or back to the server when empty. Nil keeps it.
+	CollectorSite *string `json:"collector_site"`
 }
 
 // Normalize validates an edit using the same rules as adding a device.
@@ -208,6 +218,13 @@ func (u *DeviceUpdate) Normalize() error {
 		return err
 	}
 	u.Host, u.Port, u.DisplayName, u.PollInterval = check.Host, check.Port, check.DisplayName, check.PollInterval
+	if u.CollectorSite != nil {
+		site := strings.TrimSpace(*u.CollectorSite)
+		if len(site) > 128 {
+			return errors.New("site must be at most 128 characters")
+		}
+		u.CollectorSite = &site
+	}
 	return nil
 }
 
@@ -273,8 +290,8 @@ func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u Dev
 	var out Device
 	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			UPDATE devices SET host = $2, port = $3, display_name = $4, poll_interval_s = $5, next_poll_at = now() WHERE id = $1`,
-			id, u.Host, u.Port, u.DisplayName, u.PollInterval)
+			UPDATE devices SET host = $2, port = $3, display_name = $4, poll_interval_s = $5, collector_site = COALESCE($6, collector_site), next_poll_at = now() WHERE id = $1`,
+			id, u.Host, u.Port, u.DisplayName, u.PollInterval, u.CollectorSite)
 		if err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -288,7 +305,7 @@ func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u Dev
 		if err := setParent(ctx, tx, id, u.ParentID); err != nil {
 			return err
 		}
-		detail := map[string]any{"port": u.Port, "poll_interval_s": u.PollInterval, "credentials_changed": u.SNMP != nil, "parent_id": u.ParentID}
+		detail := map[string]any{"port": u.Port, "poll_interval_s": u.PollInterval, "credentials_changed": u.SNMP != nil, "parent_id": u.ParentID, "collector_site": u.CollectorSite}
 		if u.SNMP != nil {
 			plain, err := json.Marshal(u.SNMP)
 			if err != nil {

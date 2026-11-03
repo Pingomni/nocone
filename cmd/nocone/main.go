@@ -25,6 +25,7 @@ import (
 	"github.com/Pingomni/nocone/internal/api"
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/checks"
+	"github.com/Pingomni/nocone/internal/collector"
 	"github.com/Pingomni/nocone/internal/config"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
@@ -60,6 +61,8 @@ func main() {
 		err = runCert(os.Args[2:])
 	case "capture":
 		err = runCapture(ctx, os.Args[2:])
+	case "collector":
+		err = runCollector(ctx, os.Args[2:])
 	case "device":
 		err = runDevice(ctx, os.Args[2:])
 	default:
@@ -80,6 +83,7 @@ func usage() {
   nocone device add --username ADMIN --host ADDRESS [--port 161] [--name NAME] [--version 2c]
   nocone profile lint [DIRECTORY]
   nocone cert generate --host NAME --cert FILE --key FILE
+  nocone collector --server URL [--spool DIR]    reads the token from NOCONE_COLLECTOR_TOKEN
   nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]`)
 }
 
@@ -185,7 +189,8 @@ func runServer(ctx context.Context) error {
 	}
 	sender := alert.NewSender()
 	checker := checks.NewService(pool)
-	start(cfg.Roles["poller"], func() { poller.New(pool, box, metricsClient, poller.Options{Library: library}).Run(ctx) })
+	localPoller := poller.New(pool, box, metricsClient, poller.Options{Library: library})
+	start(cfg.Roles["poller"], func() { localPoller.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewEngine(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
@@ -205,6 +210,7 @@ func runServer(ctx context.Context) error {
 	defer finder.Wait()
 	apiServer.UseDiscovery(finder, library)
 	apiServer.UseChecks(checker)
+	apiServer.UseCollectors(collector.NewStore(pool, box, localPoller))
 	if cfg.OIDCIssuer != "" {
 		sso, err := auth.NewOIDC(ctx, authSvc, auth.OIDCConfig{
 			Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret, RedirectURL: cfg.OIDCRedirectURL,

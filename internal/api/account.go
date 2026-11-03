@@ -22,6 +22,9 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.With(validParam("tokenID")).Delete("/account/tokens/{tokenID}", s.handleRevokeToken)
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/collectors", s.handleListCollectors)
+		r.Post("/collectors", s.handleCreateCollector)
+		r.With(validParam("collectorID")).Delete("/collectors/{collectorID}", s.handleDeleteCollector)
 		r.Get("/groups", s.handleListGroups)
 		r.Post("/groups", s.handleSaveGroup)
 		r.With(validParam("groupID")).Put("/groups/{groupID}", s.handleSaveGroup)

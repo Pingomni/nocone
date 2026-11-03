@@ -51,7 +51,7 @@ func setup(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, alert_rules, notification_channels CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, alert_rules, notification_channels, collectors CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE tenants SET alert_rules_seeded = false`); err != nil {
@@ -125,7 +125,7 @@ func TestAlertLifecycle(t *testing.T) {
 	start := time.Now()
 	f.evaluate(t, start)
 	rules, err := f.store.Rules(context.Background(), f.user.TenantID)
-	if err != nil || len(rules) != 6 {
+	if err != nil || len(rules) != 7 {
 		t.Fatalf("default rules %+v %v", rules, err)
 	}
 

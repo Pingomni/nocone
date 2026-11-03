@@ -215,3 +215,5 @@ select.btn{appearance:auto}
 .react-resizable-handle::after{border-color:var(--axis)!important}
 .btn.sso{display:block;text-align:center;text-decoration:none;color:var(--ink);min-height:42px;line-height:28px}
 @media print{.top,.head select,.head .btn,.head button,.subtabs{display:none}body{background:#fff}.card{border:0}}
+
+.flash pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

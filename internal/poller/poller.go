@@ -47,19 +47,14 @@ type Writer interface {
 
 // Poller finds due devices and polls them with a bounded worker pool.
 type Poller struct {
-	pool    *pgxpool.Pool
-	box     *secret.Box
-	writer  Writer
-	slots   chan struct{}
-	timeout time.Duration
-	retries int
+	pool      *pgxpool.Pool
+	box       *secret.Box
+	writer    Writer
+	slots     chan struct{}
+	collector *Collector
 
-	mu     sync.Mutex
-	state  map[string]*deviceState
-	tuning map[string]tuning
-	lib    *profile.Library
-	// lastRun is when each device last collected each profile spec.
-	lastRun map[string]map[string]time.Time
+	mu    sync.Mutex
+	state map[string]*deviceState
 }
 
 // deviceState remembers the previous counters so rates can be calculated.
@@ -95,14 +90,8 @@ func New(pool *pgxpool.Pool, box *secret.Box, writer Writer, opts Options) *Poll
 	if opts.Workers == 0 {
 		opts.Workers = 64
 	}
-	if opts.Timeout == 0 {
-		opts.Timeout = 3 * time.Second
-	}
-	if opts.Retries == 0 {
-		opts.Retries = 1
-	}
 	return &Poller{pool: pool, box: box, writer: writer, slots: make(chan struct{}, opts.Workers),
-		timeout: opts.Timeout, retries: opts.Retries, state: map[string]*deviceState{}, tuning: map[string]tuning{}, lib: opts.Library, lastRun: map[string]map[string]time.Time{}}
+		collector: NewCollector(opts.Timeout, opts.Retries, opts.Library), state: map[string]*deviceState{}}
 }
 
 // Run polls due devices every second until ctx is cancelled.
@@ -166,7 +155,7 @@ func (p *Poller) claimDue(ctx context.Context) ([]Job, error) {
 	err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			WITH due AS (
-				SELECT id FROM devices WHERE next_poll_at <= now()
+				SELECT id FROM devices WHERE next_poll_at <= now() AND collector_site = ''
 				ORDER BY next_poll_at LIMIT 1000 FOR UPDATE SKIP LOCKED
 			)
 			UPDATE devices d SET next_poll_at = now() + make_interval(secs => d.poll_interval_s)
@@ -198,45 +187,81 @@ func (p *Poller) LoadJob(ctx context.Context, deviceID string) (Job, error) {
 	return j, err
 }
 
-// Poll collects one device and stores the results. An unreachable device is recorded as down,
-// which is a normal outcome and not an error.
+// Poll collects one device and stores the results.
 func (p *Poller) Poll(ctx context.Context, job Job) error {
-	started := time.Now()
 	plain, err := p.box.Open(job.Sealed, job.ID)
 	if err != nil {
-		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", started)
+		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", time.Now(), 0)
 	}
 	var creds snmp.Credentials
 	if err := json.Unmarshal(plain, &creds); err != nil {
-		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", started)
+		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", time.Now(), 0)
 	}
-	p.mu.Lock()
-	tune := p.tuning[job.ID]
-	p.mu.Unlock()
-	client, err := snmp.Dial(ctx, job.Host, job.Port, creds, snmp.Options{Timeout: p.timeout, Retries: p.retries, MaxRepetitions: tune.maxRepetitions, NoBulk: tune.noBulk})
+	return p.Apply(ctx, job, p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, SNMP: creds}))
+}
+
+// Apply stores a poll's result, wherever it was collected. A result older than what's already
+// stored came through an outage buffer or was delivered twice: its samples still fill the graphs,
+// but it must not overwrite newer state.
+func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
+	stale, err := p.isStale(ctx, job, result.At)
 	if err != nil {
-		slog.Debug("open connection", "device", job.ID, "error", err)
-		return p.markUnreachable(ctx, job, started)
-	}
-	defer client.Close()
-	result, err := collect(client)
-	maxReps, noBulk := client.Tuning()
-	p.mu.Lock()
-	p.tuning[job.ID] = tuning{maxRepetitions: maxReps, noBulk: noBulk}
-	p.mu.Unlock()
-	if err != nil {
-		slog.Debug("collect", "device", job.ID, "error", err)
-		return p.markUnreachable(ctx, job, started)
-	}
-	if up, rtt := Probe(ctx, job.Host); up {
-		ms := float64(rtt.Microseconds()) / 1000
-		result.LatencyMs = &ms
-	}
-	if err := p.store(ctx, job, result, started); err != nil {
 		return err
 	}
-	p.collectEntities(ctx, client, job, result)
+	if stale {
+		return p.backfill(ctx, job, result)
+	}
+	if result.Status != "up" || result.Data == nil {
+		if result.Status == "snmp_down" {
+			return p.setFailed(ctx, job, "snmp_down", "warning", "SNMP stopped responding", result.Reason, result.At, result.TookMs)
+		}
+		return p.markDown(ctx, job, result.Reason, result.At, result.TookMs)
+	}
+	if err := p.store(ctx, job, *result.Data, result.At, result.TookMs); err != nil {
+		return err
+	}
+	p.storeSpecs(ctx, job, result)
 	return nil
+}
+
+func (p *Poller) isStale(ctx context.Context, job Job, at time.Time) (bool, error) {
+	var stale bool
+	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT COALESCE(last_polled_at >= $2, false) FROM devices WHERE id = $1`, job.ID, at).Scan(&stale)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil // deleted while the poll was running
+	}
+	return stale, err
+}
+
+// backfill writes only the samples of a late result, because graphs can use old points.
+func (p *Poller) backfill(ctx context.Context, job Job, result Result) error {
+	if result.Data == nil {
+		labels := map[string]string{"tenant": job.TenantID, "device": job.ID}
+		return p.writer.Write(ctx, []metrics.Sample{{Name: "nocone_device_up", Labels: labels, Value: 0, At: result.At}})
+	}
+	ids := map[int]string{}
+	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT if_index, id::text FROM ports WHERE device_id = $1`, job.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var index int
+			var id string
+			if err := rows.Scan(&index, &id); err != nil {
+				return err
+			}
+			ids[index] = id
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return err
+	}
+	return p.writer.Write(ctx, buildSamples(job, *result.Data, ids, result.At, time.Duration(result.TookMs)*time.Millisecond))
 }
 
 // DeviceData is everything collected in one poll.
@@ -514,11 +539,9 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 	return out, rebooted, prevOper
 }
 
-func (p *Poller) store(ctx context.Context, job Job, data DeviceData, started time.Time) error {
-	now := time.Now()
+func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.Time, elapsedMs int) error {
 	rates, rebooted, prevOper := p.rates(job.ID, data, now)
 	keys := portKeys(data.Ports)
-	elapsedMs := int(time.Since(started).Milliseconds())
 	portIDs := map[int]string{}
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		var oldStatus string
@@ -589,7 +612,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, started ti
 	if err != nil {
 		return fmt.Errorf("store poll: %w", err)
 	}
-	samples := buildSamples(job, data, portIDs, now, time.Since(started))
+	samples := buildSamples(job, data, portIDs, now, time.Duration(elapsedMs)*time.Millisecond)
 	if err := p.writer.Write(ctx, samples); err != nil {
 		slog.Error("write metrics", "device", job.ID, "error", err)
 	}
@@ -627,20 +650,11 @@ func addEvent(ctx context.Context, tx pgx.Tx, job Job, severity, message string)
 	return err
 }
 
-// markUnreachable tells a dead device apart from one that's alive but not answering SNMP.
-func (p *Poller) markUnreachable(ctx context.Context, job Job, started time.Time) error {
-	if up, _ := Probe(ctx, job.Host); up {
-		return p.setFailed(ctx, job, "snmp_down", "warning", "SNMP stopped responding", snmpDownReason, started)
-	}
-	return p.markDown(ctx, job, unreachableReason, started)
+func (p *Poller) markDown(ctx context.Context, job Job, reason string, at time.Time, tookMs int) error {
+	return p.setFailed(ctx, job, "down", "critical", "Device stopped responding", reason, at, tookMs)
 }
 
-func (p *Poller) markDown(ctx context.Context, job Job, reason string, started time.Time) error {
-	return p.setFailed(ctx, job, "down", "critical", "Device stopped responding", reason, started)
-}
-
-func (p *Poller) setFailed(ctx context.Context, job Job, status, severity, event, reason string, started time.Time) error {
-	now := time.Now()
+func (p *Poller) setFailed(ctx context.Context, job Job, status, severity, event, reason string, now time.Time, tookMs int) error {
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		var old string
 		if err := tx.QueryRow(ctx, `SELECT status FROM devices WHERE id = $1`, job.ID).Scan(&old); err != nil {
@@ -650,7 +664,7 @@ func (p *Poller) setFailed(ctx context.Context, job Job, status, severity, event
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE devices SET status = $5, status_reason = $2, last_polled_at = $3, last_poll_ms = $4, latency_ms = NULL WHERE id = $1`,
-			job.ID, reason, now, int(time.Since(started).Milliseconds()), status); err != nil {
+			job.ID, reason, now, tookMs, status); err != nil {
 			return err
 		}
 		// The last rates are no longer true, so they mustn't count as current traffic.

@@ -1,0 +1,29 @@
+[Unit]
+Description=NOCOne remote collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nocone
+Group=nocone
+# Sets NOCONE_COLLECTOR_TOKEN and NOCONE_SERVER_URL.
+EnvironmentFile=/etc/nocone/collector.env
+ExecStart=/usr/bin/nocone collector --server ${NOCONE_SERVER_URL} --spool /var/lib/nocone/spool
+Restart=on-failure
+RestartSec=5
+StateDirectory=nocone
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadOnlyPaths=/etc/nocone
+
+[Install]
+WantedBy=multi-user.target

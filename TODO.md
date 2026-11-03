@@ -38,7 +38,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 
 1. 🔌 Poll one real device, then fix what it shows
 2. 👤 Lawyer review, trademark search and business decisions
-3. Remote collectors, so that remote sites work without direct database access
+3. ~~Remote collectors~~ Done, tested on one machine only
 4. LDAP and AD sign-in, then SAML and SCIM
 5. Soak test: 500 simulated devices for 7 days
 
@@ -209,7 +209,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 ## Phase 8: Scale, HA and v1.0
 
-- [ ] Remote collectors. Workers can run separately with `NOCONE_ROLES`, but still need direct database access
+- [x] Remote collectors over HTTPS: site assignment, shared work with failover, disk buffer through outages, ordered replay, offline alert. Tested with real collector processes and simulators. Not yet tested across a real WAN or a long outage
 - [~] Failover among pollers works by row claims, so another instance picks up due work. No test of a killed instance
 - [~] Results are claimed once, and rate state survives renumbering. No message redelivery exists yet
 - [~] Stateless API, and one alert evaluator at a time. PostgreSQL replication isn't set up or tested

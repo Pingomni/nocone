@@ -57,7 +57,7 @@ func (r *Rule) Validate() error {
 		return auth.FormError("Enter a name of up to 128 characters.")
 	}
 	switch r.Kind {
-	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed":
+	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed", "collector_offline":
 		r.Threshold = nil
 	case "syslog_match", "trap_match":
 		r.Threshold = nil
@@ -109,7 +109,7 @@ func NewStore(pool *pgxpool.Pool, box *secret.Box, sender *Sender) *Store {
 	return &Store{pool: pool, box: box, sender: sender}
 }
 
-const alertColumns = `a.id::text, r.name, COALESCE(a.device_id::text, ''), COALESCE(` + deviceLabel + `, 'Service check'), a.state, a.severity, a.message, a.started_at, a.fired_at, a.resolved_at, a.acked_at, a.acked_by`
+const alertColumns = `a.id::text, r.name, COALESCE(a.device_id::text, ''), COALESCE(` + deviceLabel + `, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.state, a.severity, a.message, a.started_at, a.fired_at, a.resolved_at, a.acked_at, a.acked_by`
 
 func scanAlerts(rows pgx.Rows) ([]Alert, error) {
 	defer rows.Close()

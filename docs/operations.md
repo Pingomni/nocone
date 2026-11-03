@@ -11,6 +11,21 @@
 | Syslog not appearing | Source address vs device address | Only addresses of known devices are accepted. The source must match the device's address in NOCOne. |
 | Stored credentials can't be read | `NOCONE_SECRET_KEY_FILE` | The key changed or was lost. Restore it from backup, or re-enter credentials on each device. |
 
+## Remote collectors
+
+Use one at a site the server can't reach directly. It needs an outbound HTTPS connection to the server, and SNMP access to its devices. It doesn't need the database.
+
+1. In **Collectors**, add one and copy its token, which is only shown once. Add a second with the same site name for failover.
+2. On the collector machine, put `NOCONE_COLLECTOR_TOKEN` and `NOCONE_SERVER_URL` in `/etc/nocone/collector.env` with mode 600, and start `deploy/systemd/nocone-collector.service`.
+3. Set **Remote site** on each device. Its first poll is the test, so check that it comes up.
+
+What to expect:
+
+- **Server unreachable:** the collector keeps polling the devices it already knows and saves results to its spool directory. It sends them oldest first when the link returns, and graphs fill in. Up to 20,000 batches are kept, and the oldest go first beyond that.
+- **Collector restarted during an outage:** the device list is only held in memory, so it can't poll until the server returns. Its saved results are still sent.
+- **Collector dead:** other collectors at the site take over within a poll interval. With none left, its devices stop updating, and the **Collector offline** alert fires after about four minutes.
+- **Security:** a collector receives the SNMP credentials of its site's devices, and they're never written to disk. Treat its token like a password. Deleting the collector revokes it.
+
 ## Service levels
 
 These are proposed targets, not measured or promised:

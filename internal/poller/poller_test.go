@@ -289,7 +289,7 @@ func TestPoorAgentsAreLearned(t *testing.T) {
 	if got.Status != "up" || len(ports) != 3 {
 		t.Fatalf("limited agent: %+v", got)
 	}
-	if tune := p.tuning[id]; tune.maxRepetitions > 10 || tune.noBulk {
+	if tune := p.collector.tuning[id]; tune.maxRepetitions > 10 || tune.noBulk {
 		t.Fatalf("tuning not learned: %+v", tune)
 	}
 	// This one ignores bulk completely, so it falls back to single-step walks.
@@ -297,8 +297,8 @@ func TestPoorAgentsAreLearned(t *testing.T) {
 	if got.Status != "up" || len(ports) != 2 {
 		t.Fatalf("no-bulk agent: %+v", got)
 	}
-	if !p.tuning[id].noBulk {
-		t.Fatalf("expected no bulk: %+v", p.tuning[id])
+	if !p.collector.tuning[id].noBulk {
+		t.Fatalf("expected no bulk: %+v", p.collector.tuning[id])
 	}
 }
 

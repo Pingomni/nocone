@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,67 +21,37 @@ const maxEntitySeries = 2000
 // inventoryKinds report additions and removals, because hardware changing is worth knowing.
 var inventoryKinds = map[string]bool{"inventory": true}
 
-func (p *Poller) dueSpecs(deviceID string, specs []profile.Spec, now time.Time) []profile.Spec {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	runs := p.lastRun[deviceID]
-	if runs == nil {
-		runs = map[string]time.Time{}
-		p.lastRun[deviceID] = runs
-	}
-	var due []profile.Spec
-	for _, s := range specs {
-		if last, ok := runs[s.ID]; !ok || now.Sub(last) >= s.IntervalDuration() {
-			runs[s.ID] = now
-			due = append(due, s)
-		}
-	}
-	return due
-}
-
-// collectEntities runs the profile specs that are due. A failed table doesn't stop the others
-// and leaves its old rows in place, because one bad table shouldn't erase what's known.
-func (p *Poller) collectEntities(ctx context.Context, client profile.Walker, job Job, data DeviceData) {
-	if p.lib == nil {
+// storeSpecs saves what a poll's profile specs collected. One table failing to save leaves the others.
+func (p *Poller) storeSpecs(ctx context.Context, job Job, result Result) {
+	if result.ProfileID == "" {
 		return
 	}
-	chosen := p.lib.Identify(data.SysObjectID, data.SysDescr)
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE devices SET sys_object_id_seen = $2, profile_id = $3, vendor = $4, device_type = $5 WHERE id = $1`,
-			job.ID, data.SysObjectID, chosen.ID, chosen.Vendor, chosen.Type)
+			job.ID, result.Data.SysObjectID, result.ProfileID, result.Vendor, result.Type)
 		return err
 	})
 	if err != nil {
 		slog.Error("record device profile", "device", job.ID, "error", err)
 	}
-	now := time.Now()
-	portNames := make(map[int]string, len(data.Ports))
-	for _, port := range data.Ports {
-		portNames[port.Index] = port.Name
-	}
 	var samples []metrics.Sample
-	for _, spec := range p.dueSpecs(job.ID, p.lib.Effective(chosen), now) {
+	for _, spec := range result.Specs {
 		if ctx.Err() != nil {
 			return
 		}
-		rows, err := profile.Run(client, spec, portNames)
+		ids, err := p.storeEntities(ctx, job, profile.Spec{ID: spec.SpecID, Kind: spec.Kind}, spec.Rows)
 		if err != nil {
-			slog.Debug("collect spec", "device", job.ID, "spec", spec.ID, "error", err)
+			slog.Error("store entities", "device", job.ID, "spec", spec.SpecID, "error", err)
 			continue
 		}
-		ids, err := p.storeEntities(ctx, job, spec, rows)
-		if err != nil {
-			slog.Error("store entities", "device", job.ID, "spec", spec.ID, "error", err)
-			continue
-		}
-		for _, row := range rows {
+		for _, row := range spec.Rows {
 			if row.Value == nil || len(samples) >= maxEntitySeries {
 				continue
 			}
 			samples = append(samples, metrics.Sample{
 				Name:   "nocone_entity_value",
 				Labels: map[string]string{"tenant": job.TenantID, "device": job.ID, "entity": ids[row.Key]},
-				Value:  *row.Value, At: now,
+				Value:  *row.Value, At: result.At,
 			})
 		}
 	}

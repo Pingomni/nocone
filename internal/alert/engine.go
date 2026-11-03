@@ -139,6 +139,7 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 				($1, 'Described port down', 'port_down', NULL, 60, 'serious'),
 				($1, 'High port use', 'port_use', 80, 300, 'warning'),
 				($1, 'High CPU', 'device_cpu', 90, 300, 'warning'),
+				($1, 'Collector offline', 'collector_offline', NULL, 180, 'critical'),
 				($1, 'Hardware or routing problem', 'entity_state', NULL, 120, 'serious')`, id)
 			if err != nil {
 				return err
@@ -203,8 +204,15 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 			FROM snmp_traps t JOIN devices d ON d.id = t.device_id
 			WHERE t.at > $3 AND t.trap_oid LIKE $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
 			GROUP BY d.id`, r, now)
-	case "check_failed":
-		rows, err := tx.Query(ctx, `SELECT c.id::text, c.name || ': ' || c.detail FROM service_checks c WHERE c.status = 'failed'`)
+	case "collector_offline", "check_failed":
+		// Neither belongs to a device, so these alerts have no device attached.
+		list := `SELECT c.id::text, c.name || ': ' || c.detail FROM service_checks c WHERE c.status = 'failed'`
+		var args []any
+		if r.kind == "collector_offline" {
+			list = `SELECT c.id::text, 'Collector ' || c.name || ' at site ' || c.site || ' has stopped reporting' FROM collectors c WHERE COALESCE(c.last_seen_at, c.created_at) < $1`
+			args = []any{now.Add(-time.Minute)}
+		}
+		rows, err := tx.Query(ctx, list, args...)
 		if err != nil {
 			return nil, err
 		}

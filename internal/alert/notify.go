@@ -328,7 +328,7 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 				FROM due WHERE x.id = due.id RETURNING x.*
 			)
 			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, c.attempts, c.event, a.id::text,
-			       a.severity, r.name, COALESCE(a.device_id::text, ''), COALESCE(`+deviceLabel+`, 'Service check'), a.message, a.started_at, a.fired_at, a.resolved_at
+			       a.severity, r.name, COALESCE(a.device_id::text, ''), COALESCE(`+deviceLabel+`, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.message, a.started_at, a.fired_at, a.resolved_at
 			FROM claimed c
 			JOIN notification_channels ch ON ch.id = c.channel_id
 			JOIN alerts a ON a.id = c.alert_id

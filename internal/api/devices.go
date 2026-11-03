@@ -142,7 +142,8 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
 		return
 	}
-	if !req.Force {
+	// The server may have no route to a device at a remote site, so its collector proves it instead.
+	if !req.Force && req.CollectorSite == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		if _, err := poller.Test(ctx, req.Host, req.Port, req.SNMP); err != nil {
@@ -190,7 +191,11 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		creds = *req.SNMP
 	}
 	changed := req.SNMP != nil || req.Host != existing.Host || req.Port != existing.Port
-	if changed && !req.Force {
+	site := existing.CollectorSite
+	if req.CollectorSite != nil {
+		site = *req.CollectorSite
+	}
+	if changed && !req.Force && site == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		if _, err := poller.Test(ctx, req.Host, req.Port, creds); err != nil {

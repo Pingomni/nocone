@@ -26,7 +26,7 @@ func TestCleanKeepsWhatStillMatters(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, alert_rules, notification_channels, discovery_jobs CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, alert_rules, notification_channels, discovery_jobs, collectors CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {

@@ -9,5 +9,5 @@ Date: 2026-11-02.
 | Job queue | River | Small outbox tables with `FOR UPDATE SKIP LOCKED` | Notifications, polls and checks all fit this pattern, with one fewer dependency. |
 | Alert expressions | `expr` | A fixed set of rule kinds | Fixed kinds can be previewed and explained in the UI. Free-form expressions may be needed later. |
 | Status of metrics store | Benchmark against TimescaleDB | VictoriaMetrics, without the comparison | TimescaleDB can't be installed here without root. The load test measures VictoriaMetrics alone, so the comparison is still open. |
-| Remote collectors | NATS leaf nodes | Not built | See `TODO.md`. A role split exists (`NOCONE_ROLES`), but workers still need direct database access. |
+| Remote collectors | NATS leaf nodes | Collectors that claim work and post results over HTTPS, with a disk spool | Needs only an outbound HTTPS port from the site, and no message broker to run. Sharing work through the same row claims as local polling gives failover without a coordinator. A collector receives the SNMP credentials of its site, held in memory only, so its token must be treated as a secret. Revisit if streaming volume outgrows HTTP batches. |
 | Web UI | Generated API client | Hand-written fetch helpers and types | Same reason as the API server. |

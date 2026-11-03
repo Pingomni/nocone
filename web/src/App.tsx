@@ -1,3 +1,4 @@
+import { Collectors } from './pages/Collectors'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, lazy, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
@@ -68,6 +69,7 @@ function Shell({ user, children }: { user: User; children: React.ReactNode }) {
           <NavLink to="/reports">Reports</NavLink>
           {user.role === 'admin' && <NavLink to="/users">Users</NavLink>}
           {user.role === 'admin' && <NavLink to="/groups">Groups</NavLink>}
+          {user.role === 'admin' && <NavLink to="/collectors">Collectors</NavLink>}
           {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
         <SearchBox />
@@ -135,6 +137,7 @@ export default function App() {
         <Route path="/alerts/channels" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/groups" element={isAdmin ? <Groups /> : <Navigate to="/" replace />} />
+        <Route path="/collectors" element={isAdmin ? <Collectors /> : <Navigate to="/" replace />} />
         <Route path="/users" element={isAdmin ? <Users me={me.data} /> : <Navigate to="/" replace />} />
         <Route path="/audit" element={isAdmin ? <Audit /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
