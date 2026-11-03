@@ -94,11 +94,12 @@ type tuning struct {
 }
 
 type counterPair struct {
-	in, out                                      uint64
-	bits                                         int
-	inPkts, outPkts                              uint64
-	packetBits                                   int
-	inErrors, outErrors, inDiscards, outDiscards uint64
+	in, out                                                 uint64
+	bits                                                    int
+	inPkts, outPkts                                         uint64
+	packetBits                                              int
+	inErrors, outErrors, inDiscards, outDiscards            uint64
+	inUcast, outUcast, inMcast, outMcast, inBcast, outBcast uint64
 }
 
 // Options tunes a Poller.
@@ -750,8 +751,9 @@ func CounterDelta(prev, cur uint64, bits int, rebooted bool) (uint64, bool) {
 }
 
 type portRate struct {
-	in, out, inPps, outPps                       float64
-	inErrors, outErrors, inDiscards, outDiscards float64
+	in, out, inPps, outPps                                  float64
+	inErrors, outErrors, inDiscards, outDiscards            float64
+	inUcast, outUcast, inMcast, outMcast, inBcast, outBcast float64
 }
 
 // rates works out each port's traffic since the last poll and updates the remembered state.
@@ -765,7 +767,8 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 	keys := portKeys(data.Ports)
 	for _, port := range data.Ports {
 		key := keys[port.Index]
-		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits, inPkts: port.InPkts, outPkts: port.OutPkts, packetBits: port.PacketBits, inErrors: port.InErrors, outErrors: port.OutErr, inDiscards: port.InDiscards, outDiscards: port.OutDiscards}
+		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits, inPkts: port.InPkts, outPkts: port.OutPkts, packetBits: port.PacketBits, inErrors: port.InErrors, outErrors: port.OutErr, inDiscards: port.InDiscards, outDiscards: port.OutDiscards,
+			inUcast: port.InUcast, outUcast: port.OutUcast, inMcast: port.InMcast, outMcast: port.OutMcast, inBcast: port.InBcast, outBcast: port.OutBcast}
 		next.operUp[key] = port.OperUp
 		if prev == nil {
 			continue
@@ -796,6 +799,16 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 			}
 			rate.inErrors, rate.outErrors = perSecond(last.inErrors, port.InErrors), perSecond(last.outErrors, port.OutErr)
 			rate.inDiscards, rate.outDiscards = perSecond(last.inDiscards, port.InDiscards), perSecond(last.outDiscards, port.OutDiscards)
+			// These are 64 bits where the device has them, so only a fall back to zero needs care.
+			perSecondWide := func(previous, current uint64) float64 {
+				if current < previous {
+					return 0
+				}
+				return float64(current-previous) / elapsed
+			}
+			rate.inUcast, rate.outUcast = perSecondWide(last.inUcast, port.InUcast), perSecondWide(last.outUcast, port.OutUcast)
+			rate.inMcast, rate.outMcast = perSecondWide(last.inMcast, port.InMcast), perSecondWide(last.outMcast, port.OutMcast)
+			rate.inBcast, rate.outBcast = perSecondWide(last.inBcast, port.InBcast), perSecondWide(last.outBcast, port.OutBcast)
 			out[port.Index] = rate
 		}
 	}
@@ -866,6 +879,9 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 					in_pps = CASE WHEN $14 THEN $19 ELSE ports.in_pps END, out_pps = CASE WHEN $14 THEN $20 ELSE ports.out_pps END,
 					in_errors_rate = CASE WHEN $14 THEN $33 ELSE ports.in_errors_rate END, out_errors_rate = CASE WHEN $14 THEN $34 ELSE ports.out_errors_rate END,
 					in_discards_rate = CASE WHEN $14 THEN $35 ELSE ports.in_discards_rate END, out_discards_rate = CASE WHEN $14 THEN $36 ELSE ports.out_discards_rate END,
+					in_ucast_rate = CASE WHEN $14 THEN $37 ELSE ports.in_ucast_rate END, out_ucast_rate = CASE WHEN $14 THEN $38 ELSE ports.out_ucast_rate END,
+					in_mcast_rate = CASE WHEN $14 THEN $39 ELSE ports.in_mcast_rate END, out_mcast_rate = CASE WHEN $14 THEN $40 ELSE ports.out_mcast_rate END,
+					in_bcast_rate = CASE WHEN $14 THEN $41 ELSE ports.in_bcast_rate END, out_bcast_rate = CASE WHEN $14 THEN $42 ELSE ports.out_bcast_rate END,
 					descr = $21, duplex = COALESCE(NULLIF($22, ''), ports.duplex), pvid = CASE WHEN $23 > 0 THEN $23 ELSE ports.pvid END,
 					trunk = CASE WHEN $31 THEN $24 ELSE ports.trunk END, vlans = CASE WHEN $31 THEN $32 ELSE ports.vlans END, in_discards = $25, out_discards = $26, in_unknown = $27,
 					promiscuous = $28, connector_present = $29, has_ipv6 = $30, updated_at = now(),
@@ -877,7 +893,8 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,
 				port.MAC, port.MTU, portLastChange(port.LastChangeTicks, data.UptimeSec, now), rate.inPps, rate.outPps,
 				cleanText(port.Descr), port.Duplex, port.PVID, port.Trunk, clampInt64(port.InDiscards), clampInt64(port.OutDiscards), clampInt64(port.InUnknown),
-				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown, portVLANs(port.VLANs), rate.inErrors, rate.outErrors, rate.inDiscards, rate.outDiscards).
+				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown, portVLANs(port.VLANs), rate.inErrors, rate.outErrors, rate.inDiscards, rate.outDiscards,
+				rate.inUcast, rate.outUcast, rate.inMcast, rate.outMcast, rate.inBcast, rate.outBcast).
 				QueryRow(func(row pgx.Row) error {
 					var id string
 					if err := row.Scan(&id); err != nil {

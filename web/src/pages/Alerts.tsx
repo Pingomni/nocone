@@ -1,7 +1,9 @@
-import { conditionText } from './AlertCheckers'
+import { conditionSummary, entityIcon } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CircleCheck, CirclePlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
+import { LogViewer } from '../components/LogViewer'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
@@ -37,6 +39,7 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
     mutationFn: (id: string) => api.post(`/alerts/${id}/ack`),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
       queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
     },
   })
@@ -44,53 +47,74 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
     mutationFn: ({ id, choice }: { id: string; choice: string }) => api.post(`/alerts/${id}/ignore`, choice === 'ok' ? { until_ok: true } : choice === 'off' ? {} : { until: new Date(Date.now() + Number(choice) * 3_600_000).toISOString() }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
       queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
     },
   })
   const isSilenced = (a: Alert) => a.ignored_until_ok || (a.ignored_until != null && new Date(a.ignored_until) > new Date())
+  const short = (at: string | null | undefined) => (at ? ago(at).replace(' ago', '') : '–')
   return (
     <div className="tbl">
       {silence.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{silence.error.message}</div>}
       {ack.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{ack.error.message}</div>}
-      <table>
-        <thead><tr><th>Severity</th>{!hideDevice && <th>Device</th>}<th>Problem</th><th>Rule</th><th className="num">For</th><th /></tr></thead>
+      <table className="alert-entries">
+        <thead><tr>{!hideDevice && <th>Device</th>}<th>Entity</th><th>Alert</th><th>Status</th><th className="num">Checked</th><th className="num">Changed</th><th className="num">Alerted</th><th /></tr></thead>
         <tbody>
-          {alerts.map(a => (
-            <tr key={a.id}>
-              <td><Status kind={a.severity}>{LABEL[a.severity]}</Status></td>
-              {!hideDevice && <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : a.device_name}</td>}
-              <td>{a.message}</td>
-              <td className="dim nw">{a.rule_name}</td>
-              <td className="num nw" title={new Date(a.started_at).toLocaleString()}>{ago(a.started_at).replace(' ago', '')}</td>
-              <td className="num nw">
-                {a.acked_at
-                  ? <span className="dim">Acknowledged by {a.acked_by}</span>
-                  : canAck && <button className="btn small" disabled={ack.isPending} onClick={() => ack.mutate(a.id)}>Acknowledge</button>}
-                {canAck && (
-                  <select className="btn small silence" aria-label={`Silence notifications about ${a.message}`} value="" disabled={silence.isPending} onChange={e => e.target.value && silence.mutate({ id: a.id, choice: e.target.value })}>
-                    <option value="">{isSilenced(a) ? (a.ignored_until_ok ? 'Silenced until it clears' : 'Silenced for now') : 'Silence…'}</option>
-                    {isSilenced(a) ? <option value="off">Notify again</option> : <><option value="ok">Until it clears</option><option value="1">1 hour</option><option value="4">4 hours</option><option value="24">24 hours</option></>}
-                  </select>
-                )}
-              </td>
-            </tr>
-          ))}
+          {alerts.map(a => {
+            const Icon = entityIcon(a.entity_type)
+            const silenced = isSilenced(a)
+            const status = silenced ? 'suppressed' : a.state === 'pending' ? 'delayed' : 'failed'
+            const entity = a.entity_name || (a.entity_type === 'device' ? a.device_name : '') || '–'
+            return (
+              <tr key={a.id} className={`alert-row ${status} ${a.severity}`}>
+                {!hideDevice && <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : a.device_name}</td>}
+                <td>
+                  <span className="alert-entity"><Icon size={15} aria-hidden="true" />
+                    {a.entity_type === 'port' && a.device_id ? <Link to={`/devices/${a.device_id}/ports/${a.entity_key}`}>{entity}</Link> : entity}
+                  </span>
+                  <div className="dim alert-message">{a.message}</div>
+                </td>
+                <td className="nw">{a.rule_kind === 'checker' ? <Link to={`/alerts/checkers/${a.rule_id}`}>{a.rule_name}</Link> : a.rule_name}</td>
+                <td><span className={`alert-status ${status}`}>{status.toUpperCase()}</span></td>
+                <td className="num nw" title={a.checked_at ? new Date(a.checked_at).toLocaleString() : undefined}>{short(a.checked_at)}</td>
+                <td className="num nw" title={new Date(a.fired_at ?? a.started_at).toLocaleString()}>{short(a.fired_at ?? a.started_at)}</td>
+                <td className="num nw" title={a.last_alerted ? new Date(a.last_alerted).toLocaleString() : undefined}>{short(a.last_alerted)}</td>
+                <td className="num nw"><div className="alert-actions">
+                  {a.acked_at
+                    ? <span className="dim" title={`Acknowledged by ${a.acked_by}`}><CircleCheck size={16} aria-label={`Acknowledged by ${a.acked_by}`} /></span>
+                    : canAck && <button type="button" className="icon-button" title="Acknowledge" aria-label={`Acknowledge ${a.message}`} disabled={ack.isPending} onClick={() => ack.mutate(a.id)}><CircleCheck size={16} aria-hidden="true" /></button>}
+                  {canAck && (
+                    <select className="btn small silence" aria-label={`Silence notifications about ${a.message}`} value="" disabled={silence.isPending} onChange={e => e.target.value && silence.mutate({ id: a.id, choice: e.target.value })}>
+                      <option value="">{silenced ? (a.ignored_until_ok ? 'Until it clears' : 'For now') : 'Silence…'}</option>
+                      {silenced ? <option value="off">Notify again</option> : <><option value="ok">Until it clears</option><option value="1">1 hour</option><option value="4">4 hours</option><option value="24">24 hours</option></>}
+                    </select>
+                  )}
+                </div></td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
   )
 }
 
-function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNode; title: string; sub: string; isAdmin?: boolean }) {
+export function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNode; title: string; sub: string; isAdmin?: boolean }) {
   const inSettings = useLocation().pathname.startsWith('/settings')
   return (
     <>
       <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
       {!inSettings && (
-        <nav className="tabs" aria-label="Alert sections">
+        <nav className="tabs alert-tabs" aria-label="Alert sections">
           <NavLink to="/alerts" end>Alerts</NavLink>
-          <NavLink to="/alerts/rules">Rules</NavLink>
-          {isAdmin !== false && <NavLink to="/settings/notifications">Notifications</NavLink>}
+          <NavLink to="/alerts/rules">Alert checkers</NavLink>
+          <NavLink to="/alerts/log">Alert logging</NavLink>
+          <NavLink to="/alerts/syslog">Syslog rules</NavLink>
+          {isAdmin !== false && <NavLink to="/alerts/contacts">Contacts</NavLink>}
+          <span className="alert-tabs-add">
+            <Link to="/alerts/syslog"><CirclePlus size={15} aria-hidden="true" /> Add syslog rule</Link>
+            <Link to="/alerts/checkers/new"><CirclePlus size={15} aria-hidden="true" /> Add checker</Link>
+          </span>
         </nav>
       )}
       {children}
@@ -98,49 +122,54 @@ function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNode; tit
   )
 }
 
+export function AlertLogPage({ isAdmin }: { isAdmin: boolean }) {
+  usePageTitle('Alert logging')
+  return <AlertTabs title="Alerts" sub="Every alert that has been raised, and what became of it." isAdmin={isAdmin}><LogViewer kind="alerts" /></AlertTabs>
+}
+
+const STATUS_FILTERS = [['failed', 'Failed'], ['delayed', 'Delayed'], ['suppressed', 'Suppressed'], ['all', 'All']] as const
+const TYPE_LABEL: Record<string, string> = { device: 'Devices', port: 'Ports', sensor: 'Sensors', status: 'Status', processor: 'Processors', memory: 'Memory', storage: 'Storage', bgp_peer: 'BGP peers', syslog_match: 'Syslog', trap_match: 'Traps', check_failed: 'Service checks', collector_offline: 'Collectors' }
+
 export function Alerts({ canWrite }: { canWrite: boolean }) {
   usePageTitle('Alerts')
-  const firing = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
-  const history = useQuery({ queryKey: ['alerts-history'], queryFn: () => api.get<Alert[]>('/alerts/history'), refetchInterval: 60_000 })
+  const open = useQuery({ queryKey: ['alerts-open'], queryFn: () => api.get<Alert[]>('/alerts?open=1'), refetchInterval: 15_000 })
   const me = useQuery<{ role: string } | null>({ queryKey: ['me'], enabled: false })
+  const [type, setType] = useState('')
+  const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number][0]>('failed')
+  const list = open.data ?? []
+  const statusOf = (a: Alert) => (a.ignored_until_ok || (a.ignored_until && new Date(a.ignored_until) > new Date()) ? 'suppressed' : a.state === 'pending' ? 'delayed' : 'failed')
+  const byStatus = list.filter(a => status === 'all' || statusOf(a) === status)
+  const types = [...new Set(list.map(a => a.entity_type))].sort()
+  const shown = byStatus.filter(a => !type || a.entity_type === type)
   return (
-    <AlertTabs title="Alerts" sub="What needs attention now, and what recently recovered." isAdmin={me.data?.role === 'admin'}>
-      <div className="grid">
-        <Card className="s12" title="Active" note={firing.data ? count(firing.data.length) : undefined}>
-          {firing.isError && <div className="notice" role="alert">{firing.error.message}</div>}
-          {firing.data?.length === 0 && <p className="dim">Nothing needs attention.</p>}
-          {!!firing.data?.length && <AlertTable alerts={firing.data} canAck={canWrite} />}
-        </Card>
-        <Card className="s12" title="Recently resolved">
-          {history.data?.length === 0 && <p className="dim">No alerts have resolved yet.</p>}
-          {!!history.data?.length && (
-            <div className="tbl">
-              <table>
-                <thead><tr><th>Severity</th><th>Device</th><th>Problem</th><th>Rule</th><th className="num">Resolved</th></tr></thead>
-                <tbody>
-                  {history.data.map(a => (
-                    <tr key={a.id}>
-                      <td><Status kind={a.severity}>{LABEL[a.severity]}</Status></td>
-                      <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : a.device_name}</td>
-                      <td>{a.message}</td>
-                      <td className="dim nw">{a.rule_name}</td>
-                      <td className="num nw">{ago(a.resolved_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+    <AlertTabs title="Alerts" sub="What needs attention now." isAdmin={me.data?.role === 'admin'}>
+      <div className="alert-filter panel">
+        <strong>Alert types</strong>
+        <div className="segmented" role="group" aria-label="Alert type">
+          <button type="button" aria-pressed={type === ''} onClick={() => setType('')}>All <small>{byStatus.length}</small></button>
+          {types.map(t => {
+            const Icon = entityIcon(t)
+            return <button type="button" key={t} aria-pressed={type === t} onClick={() => setType(t)}><Icon size={14} aria-hidden="true" /> {TYPE_LABEL[t] ?? t.replaceAll('_', ' ')} <small>{byStatus.filter(a => a.entity_type === t).length}</small></button>
+          })}
+        </div>
+        <select className="btn alert-status-filter" aria-label="Filter by status" value={status} onChange={e => setStatus(e.target.value as typeof status)}>
+          {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>Filter ({label})</option>)}
+        </select>
       </div>
+      <section className="panel">
+        {open.isError && <div className="notice" role="alert">{open.error.message}</div>}
+        {open.isPending && <p role="status">Loading…</p>}
+        {open.data && shown.length === 0 && <p className="dim">{status === 'failed' ? 'Nothing has failed.' : 'Nothing matches that filter.'}</p>}
+        {shown.length > 0 && <AlertTable alerts={shown} canAck={canWrite} />}
+      </section>
     </AlertTabs>
   )
 }
 
-function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
+function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => void; syslog?: boolean }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(rule?.name ?? '')
-  const [kind, setKind] = useState<RuleKind>(rule?.kind ?? 'port_use')
+  const [kind, setKind] = useState<RuleKind>(rule?.kind ?? (syslog ? 'syslog_match' : 'port_use'))
   const [threshold, setThreshold] = useState(String(rule?.threshold ?? 80))
   const [wait, setWait] = useState(String(rule?.for_seconds ?? 300))
   const [severity, setSeverity] = useState<AlertRule['severity']>(rule?.severity ?? 'warning')
@@ -175,11 +204,11 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
       {error && <div className="flash" role="alert">{error}</div>}
       <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
       <div className="row even">
-        <label className="field">Alert when
+        {!syslog && <label className="field">Alert when
           <select className="input" value={kind} onChange={e => setKind(e.target.value as RuleKind)}>
             {Object.entries(KIND).filter(([k]) => k !== 'checker').map(([k, text]) => <option key={k} value={k}>{text}</option>)}
           </select>
-        </label>
+        </label>}
         {usesPattern(kind) && <label className="field">{kind === 'trap_match' ? 'OID' : 'Text'}<input className="input" required maxLength={200} spellCheck={false} value={pattern} onChange={e => setPattern(e.target.value)} /></label>}
         {usesThreshold(kind) && <label className="field">Percent<input className="input" required type="number" min={1} max={100} value={threshold} onChange={e => setThreshold(e.target.value)} /></label>}
       </div>
@@ -208,13 +237,14 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
   )
 }
 
-export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: boolean }) {
-  usePageTitle('Alert rules')
+export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; isAdmin: boolean; syslog?: boolean }) {
+  usePageTitle(syslog ? 'Syslog rules' : 'Alert checkers')
   const queryClient = useQueryClient()
   const rules = useQuery({ queryKey: ['alert-rules'], queryFn: () => api.get<AlertRule[]>('/alert-rules'), refetchInterval: 30_000 })
   const [editing, setEditing] = useState<AlertRule | null>(null)
   const [deleting, setDeleting] = useState<AlertRule | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
+  const shownRules = (rules.data ?? []).filter(r => (r.kind === 'syslog_match') === !!syslog)
   const toggle = useMutation({
     mutationFn: (r: AlertRule) => api.patch(`/alert-rules/${r.id}`, { ...r, enabled: !r.enabled }),
     onSuccess: refresh,
@@ -225,23 +255,22 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
     onError: () => setDeleting(null),
   })
   return (
-    <AlertTabs title="Alerts" sub="Rules decide what counts as a problem." isAdmin={isAdmin}>
-      {canWrite && <div className="form-actions" style={{ marginBottom: 12 }}><Link className="btn primary" to="/alerts/checkers/new">New checker</Link><span className="dim">Alert on any value of any device, port, sensor or other item.</span></div>}
+    <AlertTabs title="Alerts" sub={syslog ? 'Alert when a log message contains certain text.' : 'Checkers decide what counts as a problem.'} isAdmin={isAdmin}>
       <div className="grid">
         <section className="card s12">
           {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
           {rules.isPending && <p role="status">Loading…</p>}
           {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
-          {rules.data?.length === 0 && <p className="dim">No rules yet. New problems won't raise alerts until you add one.</p>}
-          {!!rules.data?.length && (
+          {shownRules.length === 0 && rules.data && <p className="dim">{syslog ? 'No syslog rules yet.' : "No checkers yet. New problems won't raise alerts until you add one."}</p>}
+          {shownRules.length > 0 && (
             <div className="tbl">
               <table>
                 <thead><tr><th>Name</th><th>Condition</th><th>Wait</th><th>Severity</th><th>Status</th><th className="num">Active</th>{canWrite && <th />}</tr></thead>
                 <tbody>
-                  {rules.data.map(r => (
+                  {shownRules.map(r => (
                     <tr key={r.id} className={r.enabled ? '' : 'muted-row'}>
                       <td className="nw">{r.kind === 'checker' ? <Link to={`/alerts/checkers/${r.id}`}><strong>{r.name}</strong></Link> : <strong>{r.name}</strong>}</td>
-                      <td>{r.kind === 'checker' ? <><span className="addr-type">{r.entity_type}</span> <span className="mono checker-values">{conditionText(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</td>
+                      <td>{r.kind === 'checker' ? <><span className="addr-type">{r.entity_type}</span> <span className="mono checker-values">{conditionSummary(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</td>
                       <td className="nw">{waitText(r.for_seconds)}</td>
                       <td><Status kind={r.severity}>{LABEL[r.severity]}</Status></td>
                       <td>{r.enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}</td>
@@ -261,8 +290,8 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
           )}
         </section>
         {canWrite && (
-          <Card className="s12" title={editing ? `Edit ${editing.name}` : 'Add rule'}>
-            <RuleForm key={editing?.id ?? 'new'} rule={editing ?? undefined} onDone={() => setEditing(null)} />
+          <Card className="s12" title={editing ? `Edit ${editing.name}` : syslog ? 'Add syslog rule' : 'Add a simple rule'}>
+            <RuleForm key={editing?.id ?? 'new'} rule={editing ?? undefined} syslog={syslog} onDone={() => setEditing(null)} />
           </Card>
         )}
       </div>
@@ -460,3 +489,4 @@ export function Channels() {
     </AlertTabs>
   )
 }
+

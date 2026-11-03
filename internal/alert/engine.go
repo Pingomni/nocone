@@ -49,7 +49,7 @@ type rule struct {
 	entityType, message                string
 	conditions                         []Condition
 	matchAll, sendRecovery             bool
-	associations                       []Association
+	ruleset                            Ruleset
 	channelIDs                         []string
 }
 
@@ -87,14 +87,14 @@ func (e *Engine) Evaluate(ctx context.Context, now time.Time) error {
 	}
 	var rules []rule
 	err = db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, associations, channel_ids FROM alert_rules WHERE `+db.TenantActive)
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, ruleset, channel_ids FROM alert_rules WHERE `+db.TenantActive)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r rule
-			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.associations, &r.channelIDs); err != nil {
+			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.ruleset, &r.channelIDs); err != nil {
 				return err
 			}
 			rules = append(rules, r)

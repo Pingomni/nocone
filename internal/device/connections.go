@@ -305,17 +305,30 @@ func (s *Store) SetDisabledKinds(ctx context.Context, user auth.User, ip, device
 	})
 }
 
+// EntityLimits are the limits someone chooses for one reading.
+type EntityLimits struct {
+	Low      *float64 `json:"limit_low"`
+	WarnLow  *float64 `json:"limit_warn_low"`
+	WarnHigh *float64 `json:"limit_warn_high"`
+	High     *float64 `json:"limit_high"`
+	// Auto lets calculated limits fill any left empty. A missing value keeps it on.
+	Auto    *bool `json:"limits_auto"`
+	Ignored bool  `json:"ignored"`
+}
+
 // SetEntityLimits sets the limits for one reading, and whether it can raise alerts.
-func (s *Store) SetEntityLimits(ctx context.Context, user auth.User, ip, deviceID, entityID string, low, high *float64, ignored bool) error {
+func (s *Store) SetEntityLimits(ctx context.Context, user auth.User, ip, deviceID, entityID string, l EntityLimits) error {
+	auto := l.Auto == nil || *l.Auto
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		var name string
-		err := tx.QueryRow(ctx, `UPDATE entities SET limit_low = $3, limit_high = $4, ignored = $5 WHERE id = $1 AND device_id = $2 RETURNING name`, entityID, deviceID, low, high, ignored).Scan(&name)
+		err := tx.QueryRow(ctx, `UPDATE entities SET limit_low = $3, limit_high = $4, limit_warn_low = $5, limit_warn_high = $6, limits_auto = $7, ignored = $8
+			WHERE id = $1 AND device_id = $2 RETURNING name`, entityID, deviceID, l.Low, l.High, l.WarnLow, l.WarnHigh, auto, l.Ignored).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "entity.limits", name, ip, map[string]any{"low": low, "high": high, "ignored": ignored})
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "entity.limits", name, ip, map[string]any{"low": l.Low, "warn_low": l.WarnLow, "warn_high": l.WarnHigh, "high": l.High, "auto": auto, "ignored": l.Ignored})
 	})
 }

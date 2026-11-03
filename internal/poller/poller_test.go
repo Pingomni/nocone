@@ -1136,3 +1136,57 @@ func TestPollRecordsTimingsAndSkipsDisabledKinds(t *testing.T) {
 		t.Error("everything else should still be collected")
 	}
 }
+
+func TestSensorEventsAreLoggedAndTheBaselineStays(t *testing.T) {
+	d, _, p, _ := pollOnce(t, simulator.Config{Name: "sensors", Ports: 1, PeakBps: 1e6, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
+	ctx := context.Background()
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := profile.Spec{ID: "test-sensor", Kind: "sensor"}
+	store := func(value float64) {
+		t.Helper()
+		rows := []profile.Entity{{Kind: "sensor", Key: "test-sensor:a", Name: "Inlet", Unit: "°C", Value: &value}}
+		if _, err := p.storeEntities(ctx, job, spec, rows, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() (baseline float64, event string, changed bool, logged int) {
+		t.Helper()
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx, `SELECT baseline_value, event, event_changed_at IS NOT NULL FROM entities WHERE device_id = $1 AND key = 'test-sensor:a'`, d.ID).Scan(&baseline, &event, &changed); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT count(*) FROM device_events WHERE device_id = $1 AND message LIKE 'Inlet is %'`, d.ID).Scan(&logged)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return baseline, event, changed, logged
+	}
+	store(40) // calculated limits are then a warning at 60 and an alert at 64
+	if baseline, event, changed, logged := read(); baseline != 40 || event != "ok" || !changed || logged != 0 {
+		t.Fatalf("first reading: %v %s %v %d", baseline, event, changed, logged)
+	}
+	store(50)
+	if baseline, event, _, logged := read(); baseline != 40 || event != "ok" || logged != 0 {
+		t.Fatalf("still normal, and the baseline stays: %v %s %d", baseline, event, logged)
+	}
+	store(61)
+	if _, event, _, logged := read(); event != "warning" || logged != 1 {
+		t.Fatalf("warning: %s %d", event, logged)
+	}
+	store(70)
+	if _, event, _, logged := read(); event != "alert" || logged != 2 {
+		t.Fatalf("alert: %s %d", event, logged)
+	}
+	store(70)
+	if _, _, _, logged := read(); logged != 2 {
+		t.Fatalf("no change shouldn't log again: %d", logged)
+	}
+	store(40)
+	if baseline, event, _, logged := read(); baseline != 40 || event != "ok" || logged != 3 {
+		t.Fatalf("back to normal: %v %s %d", baseline, event, logged)
+	}
+}

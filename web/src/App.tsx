@@ -9,7 +9,7 @@ import { ApiError, api, type User } from './lib/api'
 import { Login } from './pages/Login'
 import { Account, ForcePasswordChange, ForceTwoFactor } from './pages/Account'
 import { AddDevice, EditDevice } from './pages/AddDevice'
-import { AlertRules, Alerts, Channels } from './pages/Alerts'
+import { AlertLogPage, AlertRules, Alerts, Channels } from './pages/Alerts'
 import { Audit } from './pages/Audit'
 import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Operations'
 import { Discovery, Ports, Profiles, Search } from './pages/Explore'
@@ -82,9 +82,12 @@ export default function App() {
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
-        <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <CheckerEditor /> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <CheckerEditor /> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={can('alerts.rules')} />} />
+        <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
+        <Route path="/alerts/log" element={<AlertLogPage isAdmin={isAdmin} />} />
+        <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
+        <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />
         {/* Older addresses keep working. */}

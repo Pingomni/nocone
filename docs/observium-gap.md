@@ -57,7 +57,7 @@ Observium's device and port pages, checked against its page files, and where eac
 | Device edit: device, SNMP, delete | Edit and Delete |
 | Device edit: modules | Edit, What to collect |
 | Device edit: ports | Partly, alerts off for a port, from its page |
-| Device edit: sensors | Edit, Reading limits |
+| Device edit: sensors | Edit, Sensors and limits |
 | Device edit: alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
 | Port: Graphs, Real time, Sensors, ARP, FDB, QoS, Alerts, Alert Log, Eventlog | The same |
 | Port: VLANs, Data | The same |
@@ -77,14 +77,21 @@ Observium's device and port pages, checked against its page files, and where eac
 | Feature | NOCOne | Priority |
 |---|---|---|
 | Alert rules for devices, ports, entities, syslog and traps | Yes | |
-| Free-form checkers: conditions on any value, all or any, with associations by device and entity | Yes | |
+| Free-form checkers: conditions typed one per line, all or any, with nested AND and OR associations | Yes, and Observium's metric names and comparisons are accepted | |
+| Compare with another metric or with @previous | Yes | |
+| Sensor classes, calculated limits, warning levels and ok, warning or alert status | Yes | |
+| Log an event when a sensor crosses a limit | Yes | |
+| Alert delay | Yes, in seconds rather than a number of polls | |
 | Checker entries, showing the state of everything a checker covers | Yes | |
 | Test a checker before saving | Yes, which Observium doesn't have | |
 | Per-sensor limits and ignoring one reading | Yes, on the device's edit page | |
 | Silence one alert for a while or until it clears | Yes | |
 | Choose whether a checker sends recovery | Yes | |
 | Checker's own channels | Yes | |
-| Duplicate a checker, export and import | No | 3 |
+| Duplicate a checker | Yes | |
+| Export and import checkers | No | 3 |
+| Counter entities and BGP AFI/SAFI checkers | No | 3 |
+| Syslog rules with regular expressions | Partly, text match only | 2 |
 | Ignoring a whole checker or device until a time | Partly, through maintenance or turning it off | 3 |
 | Scheduled maintenance, by time and group | Yes, once, daily or weekly | |
 | Contacts tied to rules | Yes, channels chosen on a checker | |

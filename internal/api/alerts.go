@@ -67,6 +67,15 @@ func alertError(w http.ResponseWriter, what string, err error) {
 }
 
 func (s *Server) handleFiringAlerts(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("open") == "1" {
+		alerts, err := s.alerts.Open(r.Context(), userFrom(r.Context()).TenantID)
+		if err != nil {
+			alertError(w, "list open alerts", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, alerts)
+		return
+	}
 	device := r.URL.Query().Get("device")
 	if device != "" && !uuidPattern.MatchString(device) {
 		writeError(w, http.StatusBadRequest, "Unknown device.")

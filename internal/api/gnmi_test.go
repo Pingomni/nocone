@@ -1256,7 +1256,7 @@ func TestCheckersOverTheAPIStayInTenant(t *testing.T) {
 	if status, body := call(t, http.MethodPut, limits, `{"limit_low":10,"limit_high":40}`, admin); status != http.StatusNoContent {
 		t.Errorf("limits %d %s", status, body)
 	}
-	if status, _ := call(t, http.MethodPut, limits, `{"limit_low":40,"limit_high":10}`, admin); status != http.StatusBadRequest {
+	if status, _ := call(t, http.MethodPut, limits, `{"limit_low":40,"limit_warn_high":50,"limit_high":45}`, admin); status != http.StatusBadRequest {
 		t.Errorf("low above high: %d", status)
 	}
 	if _, body := call(t, http.MethodGet, base+"/devices/"+id+"/entities", "", admin); !strings.Contains(body, `"limit_high":40`) {

@@ -161,6 +161,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Full port detail: unicast, multicast and broadcast, discards, Ethernet errors including MikroTik's table, IPv6 traffic, packet size, use, native VLAN and trunk, MACs learned, SFP readings on MikroTik, QoS and stack on the port page, and port list filters. ADSL, MAC accounting, PAgP and Juniper or Nokia queues aren't built
 - [x] Device and port pages compared with Observium's, page by page in docs/observium-gap.md: port VLANs and Data, device Data, Connect, Syslog on the overview, IPv4 and IPv6 lists, port Sensors, Map, Graphs and Minigraphs, processes, hardware and installed software, time by table, What to collect, and alerts off per port
 - [x] Custom alert checkers: conditions on any value of devices, ports and collected items, all or any, associations by device, group and item, a test before saving, an entries page, reading limits, silencing one alert, per-checker recovery and channels
+- [x] Sensors as Observium has them: class, calculated limits from the first reading, warning levels, status and events. Checker conditions typed one per line with every Observium comparison, its metric names and @previous, nested association rules, and an alert list with types and status filter
 - [~] Vendor logos kept in the app for 17 brands, shown on the device page, device list and device support page. Arista, Aruba, Extreme, HPE, Microsoft and APC have none, so they show an initial. 👤 Needs the lawyer's view before release
 
 ### Alerting

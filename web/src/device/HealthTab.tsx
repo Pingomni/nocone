@@ -1,7 +1,9 @@
 import { Meter, Status } from '../components/ui'
+import { ago } from '../lib/format'
 import type { Entity } from '../lib/types'
 import { healthGroups, statusItems, valueText, type HealthGroup } from './health'
 import { PeriodRow } from './PeriodGraphs'
+import { EVENT_STATUS } from './ReadingLimits'
 import { Subnav, useSubsection } from './Subnav'
 
 // More lines than this on one graph can't be told apart.
@@ -69,11 +71,48 @@ function GroupOverview({ deviceId, group }: { deviceId: string; group: HealthGro
   )
 }
 
+function limitText(limits: Entity['limits'], unit: string) {
+  const part = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v * 100) / 100}`)
+  if (!limits || [limits.low, limits.warn_low, limits.warn_high, limits.high].every(v => v == null)) return '–'
+  return `${part(limits.low)} / ${part(limits.warn_low)} / ${part(limits.warn_high)} / ${part(limits.high)} ${unit}`
+}
+
+// Every sensor with what applies to it, worst first.
+function SensorTable({ sensors }: { sensors: Entity[] }) {
+  const rank: Record<string, number> = { alert: 0, warning: 1, ok: 2, ignore: 3 }
+  const list = [...sensors].sort((a, b) => (rank[a.event] ?? 9) - (rank[b.event] ?? 9) || a.class.localeCompare(b.class) || a.name.localeCompare(b.name))
+  return (
+    <section className="period-row">
+      <h2>Sensors <small>{list.length}</small></h2>
+      <div className="tbl"><table>
+        <thead><tr><th>Description</th><th>Class</th><th>Limits <small className="dim">low / warn / warn / high</small></th><th className="num">Changed</th><th>Status</th><th className="num">Value</th></tr></thead>
+        <tbody>
+          {list.map(e => {
+            const status = EVENT_STATUS[e.event]
+            return (
+              <tr key={e.id}>
+                <td>{e.name}</td>
+                <td className="dim">{e.class}</td>
+                <td className="nw dim">{limitText(e.limits, e.unit)}</td>
+                <td className="num nw">{e.event_changed_at ? ago(e.event_changed_at).replace(' ago', '') : '–'}</td>
+                <td>{status && <Status kind={status.kind}>{status.label}</Status>}</td>
+                <td className="num nw">{valueText(e.value ?? 0, e.unit)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table></div>
+    </section>
+  )
+}
+
 export function HealthTab({ deviceId, entities }: { deviceId: string; entities: Entity[] }) {
   const groups = healthGroups(entities)
   const statuses = statusItems(entities)
+  const sensors = entities.filter(e => e.kind === 'sensor' && e.value != null)
   const items = [
     { key: 'overview', label: 'Overview' },
+    ...(sensors.length ? [{ key: 'sensors', label: `Sensors (${sensors.length})` }] : []),
     ...groups.map(g => ({ key: g.key, label: g.label })),
     ...(statuses.length ? [{ key: 'status', label: 'Status' }] : []),
   ]
@@ -94,6 +133,7 @@ export function HealthTab({ deviceId, entities }: { deviceId: string; entities: 
         <PeriodRow key={e.id} title={e.name} path={`/devices/${deviceId}/metrics?kind=entities&ids=${e.id}`} fmt={v => valueText(v, e.unit)} yMax={e.unit === '%' ? 100 : undefined} fit={e.unit !== '%'} />
       ))}
       {group && (group.key === 'processors' || group.items.length > MAX_ROWS) && <ValueTable group={group} />}
+      {active === 'sensors' && <SensorTable sensors={sensors} />}
       {active === 'status' && <section className="period-row"><h2>Status</h2><StatusTable items={statuses} /></section>}
     </>
   )

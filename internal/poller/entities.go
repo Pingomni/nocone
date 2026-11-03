@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 )
@@ -86,17 +89,22 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			mac         string
 			counter     *float64
 			counterAt   *time.Time
+			baseline    *float64
+			custom      device.SensorLimits
+			auto        bool
+			ignored     bool
+			event       string
 		}
 		existing := map[string]known{}
 		prefix := spec.ID + ":"
-		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', '') FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
+		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', ''), baseline_value, limit_low, limit_warn_low, limit_warn_high, limit_high, limits_auto, ignored, event FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
 		if err != nil {
 			return err
 		}
 		for list.Next() {
 			var key string
 			var k known
-			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac); err != nil {
+			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac, &k.baseline, &k.custom.Low, &k.custom.WarnLow, &k.custom.WarnHigh, &k.custom.High, &k.auto, &k.ignored, &k.event); err != nil {
 				list.Close()
 				return err
 			}
@@ -125,9 +133,9 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			}
 			var id string
 			err = tx.QueryRow(ctx, `
-				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, state, state_text, attrs, counter_raw, counter_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, state = $8, state_text = $9, attrs = $10, counter_raw = $11, counter_at = $12, last_seen = now()
+				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, state, state_text, attrs, counter_raw, counter_at, baseline_value)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $6)
+				ON CONFLICT (device_id, kind, key) DO UPDATE SET baseline_value = COALESCE(NULLIF(entities.baseline_value, 0), $6), name = $5, value = $6, unit = $7, state = $8, state_text = $9, attrs = $10, counter_raw = $11, counter_at = $12, last_seen = now()
 				RETURNING id::text`,
 				job.TenantID, job.ID, row.Kind, row.Key, cleanText(row.Name), row.Value, row.Unit, row.State, cleanText(row.StateText), attrs, counterRaw, counterAt).Scan(&id)
 			if err != nil {
@@ -135,6 +143,11 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			}
 			ids[row.Key] = id
 			old, seen := existing[row.Key]
+			if row.Kind == "sensor" {
+				if err := recordSensorEvent(ctx, tx, job, id, *row, old.baseline, old.custom, !seen || old.auto, old.ignored, old.event, at); err != nil {
+					return err
+				}
+			}
 			switch {
 			case !seen && inventoryKinds[row.Kind] && len(existing) > 0:
 				if err := addEvent(ctx, tx, job, "warning", "New hardware found: "+cleanText(row.Name)); err != nil {
@@ -230,4 +243,32 @@ func (p *Poller) fdbCounts(ctx context.Context, job Job, rows []profile.Entity, 
 		}
 	}
 	return out
+}
+
+// recordSensorEvent notes when a reading moves between ok, warning and alert, and logs why.
+func recordSensorEvent(ctx context.Context, tx pgx.Tx, job Job, id string, row profile.Entity, baseline *float64, custom device.SensorLimits, auto, ignored bool, was string, at time.Time) error {
+	if baseline == nil || *baseline == 0 {
+		baseline = row.Value
+	}
+	class := device.SensorClass(row.Unit)
+	limits := device.EffectiveLimits(class, baseline, auto, custom)
+	now := device.ReadingEvent(row.Value, limits, row.State, ignored)
+	if now == was {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE entities SET event = $2, event_changed_at = $3 WHERE id = $1`, id, now, at); err != nil {
+		return err
+	}
+	if was == "" || now == "ignore" || was == "ignore" || row.Value == nil {
+		return nil // first seen, or someone chose this
+	}
+	reading := strconv.FormatFloat(math.Round(*row.Value*100)/100, 'f', -1, 64) + " " + row.Unit
+	name := cleanText(row.Name)
+	switch now {
+	case "ok":
+		return addEvent(ctx, tx, job, "good", name+" is back within its limits: "+reading)
+	case "warning":
+		return addEvent(ctx, tx, job, "warning", name+" is outside its warning limits: "+reading)
+	}
+	return addEvent(ctx, tx, job, "serious", name+" is outside its limits: "+reading)
 }

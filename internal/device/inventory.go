@@ -24,9 +24,18 @@ type Entity struct {
 	StateText string            `json:"state_text"`
 	Attrs     map[string]string `json:"attrs"`
 	LastSeen  time.Time         `json:"last_seen"`
-	LimitLow  *float64          `json:"limit_low"`
-	LimitHigh *float64          `json:"limit_high"`
-	Ignored   bool              `json:"ignored"`
+	// LimitLow to LimitWarnHigh are the limits someone set. Limits holds what applies, with
+	// calculated limits filling the gaps, and Event says how the reading stands against it.
+	LimitLow       *float64     `json:"limit_low"`
+	LimitHigh      *float64     `json:"limit_high"`
+	LimitWarnLow   *float64     `json:"limit_warn_low"`
+	LimitWarnHigh  *float64     `json:"limit_warn_high"`
+	LimitsAuto     bool         `json:"limits_auto"`
+	Ignored        bool         `json:"ignored"`
+	Class          string       `json:"class"`
+	Limits         SensorLimits `json:"limits"`
+	Event          string       `json:"event"`
+	EventChangedAt *time.Time   `json:"event_changed_at"`
 }
 
 // Entities lists everything collected for a device. FDB and ARP tables can be large, so a limit applies.
@@ -34,7 +43,7 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 	out := []Entity{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id::text, device_id::text, kind, name, value, unit, state, state_text, attrs, last_seen, limit_low, limit_high, ignored
+			SELECT id::text, device_id::text, kind, name, value, unit, state, state_text, attrs, last_seen, limit_low, limit_high, ignored, limit_warn_low, limit_warn_high, limits_auto, baseline_value, event_changed_at
 			FROM entities WHERE device_id = $1 ORDER BY kind, lower(name) LIMIT 5000`, deviceID)
 		if err != nil {
 			return err
@@ -42,9 +51,17 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 		defer rows.Close()
 		for rows.Next() {
 			var e Entity
-			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen, &e.LimitLow, &e.LimitHigh, &e.Ignored); err != nil {
+			var baseline *float64
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen, &e.LimitLow, &e.LimitHigh, &e.Ignored, &e.LimitWarnLow, &e.LimitWarnHigh, &e.LimitsAuto, &baseline, &e.EventChangedAt); err != nil {
 				return err
 			}
+			e.Class = SensorClass(e.Unit)
+			if e.Kind == "sensor" {
+				e.Limits = EffectiveLimits(e.Class, baseline, e.LimitsAuto, SensorLimits{Low: e.LimitLow, WarnLow: e.LimitWarnLow, WarnHigh: e.LimitWarnHigh, High: e.LimitHigh})
+			} else {
+				e.Limits = SensorLimits{Low: e.LimitLow, WarnLow: e.LimitWarnLow, WarnHigh: e.LimitWarnHigh, High: e.LimitHigh}
+			}
+			e.Event = ReadingEvent(e.Value, e.Limits, e.State, e.Ignored)
 			out = append(out, e)
 		}
 		return rows.Err()
@@ -419,4 +436,14 @@ func (s *Store) NeighbourAddresses(ctx context.Context, tenantID string) ([]stri
 		return rows.Err()
 	})
 	return out, err
+}
+
+// IsPhysicalType says whether an interface type is real hardware rather than something virtual.
+func IsPhysicalType(ifType int) bool {
+	for _, t := range physicalIfTypes {
+		if int(t) == ifType {
+			return true
+		}
+	}
+	return false
 }

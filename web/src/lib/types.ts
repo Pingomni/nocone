@@ -189,6 +189,13 @@ export interface Alert {
   details: { metric: string; op: string; value: string; actual: string }[]
   ignored_until: string | null
   ignored_until_ok: boolean
+  entity_type: string
+  entity_key: string
+  entity_name: string
+  rule_id: string
+  rule_kind: string
+  checked_at: string | null
+  last_alerted: string | null
 }
 
 export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed' | 'collector_offline' | 'port_anomaly' | 'checker'
@@ -207,7 +214,7 @@ export interface AlertRule {
   entity_type: string
   conditions: CheckerCondition[]
   match_all: boolean
-  associations: CheckerAssociation[]
+  ruleset: CheckerRuleset
   message: string
   send_recovery: boolean
   channel_ids: string[]
@@ -219,9 +226,13 @@ export interface CheckerCondition {
   value: string
 }
 
-export interface CheckerAssociation {
-  device: CheckerCondition[]
-  entity: CheckerCondition[]
+export interface CheckerRuleset {
+  condition?: 'AND' | 'OR'
+  rules?: CheckerRuleset[]
+  scope?: 'device' | 'entity'
+  metric?: string
+  op?: string
+  value?: string
 }
 
 export interface CheckerMetric {
@@ -229,6 +240,7 @@ export interface CheckerMetric {
   label: string
   unit?: string
   text?: boolean
+  also?: string
 }
 
 export interface CheckerCatalog {
@@ -277,7 +289,14 @@ export interface Entity {
   attrs: Record<string, string>
   limit_low: number | null
   limit_high: number | null
+  limit_warn_low: number | null
+  limit_warn_high: number | null
+  limits_auto: boolean
   ignored: boolean
+  class: string
+  limits: { low: number | null; warn_low: number | null; warn_high: number | null; high: number | null }
+  event: string
+  event_changed_at: string | null
 }
 
 export interface SearchResult {
