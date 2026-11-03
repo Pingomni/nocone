@@ -101,7 +101,7 @@ function Devices({ config }: { config: Config }) {
     <div className="tbl"><table>
       <thead><tr><th>Device</th><th>Status</th><th className="num">Processor</th><th className="num">Ports down</th><th className="num">Latency</th></tr></thead>
       <tbody>{list.map(d => (
-        <tr key={d.id}>
+        <tr key={d.id} className="row-link">
           <td className="nw"><Link to={`/devices/${d.id}`}>{d.display_name || d.sys_name || d.host}</Link></td>
           <td><DeviceStatus device={d} /></td>
           <td className="num">{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</td>

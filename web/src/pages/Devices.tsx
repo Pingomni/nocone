@@ -29,7 +29,7 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
               <thead><tr><th>Device</th><th>Status</th><th>Address</th><th>Type</th><th>Location</th><th className="num">Ports up</th><th className="num">CPU</th><th className="num">Uptime</th><th className="num">Last poll</th></tr></thead>
               <tbody>
                 {devices.data.map(d => (
-                  <tr key={d.id}>
+                  <tr key={d.id} className="row-link">
                     <td><Link to={`/devices/${d.id}`}>{deviceName(d)}</Link></td>
                     <td><DeviceStatus device={d} /></td>
                     <td className="mono nw">{d.host}{d.port !== 161 && `:${d.port}`}</td>
