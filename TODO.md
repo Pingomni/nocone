@@ -36,11 +36,11 @@ Last updated 2026-11-03. Checked only against what was actually run.
 
 ## Next up, in order
 
-1. 🔌 Poll one real device, then fix what it shows
-2. 👤 Lawyer review, trademark search and business decisions
-3. ~~Remote collectors~~ Done, tested on one machine only
-4. ~~LDAP and AD sign-in, then SAML and SCIM~~ Built. Needs trying against a real AD and a real provider
-5. Soak test: 500 simulated devices for 7 days
+1. 🔌 Try it on a real device. Everything vendor-specific is checked against published MIBs, but has never met real equipment
+2. 👤 Lawyer, trademark, license and business decisions in Phase 0, needed before any release
+3. Read the 7-day soak result, due 2026-11-10: `python3 scripts/soak.py report .dev/soak`
+4. 🔌 Try sign-in on real Active Directory and a real SAML provider
+5. Create a GitHub repository, so CI and signed releases run for the first time
 
 ## Phase 0: Decisions and setup
 
