@@ -8,7 +8,7 @@
 *.pem
 config.local.yaml
 
-# Reference source must never enter this repo (see docs/licensing.md)
+# Reference source must never enter this repo
 /observium/
 observium-*.tar.gz
 

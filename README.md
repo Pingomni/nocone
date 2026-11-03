@@ -30,7 +30,6 @@ make test                   # needs make dev-up and source .dev/env first
 
 | File | What it holds |
 |---|---|
-| [docs/licensing.md](docs/licensing.md) | **Read first.** Why this cannot be a line-by-line port, and the rules to follow |
 | [docs/source-analysis.md](docs/source-analysis.md) | What the scan of Observium CE 26.1 found: size, subsystems, weaknesses |
 | [docs/enterprise-plan.md](docs/enterprise-plan.md) | **Current plan:** enterprise requirements, stack, team and delivery stages |
 | [docs/architecture.md](docs/architecture.md) | Earlier target design and improvements; the enterprise plan wins where they differ |
@@ -55,5 +54,5 @@ make test                   # needs make dev-up and source .dev/env first
 
 ## Reference copy
 
-The Observium source that was scanned is in `~/observium-download/observium`. It is **not**
-part of this project. Nothing from it may be copied here; see the licensing doc.
+Observium's source may be read outside this repository to understand what it does. It is **not**
+part of this project, and nothing from it is copied or translated here.

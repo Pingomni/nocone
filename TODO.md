@@ -45,7 +45,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 ## Phase 0: Decisions and setup
 
 ### Legal
-- [ ] 👤 Have an IP lawyer review [docs/licensing.md](docs/licensing.md) and answer its questions. Needed before any release; the owner chose to start coding on 2026-11-02
+- [ ] 👤 Have an IP lawyer review the project, including use of Observium as a reference and vendor logos. Needed before any release; the owner chose to start coding on 2026-11-02
 - [ ] 👤 Decide the clean-room setup: who may see the source, and who writes the code
 - [x] Remove the reference copy from this machine (done 2026-11-02)
 - [ ] 👤 Run a trademark search on the name NOCOne (see [brand/BRAND.md](brand/BRAND.md))

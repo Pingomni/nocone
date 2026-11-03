@@ -5,7 +5,7 @@ Observium and is built entirely from our own code. It should run reliably for la
 multi-site organisations with strict security requirements.
 
 **Rule:** we reuse ideas, such as auto-discovery, device health pages and alerting on entities.
-We do not reuse code, schema, definitions or UI. See [licensing.md](licensing.md).
+We do not reuse code, schema, definitions or UI.
 
 This plan replaces earlier choices where they conflict. All sizes, team numbers and dates here
 are planning estimates to validate, not measurements.

@@ -4,7 +4,7 @@ Scanned: `~/observium-download/observium`, version `26.1.14545`, dated 2026-01-1
 
 The scan covered every file by count and size, and the main subsystems by structure: function
 lists, configuration and decoded definition counts. It was **not** a line-by-line read of all
-276,000 lines. This file records inventory facts only; see [licensing.md](licensing.md).
+276,000 lines. This file records inventory facts only.
 
 ## Size
 
