@@ -63,7 +63,7 @@ function EntityTable({ items, selected, onSelect }: { items: Entity[]; selected:
   )
 }
 
-export function EntityTabs({ deviceId, range }: { deviceId: string; range: Range }) {
+export function EntityTabs({ deviceId, range, only, exclude }: { deviceId: string; range: Range; only?: string[]; exclude?: string[] }) {
   const entities = useQuery({ queryKey: ['device-entities', deviceId], queryFn: () => api.get<Entity[]>(`/devices/${deviceId}/entities`), refetchInterval: 30_000 })
   const [chosen, setChosen] = useState<string | null>(null)
   const [selected, setSelected] = useState<Entity | null>(null)
@@ -77,13 +77,16 @@ export function EntityTabs({ deviceId, range }: { deviceId: string; range: Range
   const groups = useMemo(() => {
     const known = new Set(GROUPS.flatMap(g => g.kinds))
     const all = [...GROUPS, { label: 'Other', kinds: [...new Set(list.map(e => e.kind))].filter(k => !known.has(k)) }]
-    return all.map(g => ({ ...g, count: list.filter(e => g.kinds.includes(e.kind)).length })).filter(g => g.count > 0)
-  }, [list])
+    return all
+      .filter(g => (!only || only.includes(g.label)) && !exclude?.includes(g.label))
+      .map(g => ({ ...g, count: list.filter(e => g.kinds.includes(e.kind)).length }))
+      .filter(g => g.count > 0)
+  }, [list, only, exclude])
   if (entities.isPending || groups.length === 0) return null
   const active = groups.find(g => g.label === chosen) ?? groups[0]
   return (
     <Card className="s12" title="Device data" note="Collected using this device's profile">
-      <div className="subtabs" role="group" aria-label="Data sections">
+      <div className="subtabs" role="group" aria-label="Data sections" hidden={groups.length < 2}>
         {groups.map(g => <button key={g.label} aria-pressed={g.label === active.label} onClick={() => setChosen(g.label)}>{g.label} ({g.count})</button>)}
       </div>
       {selected && (

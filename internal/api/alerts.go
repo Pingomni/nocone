@@ -77,7 +77,7 @@ func (s *Server) handleFiringAlerts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlertHistory(w http.ResponseWriter, r *http.Request) {
-	alerts, err := s.alerts.History(r.Context(), userFrom(r.Context()).TenantID, 100)
+	alerts, err := s.alerts.History(r.Context(), userFrom(r.Context()).TenantID, r.URL.Query().Get("device"), 100)
 	if err != nil {
 		alertError(w, "alert history", err)
 		return

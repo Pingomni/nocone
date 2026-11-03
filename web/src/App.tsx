@@ -1,16 +1,15 @@
-import { Settings } from './pages/Settings'
+import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SystemSettings } from './pages/Settings'
+import { Shell } from './components/Shell'
 import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Suspense, lazy, useState } from 'react'
-import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { BrandIcon, Wordmark } from './components/Brand'
+import { Suspense, lazy } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { ApiError, api, type User } from './lib/api'
 import { Login } from './pages/Login'
-import { Account, ForcePasswordChange } from './pages/Account'
+import { Account, ForcePasswordChange, ForceTwoFactor } from './pages/Account'
 import { AddDevice, EditDevice } from './pages/AddDevice'
 import { AlertRules, Alerts, Channels } from './pages/Alerts'
-import type { Alert as AlertType } from './lib/types'
 import { Audit } from './pages/Audit'
 import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Operations'
 import { Discovery, EventLog, Ports, Profiles, Search } from './pages/Explore'
@@ -18,78 +17,10 @@ import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
-import { ThemeContext, applyTheme, type Theme } from './theme'
 
 const NetworkMap = lazy(() => import('./pages/NetworkMap'))
 
 const ME = ['me']
-
-function SearchBox() {
-  const navigate = useNavigate()
-  const [query, setQuery] = useState('')
-  return (
-    <form role="search" onSubmit={event => { event.preventDefault(); if (query.trim()) navigate(`/search?q=${encodeURIComponent(query.trim())}`) }}>
-      <input className="search" type="search" aria-label="Search devices, ports, addresses" placeholder="Search devices, ports, IPs, MACs" value={query} onChange={e => setQuery(e.target.value)} />
-    </form>
-  )
-}
-
-function Shell({ user, children }: { user: User; children: React.ReactNode }) {
-  const queryClient = useQueryClient()
-  const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme as Theme)
-  const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<AlertType[]>('/alerts'), refetchInterval: 15_000 })
-  const firing = alerts.data?.length ?? 0
-  async function signOut() {
-    try {
-      await api.post('/auth/logout')
-    } catch {
-      // Clear the local view either way; the server session still expires by itself.
-    }
-    queryClient.setQueryData(ME, null)
-    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== ME[0] })
-  }
-  function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    applyTheme(next, true)
-    setTheme(next)
-  }
-  return (
-    <>
-      <header className="top">
-        <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
-        <nav className="nav" aria-label="Main">
-          <NavLink to="/" end>Overview</NavLink>
-          <NavLink to="/dashboard">My dashboard</NavLink>
-          <NavLink to="/devices">Devices</NavLink>
-          <NavLink to="/ports">Ports</NavLink>
-          <NavLink to="/map">Map</NavLink>
-          <NavLink to="/alerts">Alerts{!!firing && <span className="badge" aria-label={`${firing} active`}>{firing}</span>}</NavLink>
-          <NavLink to="/fleet">Health</NavLink>
-          <NavLink to="/logs">Logs</NavLink>
-          <NavLink to="/services">Services</NavLink>
-          <NavLink to="/events">Events</NavLink>
-          <NavLink to="/reports">Reports</NavLink>
-          {user.role === 'admin' && <NavLink to="/users">Users</NavLink>}
-          {user.role === 'admin' && <NavLink to="/groups">Groups</NavLink>}
-          {user.role === 'admin' && <NavLink to="/collectors">Collectors</NavLink>}
-          {user.role === 'admin' && <NavLink to="/roles">Roles</NavLink>}
-          {user.platform_admin && <NavLink to="/tenants">Tenants</NavLink>}
-          {user.platform_admin && <NavLink to="/settings">Settings</NavLink>}
-          {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
-        </nav>
-        <SearchBox />
-        <div className="user">
-          <NavLink className="user-link" to="/account">{user.display_name || user.username}</NavLink>
-          <button className="btn" onClick={toggleTheme}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
-          <button className="btn" onClick={signOut}>Sign out</button>
-        </div>
-      </header>
-      <ThemeContext.Provider value={theme}>
-        <main>{children}</main>
-      </ThemeContext.Provider>
-    </>
-  )
-}
 
 export default function App() {
   const queryClient = useQueryClient()
@@ -121,8 +52,9 @@ export default function App() {
   const canManage = can('devices.manage')
   const isAdmin = me.data.role === 'admin'
   if (me.data.must_change_password) return <ForcePasswordChange user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
+  if (me.data.two_factor_setup_required) return <ForceTwoFactor user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
   return (
-    <Shell user={me.data}>
+    <Shell user={me.data} canAddDevice={canManage}>
       <Routes>
         <Route path="/" element={<Overview canWrite={canManage} />} />
         <Route path="/devices" element={<Devices canWrite={canManage} />} />
@@ -139,18 +71,30 @@ export default function App() {
         <Route path="/events" element={<EventLog />} />
         <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />
         <Route path="/search" element={<Search />} />
-        <Route path="/profiles" element={<Profiles />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
-        <Route path="/alerts/channels" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
-        <Route path="/groups" element={isAdmin ? <Groups /> : <Navigate to="/" replace />} />
-        <Route path="/collectors" element={isAdmin ? <Collectors /> : <Navigate to="/" replace />} />
-        <Route path="/roles" element={isAdmin ? <Roles /> : <Navigate to="/" replace />} />
-        <Route path="/tenants" element={me.data.platform_admin ? <Tenants /> : <Navigate to="/" replace />} />
-        <Route path="/settings" element={me.data.platform_admin ? <Settings /> : <Navigate to="/" replace />} />
-        <Route path="/users" element={isAdmin ? <Users me={me.data} /> : <Navigate to="/" replace />} />
-        <Route path="/audit" element={isAdmin ? <Audit /> : <Navigate to="/" replace />} />
+        <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />
+        {/* Older addresses keep working. */}
+        {[['/users', 'users'], ['/groups', 'groups'], ['/collectors', 'collectors'], ['/roles', 'roles'], ['/tenants', 'tenants'], ['/audit', 'audit'], ['/alerts/channels', 'notifications']].map(([from, to]) => (
+          <Route key={from} path={from} element={<Navigate to={`/settings/${to}`} replace />} />
+        ))}
+        <Route path="/settings" element={isAdmin ? <SettingsLayout user={me.data} /> : <Navigate to="/account" replace />}>
+          <Route index element={<Navigate to="general" replace />} />
+          <Route path="general" element={<GeneralSettings />} />
+          <Route path="security" element={<SecuritySettings user={me.data} />} />
+          <Route path="data" element={<DataSettings />} />
+          <Route path="users" element={<Users me={me.data} />} />
+          <Route path="roles" element={<Roles />} />
+          <Route path="groups" element={<Groups />} />
+          <Route path="notifications" element={<Channels />} />
+          <Route path="collectors" element={<Collectors />} />
+          <Route path="profiles" element={<Profiles />} />
+          <Route path="audit" element={<Audit />} />
+          {me.data.platform_admin && <Route path="tenants" element={<Tenants />} />}
+          {me.data.platform_admin && <Route path="system" element={<SystemSettings />} />}
+          <Route path="*" element={<Navigate to="general" replace />} />
+        </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

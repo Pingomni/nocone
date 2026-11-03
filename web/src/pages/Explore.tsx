@@ -209,7 +209,7 @@ export function Profiles() {
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api.get<ProfileInfo[]>('/profiles') })
   return (
     <>
-      <div className="head"><h1>Device support<span className="sub">Device families NOCOne recognises. Anything else still works through standard MIBs. These profiles haven't been checked against real hardware yet.</span></h1></div>
+      <div className="head"><h1>Device support<span className="sub">Device families NOCOne recognises. Anything else still works through standard MIBs. MikroTik has been checked on a real CCR2116. The others are written from published MIBs and haven't met real hardware yet.</span></h1></div>
       <section className="card">
         {profiles.isError && <div className="notice" role="alert">{profiles.error.message}</div>}
         {!!profiles.data?.length && (

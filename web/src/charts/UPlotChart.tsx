@@ -15,6 +15,8 @@ interface Props {
   label: string
   /** Shows each series' 95th percentile over the visible period, as traffic billing uses. */
   showPercentile?: boolean
+  /** For small graphs: the current values only, without the CSV and table buttons. */
+  compact?: boolean
 }
 
 function percentile95(values: (number | null)[]): number {
@@ -40,7 +42,7 @@ function aligned(data: RangeResult): uPlot.AlignedData {
   return [data.times, ...data.series.map(s => s.values)] as uPlot.AlignedData
 }
 
-export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile }: Props) {
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact }: Props) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -154,8 +156,8 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
             </span>
           ))}
         </div>
-        {hasData && <button className="btn small" onClick={exportCsv}>CSV</button>}
-        {hasData && <button className="btn small" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Chart' : 'Table'}</button>}
+        {hasData && !compact && <button className="btn small" onClick={exportCsv}>CSV</button>}
+        {hasData && !compact && <button className="btn small" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Chart' : 'Table'}</button>}
       </div>
       {showTable && data ? (
         <div className="table-view">

@@ -292,11 +292,23 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Change your password to continue.", "code": "password_change_required"})
 			return
 		}
+		// Accounts in a tenant that requires two-factor sign-in can only set it up.
+		if user.TwoFactorRequired && !twoFactorSetupAllowed[r.Method+" "+r.URL.Path] {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Set up two-factor sign-in to continue.", "code": "two_factor_required"})
+			return
+		}
 		ctx := context.WithValue(r.Context(), userKey, user)
 		ctx = context.WithValue(ctx, tokenKey, cookie.Value)
 		ctx = db.WithDeviceScope(ctx, user.DeviceScope())
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+var twoFactorSetupAllowed = map[string]bool{
+	"GET /api/v1/auth/me":             true,
+	"POST /api/v1/auth/logout":        true,
+	"POST /api/v1/account/2fa/setup":  true,
+	"POST /api/v1/account/2fa/enable": true,
 }
 
 var passwordChangeAllowed = map[string]bool{

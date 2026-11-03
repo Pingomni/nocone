@@ -31,6 +31,8 @@ func (s *Server) accountRoutes(r chi.Router) {
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/settings", s.handleGetTenantSettings)
+		r.Put("/settings", s.handleSaveTenantSettings)
 		r.Get("/report-schedules", s.handleListSchedules)
 		r.Post("/report-schedules", s.handleCreateSchedule)
 		r.With(validParam("scheduleID")).Delete("/report-schedules/{scheduleID}", s.handleDeleteSchedule)

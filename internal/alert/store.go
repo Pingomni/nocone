@@ -146,12 +146,12 @@ func (s *Store) Firing(ctx context.Context, tenantID, deviceID string) ([]Alert,
 }
 
 // History returns resolved alerts, newest first.
-func (s *Store) History(ctx context.Context, tenantID string, limit int) ([]Alert, error) {
+func (s *Store) History(ctx context.Context, tenantID, deviceID string, limit int) ([]Alert, error) {
 	var out []Alert
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT `+alertColumns+` FROM alerts a JOIN alert_rules r ON r.id = a.rule_id LEFT JOIN devices d ON d.id = a.device_id
-			WHERE a.state = 'resolved' ORDER BY a.resolved_at DESC LIMIT $1`, limit)
+			WHERE a.state = 'resolved' AND ($2 = '' OR a.device_id::text = $2) ORDER BY a.resolved_at DESC LIMIT $1`, limit, deviceID)
 		if err != nil {
 			return err
 		}

@@ -47,13 +47,25 @@ func Run(ctx context.Context, pool *pgxpool.Pool, r Retention) {
 // however old they are, and so are notifications that still have retries left.
 func Clean(ctx context.Context, pool *pgxpool.Pool, r Retention, now time.Time) error {
 	return db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		// A tenant can choose its own period for these two.
+		for _, step := range []struct {
+			query string
+			age   time.Duration
+		}{
+			{`DELETE FROM device_events e USING tenants t WHERE t.id = e.tenant_id
+				AND e.at < $1::timestamptz - make_interval(days => COALESCE(t.event_retention_days, $2::int))`, r.Events},
+			{`DELETE FROM alerts a USING tenants t WHERE t.id = a.tenant_id AND a.state = 'resolved'
+				AND a.resolved_at < $1::timestamptz - make_interval(days => COALESCE(t.alert_retention_days, $2::int))`, r.Alerts},
+		} {
+			if _, err := tx.Exec(ctx, step.query, now, int(step.age.Hours()/24)); err != nil {
+				return fmt.Errorf("%s: %w", step.query, err)
+			}
+		}
 		steps := []struct {
 			query string
 			age   time.Duration
 		}{
-			{`DELETE FROM device_events WHERE at < $1`, r.Events},
 			{`DELETE FROM notifications WHERE created_at < $1 AND (sent_at IS NOT NULL OR failed_at IS NOT NULL)`, r.Notifications},
-			{`DELETE FROM alerts WHERE state = 'resolved' AND resolved_at < $1`, r.Alerts},
 			{`DELETE FROM discovery_jobs WHERE status <> 'running' AND started_at < $1`, r.Discovery},
 		}
 		for _, step := range steps {

@@ -1,6 +1,10 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/Pingomni/nocone/internal/auth"
+)
 
 // ServerSettings is what the settings page shows. It holds no secrets or addresses of other
 // systems, only whether each thing is on, because it describes how the whole installation runs.
@@ -30,4 +34,26 @@ func (s *Server) UseSettings(settings ServerSettings) { s.settings = settings }
 
 func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.settings)
+}
+
+func (s *Server) handleGetTenantSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.auth.GetTenantSettings(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "read settings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleSaveTenantSettings(w http.ResponseWriter, r *http.Request) {
+	var req auth.TenantSettings
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	saved, err := s.auth.SaveTenantSettings(r.Context(), userFrom(r.Context()), clientOf(r).IP, req)
+	if err != nil {
+		accountError(w, "save settings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
 }

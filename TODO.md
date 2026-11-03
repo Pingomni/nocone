@@ -36,7 +36,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 
 ## Next up, in order
 
-1. 🔌 Try it on a real device. Everything vendor-specific is checked against published MIBs, but has never met real equipment
+1. 🔌 Try more real devices. A MikroTik CCR2116 works on the live site; other vendors have only been checked against published MIBs
 2. 👤 Lawyer, trademark, license and business decisions in Phase 0, needed before any release
 3. Read the 7-day soak result, due 2026-11-10: `python3 scripts/soak.py report .dev/soak`
 4. 🔌 Try sign-in on real Active Directory and a real SAML provider
@@ -107,7 +107,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Stable port IDs across reboots and ifIndex changes
 - [x] Generic standard-MIB profile, with column numbers for the less common MIBs checked against the RFCs
 - [x] Neighbours: LLDP and CDP
-- [~] 🔌 24 families are recognised, 13 with vendor-specific data. Every vendor table and column has been checked against the vendor's published MIB (`scripts/check-profile-mibs.py`). None checked on real hardware
+- [~] 🔌 24 families are recognised, 13 with vendor-specific data. Every vendor table and column has been checked against the vendor's published MIB (`scripts/check-profile-mibs.py`). MikroTik has run on a real CCR2116-12G-4S+, recognised correctly with 92 ports, 16 processors, memory, storage, temperature, a BGP peer and neighbours. Its inventory rows are PCI and USB devices, so they aren't useful yet. Nothing else has met real hardware
 - [x] Capture tool, `nocone capture`: records a device walk and removes identifying data
 
 **Exit:** not met. 🔌 Needs real captures.
@@ -148,9 +148,10 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Health pages, across devices and per device
 - [x] Graphing: uPlot, time ranges, comparison, 95th percentile, CSV export
 - [x] Inventory and event log pages
-- [~] Device add, edit and delete. A settings page shows how the installation is set up, for platform administrators. It's read-only: changes go in the configuration file
+- [x] Device add, edit and delete. Settings page with sections for each area. Each tenant's administrators can change organization name, default poll interval, idle timeout, required two-factor sign-in and history kept, all enforced by the server. Installation-wide settings are shown there, and changed in the configuration file
 - [x] Customisable personal dashboards
 - [x] Charts: uPlot for every time series, ECharts for alert history, port use, flow diagrams and downtime, Cytoscape for the network map, and react-grid-layout for My dashboard. ECharts downloads only on pages that use it
+- [x] Navigation grouped into menus, with a phone layout, and a device page with its own sections, health summary, port state and activity log
 
 ### Alerting
 - [~] State machine done, with 11 fixed rule kinds. Free-form `expr` rules were [decided against for now](docs/decisions/001-storage-and-messaging.md)

@@ -166,7 +166,7 @@ func TestAlertLifecycle(t *testing.T) {
 	if len(f.firing(t)) != 0 {
 		t.Fatal("alert didn't resolve")
 	}
-	history, err := f.store.History(context.Background(), f.user.TenantID, 10)
+	history, err := f.store.History(context.Background(), f.user.TenantID, "", 10)
 	if err != nil || len(history) != 1 || history[0].ResolvedAt == nil {
 		t.Fatalf("history %+v %v", history, err)
 	}
@@ -185,7 +185,7 @@ func TestBriefProblemNeverFires(t *testing.T) {
 	if len(f.firing(t)) != 0 {
 		t.Fatal("hold time must restart after recovery")
 	}
-	history, err := f.store.History(context.Background(), f.user.TenantID, 10)
+	history, err := f.store.History(context.Background(), f.user.TenantID, "", 10)
 	if err != nil || len(history) != 0 {
 		t.Fatalf("history %+v %v", history, err)
 	}

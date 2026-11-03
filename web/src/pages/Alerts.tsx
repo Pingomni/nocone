@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
@@ -65,14 +65,17 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
 }
 
 function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNode; title: string; sub: string; isAdmin?: boolean }) {
+  const inSettings = useLocation().pathname.startsWith('/settings')
   return (
     <>
       <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
-      <nav className="tabs" aria-label="Alert sections">
-        <NavLink to="/alerts" end>Alerts</NavLink>
-        <NavLink to="/alerts/rules">Rules</NavLink>
-        {isAdmin !== false && <NavLink to="/alerts/channels">Notifications</NavLink>}
-      </nav>
+      {!inSettings && (
+        <nav className="tabs" aria-label="Alert sections">
+          <NavLink to="/alerts" end>Alerts</NavLink>
+          <NavLink to="/alerts/rules">Rules</NavLink>
+          {isAdmin !== false && <NavLink to="/settings/notifications">Notifications</NavLink>}
+        </nav>
+      )}
       {children}
     </>
   )
@@ -353,7 +356,7 @@ export function Channels() {
     onError: () => setDeleting(null),
   })
   return (
-    <AlertTabs title="Alerts" sub="Where alerts are sent. Failed deliveries retry for several hours.">
+    <AlertTabs title="Notifications" sub="Where alerts are sent. Failed deliveries retry for several hours.">
       <div className="grid">
         <section className="card s12">
           {notice && <div className={test.isError ? 'flash' : 'saved'} role="status" style={{ marginBottom: 10 }}>{notice}</div>}

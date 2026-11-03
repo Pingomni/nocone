@@ -48,6 +48,26 @@ function PasswordForm({ onDone, submitLabel, hideCard }: { onDone: () => void; s
   )
 }
 
+// A tenant can require two-factor sign-in, and the server allows nothing else until it's on.
+export function ForceTwoFactor({ user, onDone, onSignOut }: { user: User; onDone: () => void; onSignOut: () => void }) {
+  usePageTitle('Set up two-factor sign-in')
+  return (
+    <main className="login">
+      <div className="login-shell" style={{ maxWidth: 560 }}>
+        <div className="login-card">
+          <div className="login-head">
+            <div className="login-brand"><BrandMark /><Wordmark /></div>
+            <h1>Set up two-factor sign-in</h1>
+            <p>{user.username}, your organization requires this. It takes about a minute with an authenticator app.</p>
+          </div>
+          <TwoFactorCard user={user} onChanged={onDone} />
+          <p className="login-help"><button type="button" className="link" onClick={() => void api.post('/auth/logout').finally(onSignOut)}>Sign out</button></p>
+        </div>
+      </div>
+    </main>
+  )
+}
+
 export function ForcePasswordChange({ user, onDone, onSignOut }: { user: User; onDone: () => void; onSignOut: () => void }) {
   usePageTitle('Change your password')
   return (

@@ -44,4 +44,6 @@ export interface User {
   two_factor_enabled: boolean
   permissions?: string[] | null
   platform_admin?: boolean
+  organization?: string
+  two_factor_setup_required?: boolean
 }

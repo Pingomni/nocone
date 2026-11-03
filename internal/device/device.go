@@ -118,10 +118,8 @@ func (n *NewDevice) Normalize() error {
 	if n.Port < 1 || n.Port > 65535 {
 		return errors.New("port must be between 1 and 65535")
 	}
-	if n.PollInterval == 0 {
-		n.PollInterval = 60
-	}
-	if n.PollInterval < 5 || n.PollInterval > 3600 {
+	// Zero means the tenant's default, which Add fills in.
+	if n.PollInterval != 0 && (n.PollInterval < 5 || n.PollInterval > 3600) {
 		return errors.New("poll interval must be between 5 and 3600 seconds")
 	}
 	if len(n.DisplayName) > 128 {
@@ -160,6 +158,11 @@ func scanDevice(row pgx.Row) (Device, error) {
 func (s *Store) Add(ctx context.Context, user auth.User, ip string, n NewDevice) (Device, error) {
 	var out Device
 	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		if n.PollInterval == 0 {
+			if err := tx.QueryRow(ctx, `SELECT default_poll_interval_s FROM tenants WHERE id = $1`, user.TenantID).Scan(&n.PollInterval); err != nil {
+				return err
+			}
+		}
 		var id string
 		if err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
 			return err

@@ -413,3 +413,100 @@ func TestSettingsAreForPlatformAdminsAndHoldNoSecrets(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 }
+
+func TestTenantSettingsAreSavedAndEnforced(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	url := base + "/settings"
+	if status, body := call(t, http.MethodGet, url, "", admin); status != http.StatusOK || !strings.Contains(body, `"default_poll_interval_s":60`) {
+		t.Fatalf("defaults %d %s", status, body)
+	}
+	for name, bad := range map[string]string{
+		"poll too short": `{"default_poll_interval_s":1}`,
+		"idle too short": `{"default_poll_interval_s":60,"idle_minutes":1}`,
+		"keep too short": `{"default_poll_interval_s":60,"event_retention_days":1}`,
+	} {
+		if status, _ := call(t, http.MethodPut, url, bad, admin); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	// Requiring two-factor without having it would lock the administrator out.
+	if status, _ := call(t, http.MethodPut, url, `{"default_poll_interval_s":60,"require_two_factor":true}`, admin); status != http.StatusBadRequest {
+		t.Errorf("required two-factor without having it: %d", status)
+	}
+	status, body := call(t, http.MethodPut, url, `{"organization":"  Acme Networks  ","default_poll_interval_s":120,"idle_minutes":30,"event_retention_days":30}`, admin)
+	if status != http.StatusOK || !strings.Contains(body, `"organization":"Acme Networks"`) {
+		t.Fatalf("save %d %s", status, body)
+	}
+
+	// The default poll interval reaches a new device, unless it asks for its own.
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.95","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated || !strings.Contains(body, `"poll_interval_s":120`) {
+		t.Errorf("default interval %d %s", status, body)
+	}
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.96","poll_interval_s":30,"force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated || !strings.Contains(body, `"poll_interval_s":30`) {
+		t.Errorf("its own interval %d %s", status, body)
+	}
+	// The organization name reaches the signed-in user.
+	if status, body := call(t, http.MethodGet, base+"/auth/me", "", admin); status != http.StatusOK || !strings.Contains(body, `"organization":"Acme Networks"`) {
+		t.Errorf("me %d %s", status, body)
+	}
+
+	// The idle timeout ends a session that's been quiet for longer.
+	if _, err := pool.Exec(ctx, `UPDATE sessions SET last_seen_at = now() - interval '29 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := call(t, http.MethodGet, url, "", admin); status != http.StatusOK {
+		t.Errorf("inside the idle timeout: %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE sessions SET last_seen_at = now() - interval '31 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := call(t, http.MethodGet, url, "", admin); status != http.StatusUnauthorized {
+		t.Errorf("past the idle timeout: %d", status)
+	}
+	admin = signIn(t, srv.URL, "admin", "correct horse battery")
+
+	// Required two-factor stops a local account until it's set up, and blocks nothing in another tenant.
+	if err := auth.CreateUser(ctx, pool, "Elsewhere", "settings-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "settings-other", "correct horse battery")
+	status, _ = call(t, http.MethodPost, base+"/users", `{"username":"settings-op","role":"viewer","password":"correct horse battery"}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("user %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = false WHERE username = 'settings-op'`); err != nil {
+		t.Fatal(err)
+	}
+	viewer := signIn(t, srv.URL, "settings-op", "correct horse battery")
+	if status, _ := call(t, http.MethodPut, url, `{"default_poll_interval_s":60}`, viewer); status != http.StatusForbidden {
+		t.Errorf("a viewer changed settings: %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET require_two_factor = true WHERE name = 'Acme'`); err != nil {
+		t.Fatal(err)
+	}
+	status, body = call(t, http.MethodGet, base+"/devices", "", viewer)
+	if status != http.StatusForbidden || !strings.Contains(body, "two_factor_required") {
+		t.Errorf("without two-factor: %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodGet, base+"/auth/me", "", viewer); status != http.StatusOK || !strings.Contains(body, `"two_factor_setup_required":true`) {
+		t.Errorf("me without two-factor: %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/devices", "", other); status != http.StatusOK {
+		t.Errorf("another tenant was affected: %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET totp_secret = 'x'::bytea WHERE username = 'settings-op'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/devices", "", viewer); status != http.StatusOK {
+		t.Errorf("with two-factor: %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET require_two_factor = false, idle_minutes = NULL, default_poll_interval_s = 60, organization = '', event_retention_days = NULL WHERE name = 'Acme'`); err != nil {
+		t.Fatal(err)
+	}
+}

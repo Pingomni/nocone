@@ -1,0 +1,133 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { BrandIcon, Wordmark } from './Brand'
+import { api, type User } from '../lib/api'
+import type { Alert } from '../lib/types'
+import { ThemeContext, applyTheme, type Theme } from '../theme'
+
+function SearchBox() {
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  return (
+    <form role="search" className="top-search" onSubmit={event => { event.preventDefault(); if (query.trim()) navigate(`/search?q=${encodeURIComponent(query.trim())}`) }}>
+      <input className="search" type="search" aria-label="Search devices, ports, addresses" placeholder="Search devices, ports, IPs" value={query} onChange={e => setQuery(e.target.value)} />
+    </form>
+  )
+}
+
+function Chevron() {
+  return <svg className="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+}
+
+interface MenuItem {
+  to: string
+  label: string
+  end?: boolean
+}
+
+// Opens on click rather than hover, so it behaves the same with a mouse, a keyboard and a finger.
+function Menu({ label, align, active, children }: { label: ReactNode; align?: 'right'; active?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  useEffect(() => { setOpen(false) }, [location.pathname, location.search])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false) }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      box.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+  return (
+    <div className={`menu${open ? ' open' : ''}`} ref={box}>
+      <button type="button" className={`menu-button${active ? ' on' : ''}`} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>{label}<Chevron /></button>
+      {open && <div className={`menu-list${align === 'right' ? ' right' : ''}`}>{children}</div>}
+    </div>
+  )
+}
+
+function NavMenu({ label, items, badge }: { label: string; items: MenuItem[]; badge?: ReactNode }) {
+  const { pathname } = useLocation()
+  const matches = (item: MenuItem) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))
+  return (
+    <Menu label={<>{label}{badge}</>} active={items.some(matches)}>
+      {items.map(item => <NavLink key={item.to} to={item.to} end={item.end}>{item.label}</NavLink>)}
+    </Menu>
+  )
+}
+
+export function Shell({ user, canAddDevice, children }: { user: User; canAddDevice: boolean; children: ReactNode }) {
+  const queryClient = useQueryClient()
+  const location = useLocation()
+  const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme as Theme)
+  const [drawer, setDrawer] = useState(false)
+  useEffect(() => { setDrawer(false) }, [location.pathname])
+  const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
+  const firing = alerts.data?.length ?? 0
+  const isAdmin = user.role === 'admin'
+  async function signOut() {
+    try {
+      await api.post('/auth/logout')
+    } catch {
+      // Clear the local view either way; the server session still expires by itself.
+    }
+    queryClient.setQueryData(['me'], null)
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'me' })
+  }
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    applyTheme(next, true)
+    setTheme(next)
+  }
+  const deviceItems: MenuItem[] = [
+    { to: '/devices', label: 'All devices', end: true },
+    { to: '/ports', label: 'Ports' },
+    { to: '/fleet', label: 'Health' },
+    { to: '/services', label: 'Services' },
+    ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device' }, { to: '/devices/discover', label: 'Discover devices' }] : []),
+  ]
+  return (
+    <>
+      <header className="top">
+        <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
+        <button type="button" className="menu-toggle" aria-expanded={drawer} aria-label="Menu" onClick={() => setDrawer(!drawer)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+        </button>
+        <nav className={`nav${drawer ? ' open' : ''}`} aria-label="Main">
+          <NavMenu label="Overview" items={[{ to: '/', label: 'Network overview', end: true }, { to: '/dashboard', label: 'My dashboard' }]} />
+          <NavMenu label="Devices" items={deviceItems} />
+          <NavMenu
+            label="Alerts"
+            badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
+            items={[{ to: '/alerts', label: 'Active alerts', end: true }, { to: '/alerts/rules', label: 'Alert rules' }, { to: '/events', label: 'Events' }, { to: '/logs', label: 'Logs' }]}
+          />
+          <NavLink className="nav-link" to="/map">Map</NavLink>
+          <NavLink className="nav-link" to="/reports">Reports</NavLink>
+          {isAdmin && <NavLink className="nav-link nav-settings" to="/settings">Settings</NavLink>}
+        </nav>
+        <SearchBox />
+        <Menu align="right" label={<span className="user-name">{user.display_name || user.username}</span>}>
+          <div className="menu-note">
+            <strong>{user.display_name || user.username}</strong>
+            {user.organization && <span>{user.organization}</span>}
+          </div>
+          <NavLink to="/account" end>Your account</NavLink>
+          <button type="button" onClick={toggleTheme}>{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button>
+          <button type="button" onClick={signOut}>Sign out</button>
+        </Menu>
+      </header>
+      <ThemeContext.Provider value={theme}>
+        <main>{children}</main>
+      </ThemeContext.Provider>
+    </>
+  )
+}

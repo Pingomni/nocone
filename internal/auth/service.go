@@ -74,6 +74,10 @@ type User struct {
 	Permissions []string `json:"permissions"`
 	// PlatformAdmin may create tenants, across the whole installation.
 	PlatformAdmin bool `json:"platform_admin"`
+	// Organization is what the tenant's administrators call it.
+	Organization string `json:"organization"`
+	// TwoFactorRequired means this account must set up two-factor sign-in before doing anything else.
+	TwoFactorRequired bool `json:"two_factor_setup_required"`
 	// ViaToken is set when the request used an API token rather than a browser session.
 	ViaToken bool `json:"-"`
 }
@@ -264,11 +268,13 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.must_change_password, u.totp_secret IS NOT NULL, u.scoped,
 			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id), s.last_seen_at,
-			COALESCE(u.custom_role_id::text, ''), u.platform_admin
-		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive,
+			COALESCE(u.custom_role_id::text, ''), u.platform_admin, t.organization,
+			t.require_two_factor AND u.totp_secret IS NULL AND u.oidc_subject IS NULL AND NOT u.scim_managed
+		FROM sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
+		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive+`
+		  AND (t.idle_minutes IS NULL OR s.last_seen_at > now() - make_interval(mins => t.idle_minutes))`,
 		hash, time.Now().Add(-s.idle)).
-		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &lastSeen, &customRole, &user.PlatformAdmin)
+		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}
