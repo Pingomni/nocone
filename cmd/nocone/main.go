@@ -30,6 +30,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/flow"
 	"github.com/Pingomni/nocone/internal/housekeeping"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
@@ -298,6 +299,26 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 				case <-ticker.C:
 					if err := ingest.DropOldPartitions(ctx, pool, 30*24*time.Hour, time.Now()); err != nil && ctx.Err() == nil {
 						slog.Error("drop old syslog", "error", err)
+					}
+				}
+			}
+		}()
+	}
+	if cfg.FlowListen != "" {
+		collector := flow.NewCollector(pool, resolver.Lookup)
+		serve("flows", func() error { return collector.Serve(ctx, cfg.FlowListen) })
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := flow.Prune(ctx, pool, 7*24*time.Hour, time.Now()); err != nil && ctx.Err() == nil {
+						slog.Error("prune flows", "error", err)
 					}
 				}
 			}

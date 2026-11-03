@@ -1,3 +1,12 @@
+export interface FlowTalker {
+  src: string
+  dst: string
+  protocol: number
+  dst_port: number
+  bytes: number
+  packets: number
+}
+
 export interface Collector {
   id: string
   name: string

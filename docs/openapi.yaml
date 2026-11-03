@@ -80,6 +80,7 @@ paths:
   /auth/saml/metadata: {get: {summary: This server's SAML metadata, responses: {'200': {description: OK}}}}
   /auth/saml/start: {get: {summary: Start SAML sign-in, responses: {'302': {description: Sent to the provider}}}}
   /auth/saml/acs: {post: {summary: "The provider's signed answer, from the browser", responses: {'303': {description: Sent to the app}}}}
+  /devices/{id}/flows: {get: {summary: "A device's top conversations, from NetFlow or IPFIX", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}, {name: hours, in: query, schema: {type: integer, minimum: 1, maximum: 168}}], responses: {'200': {description: OK}}}}
   /groups:
     get: {summary: Device groups (administrators), responses: {'200': {description: OK}}}
     post: {summary: Add a group (administrators), responses: {'204': {description: Created}}}

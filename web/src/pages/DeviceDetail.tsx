@@ -1,3 +1,4 @@
+import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -101,6 +102,7 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
           <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2', '--series-3', '--axis']} fmt={bits} area showPercentile label="Device traffic over time" /></div>
         </Card>
         <Card className="s4" title="Recent events"><Events events={events.data ?? []} /></Card>
+        <TopTalkers deviceId={d.id} />
 
         {selected && (
           <Card className="s12" title={`Port ${selected.name || `#${selected.if_index}`}`} note={selected.alias} action={<button className="btn small" onClick={() => setSelectedPort(null)}>Close</button>}>

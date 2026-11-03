@@ -18,6 +18,7 @@ import (
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/flow"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
@@ -55,6 +56,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.With(requireWrite, requireUnscoped).Post("/devices", s.handleAddDevice)
 	r.Route("/devices/{id}", func(r chi.Router) {
 		r.Use(validDeviceID)
+		r.Get("/flows", s.handleDeviceFlows)
 		r.Get("/", s.handleGetDevice)
 		r.Get("/ports", s.handleDevicePorts)
 		r.Get("/events", s.handleDeviceEvents)
@@ -438,6 +440,19 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) handleDeviceFlows(w http.ResponseWriter, r *http.Request) {
+	hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+	if err != nil || hours < 1 || hours > 168 {
+		hours = 1
+	}
+	talkers, err := flow.TopTalkers(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"), time.Now().Add(-time.Duration(hours)*time.Hour), 50)
+	if err != nil {
+		s.fail(w, "read flows", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, talkers)
 }
 
 func (s *Server) handleTraps(w http.ResponseWriter, r *http.Request) {

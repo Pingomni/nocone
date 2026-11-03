@@ -28,6 +28,7 @@ type Config struct {
 	MetricsToken string
 	// Listen addresses for receiving from devices. Empty leaves a listener off.
 	SyslogUDP, SyslogTCP, SyslogTLS, TrapListen string
+	FlowListen                                  string
 	// Roles chooses what this instance runs, so that busy parts can run on their own servers.
 	Roles map[string]bool
 	// LDAP is set when directory sign-in is configured.
@@ -59,6 +60,7 @@ func Load() (Config, error) {
 	cfg.SyslogTCP = os.Getenv("NOCONE_SYSLOG_TCP")
 	cfg.SyslogTLS = os.Getenv("NOCONE_SYSLOG_TLS")
 	cfg.TrapListen = os.Getenv("NOCONE_TRAP_LISTEN")
+	cfg.FlowListen = os.Getenv("NOCONE_FLOW_LISTEN")
 	if cfg.SyslogTLS != "" && cfg.TLSCert == "" {
 		errs = append(errs, errors.New("NOCONE_SYSLOG_TLS needs NOCONE_TLS_CERT and NOCONE_TLS_KEY"))
 	}

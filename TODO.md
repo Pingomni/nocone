@@ -200,7 +200,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [ ] 🔌 IPMI and Windows monitoring
 - [x] Traffic billing report (95th percentile)
 - [ ] 🔌 gNMI streaming
-- [ ] 🔌 Flow collection
+- [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with per-device top talkers kept for 7 days. 🔌 Not tried with a router's exporter. No fleet-wide report, ASNs or application names, and no sampling option reporting by anything other than field 34
 - [~] Prometheus endpoint done. Grafana is a documented data source only, with no bundled dashboards
 - [ ] Config backup integration
 - [~] Outgoing webhooks done. NetBox sync isn't

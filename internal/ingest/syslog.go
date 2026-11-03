@@ -160,6 +160,12 @@ type deviceRef struct{ tenantID, deviceID string }
 // NewResolver creates a Resolver.
 func NewResolver(pool *pgxpool.Pool) *Resolver { return &Resolver{pool: pool} }
 
+// Lookup finds the device at an address.
+func (r *Resolver) Lookup(ctx context.Context, ip string) (tenantID, deviceID string, ok bool) {
+	ref, ok := r.lookup(ctx, ip)
+	return ref.tenantID, ref.deviceID, ok
+}
+
 // lookup refreshes its table at most every 30 seconds, because messages arrive far faster than devices change.
 func (r *Resolver) lookup(ctx context.Context, ip string) (deviceRef, bool) {
 	r.mu.RLock()

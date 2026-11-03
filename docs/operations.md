@@ -11,6 +11,13 @@
 | Syslog not appearing | Source address vs device address | Only addresses of known devices are accepted. The source must match the device's address in NOCOne. |
 | Stored credentials can't be read | `NOCONE_SECRET_KEY_FILE` | The key changed or was lost. Restore it from backup, or re-enter credentials on each device. |
 
+## Flows
+
+Set `NOCONE_FLOW_LISTEN=:2055` and send NetFlow v5 or v9, or IPFIX, from a device NOCOne monitors, using its monitored address as the source. **Top talkers** then appears on its page.
+
+- Each device keeps its top 100 conversations per minute, with the rest added up, for 7 days. That's at most about 1 million rows per device, so plan database space if many devices export.
+- Flow packets aren't authenticated, so anyone who can reach the port can pretend to be a known device. Allow it only from your network equipment.
+
 ## Remote collectors
 
 Use one at a site the server can't reach directly. It needs an outbound HTTPS connection to the server, and SNMP access to its devices. It doesn't need the database.
