@@ -277,3 +277,159 @@ func TestAlertHistoryCountsBySeverityAndStaysInTenant(t *testing.T) {
 		t.Fatalf("the newest period: %+v", last)
 	}
 }
+
+func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	add := func(host string) string {
+		t.Helper()
+		status, body := call(t, http.MethodPost, base+"/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+		if status != http.StatusCreated {
+			t.Fatalf("device %d %s", status, body)
+		}
+		id := body[strings.Index(body, `"id":"`)+6:]
+		return id[:strings.Index(id, `"`)]
+	}
+	device, otherDevice := add("192.0.2.97"), add("192.0.2.98")
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	entity := func(deviceID, name string) string {
+		t.Helper()
+		var id string
+		err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, state, state_text, attrs) VALUES ($1, $2, 'sensor', $3, $3, 40, '°C', '', '', '{}') RETURNING id::text`, tenant, deviceID, name).Scan(&id)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first, second, foreign := entity(device, "Sensor one"), entity(device, "Sensor two"), entity(otherDevice, "Elsewhere")
+	const port1, port2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"
+	now := time.Now()
+	var samples []metrics.Sample
+	labels := func(extra ...string) map[string]string {
+		out := map[string]string{"tenant": tenant, "device": device}
+		for i := 0; i+1 < len(extra); i += 2 {
+			out[extra[i]] = extra[i+1]
+		}
+		return out
+	}
+	for i := range 20 {
+		at := now.Add(time.Duration(i-20) * time.Minute)
+		samples = append(samples,
+			metrics.Sample{Name: "nocone_device_up", Labels: labels(), Value: 1, At: at},
+			metrics.Sample{Name: "nocone_device_uptime_seconds", Labels: labels(), Value: 86400 + float64(i)*60, At: at},
+			metrics.Sample{Name: "nocone_device_poll_seconds", Labels: labels(), Value: 0.5, At: at},
+			metrics.Sample{Name: "nocone_entity_value", Labels: labels("entity", first), Value: 40, At: at},
+			metrics.Sample{Name: "nocone_entity_value", Labels: labels("entity", second), Value: 50, At: at},
+			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 1000, At: at},
+			metrics.Sample{Name: "nocone_port_out_octets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 2000, At: at},
+			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels("port", port2), Value: float64(i) * 60 * 500, At: at},
+			metrics.Sample{Name: "nocone_port_out_octets_total", Labels: labels("port", port2), Value: float64(i) * 60 * 500, At: at},
+		)
+	}
+	if err := metrics.New(os.Getenv("NOCONE_VM_URL")).Write(ctx, samples); err != nil {
+		t.Fatal(err)
+	}
+	url := base + "/devices/" + device
+	lastValue := func(body string, series int) float64 {
+		t.Helper()
+		var parsed struct {
+			Series []struct {
+				Name   string     `json:"name"`
+				Values []*float64 `json:"values"`
+			} `json:"series"`
+		}
+		if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+			t.Fatal(err)
+		}
+		if series >= len(parsed.Series) {
+			return -1
+		}
+		for i := len(parsed.Series[series].Values) - 1; i >= 0; i-- {
+			if v := parsed.Series[series].Values[i]; v != nil {
+				return *v
+			}
+		}
+		return -1
+	}
+	wait := func(path string, series int, ok func(float64) bool) string {
+		t.Helper()
+		var body string
+		for range 80 {
+			var status int
+			status, body = call(t, http.MethodGet, url+path, "", admin)
+			if status != http.StatusOK {
+				t.Fatalf("%s: %d %s", path, status, body)
+			}
+			if ok(lastValue(body, series)) {
+				return body
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		t.Fatalf("%s never settled: %s", path, body)
+		return ""
+	}
+	wait("/metrics?kind=availability&range=1h", 0, func(v float64) bool { return v == 100 })
+	wait("/metrics?kind=uptime&range=1h", 0, func(v float64) bool { return v > 1 && v < 1.1 })
+	wait("/metrics?kind=poll&range=1h", 0, func(v float64) bool { return v == 0.5 })
+	body := wait("/metrics?kind=entities&range=1h&ids="+first+","+second, 1, func(v float64) bool { return v == 50 })
+	if !strings.Contains(body, "Sensor one") || !strings.Contains(body, "Sensor two") {
+		t.Errorf("series should carry their names: %s", body)
+	}
+	for name, ids := range map[string]string{"another device's item": foreign, "nonsense": `x"} or vector(1) or {a="`, "too many": strings.Repeat(first+",", 12) + first} {
+		status, _ := call(t, http.MethodGet, url+"/metrics?kind=entities&range=1h&ids="+neturl.QueryEscape(ids), "", admin)
+		if status != http.StatusNotFound && status != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+
+	var graphs PortGraphs
+	for range 80 {
+		status, body := call(t, http.MethodGet, url+"/ports/graphs?range=1h", "", admin)
+		if status != http.StatusOK {
+			t.Fatalf("port graphs %d %s", status, body)
+		}
+		if err := json.Unmarshal([]byte(body), &graphs); err != nil {
+			t.Fatal(err)
+		}
+		if len(graphs.Ports) == 2 {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if len(graphs.Ports) != 2 || len(graphs.Times) == 0 {
+		t.Fatalf("graphs: %+v", graphs)
+	}
+	latest := func(values []*float64) float64 {
+		for i := len(values) - 1; i >= 0; i-- {
+			if values[i] != nil {
+				return *values[i]
+			}
+		}
+		return -1
+	}
+	// 1000 and 2000 bytes a second are 8 and 16 kilobits.
+	if got := latest(graphs.Ports[port1].In); got < 7000 || got > 9000 {
+		t.Errorf("port 1 in: %f", got)
+	}
+	if got := latest(graphs.Ports[port1].Out); got < 14000 || got > 18000 {
+		t.Errorf("port 1 out: %f", got)
+	}
+	if status, body := call(t, http.MethodGet, base+"/devices/"+otherDevice+"/ports/graphs?range=1h", "", admin); status != http.StatusOK || strings.Contains(body, port1) {
+		t.Errorf("another device's ports: %d %s", status, body)
+	}
+	if err := auth.CreateUser(ctx, pool, "Graph other", "graph-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "graph-other", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, url+"/ports/graphs?range=1h", "", other); status != http.StatusNotFound {
+		t.Errorf("across tenants: %d", status)
+	}
+}

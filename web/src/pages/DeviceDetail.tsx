@@ -1,28 +1,34 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { RangeSelect, type Range } from '../charts/RangeSelect'
+import type { Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
 import { ConfigBackup } from '../components/ConfigBackup'
-import { PortHeatmap } from '../components/PortHeatmap'
-import { StreamingTelemetry } from '../components/StreamingTelemetry'
-import { TopTalkers } from '../components/TopTalkers'
-import { Card, Confirm, DeviceStatus, Meter, PortStatus, usePageTitle } from '../components/ui'
+import { Card, Confirm, DeviceStatus, usePageTitle } from '../components/ui'
 import { AlertLog, EventLog } from '../device/ActivityLog'
+import { attr, AttrTable } from '../device/AttrTable'
+import { GraphsTab } from '../device/GraphsTab'
 import { HealthPanel } from '../device/HealthPanel'
+import { HealthTab } from '../device/HealthTab'
 import { PortsPanel } from '../device/PortsPanel'
+import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
-import { ago, bits, count, duration, speed } from '../lib/format'
+import { ago, bits, count, duration } from '../lib/format'
 import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult } from '../lib/types'
 import { AlertTable } from './Alerts'
 import { EntityTabs } from './Entities'
 
-const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 const percent = (v: number) => `${Math.round(v)}%`
 const ms = (v: number) => `${v.toFixed(1)} ms`
 
 const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply']
 const INVENTORY_KINDS = ['inventory', 'virtual_machine', 'service']
+// These have their own places on this page, under Ports and VLANs.
+const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex']
+const VLAN_COLUMNS = [
+  { label: 'VLAN', keys: ['vlan'] },
+  { label: 'Name', keys: ['name'] },
+]
 
 function vendorMark(d: Device) {
   return (d.vendor || d.sys_name || d.host).trim().charAt(0).toUpperCase()
@@ -68,17 +74,16 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') ?? 'overview'
-  const openTab = (next: string) => setParams(next === 'overview' ? {} : { tab: next })
-  const [range, setRange] = useState<Range>('24h')
+  const openTab = (next: string, sub?: string) => setParams(next === 'overview' ? {} : sub ? { tab: next, sub } : { tab: next })
+  const [range] = useState<Range>('24h')
   const [confirming, setConfirming] = useState(false)
   const [selectedPort, setSelectedPort] = useState<string | null>(null)
-  const [compare, setCompare] = useState(false)
   const base = `/devices/${id}`
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: 10_000 })
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`${base}/events`), refetchInterval: 15_000 })
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`${base}/entities`), refetchInterval: 60_000 })
-  const traffic = useQuery({ queryKey: ['device-traffic', id, range, compare], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}${compare ? '&compare=1' : ''}`), refetchInterval: 30_000, placeholderData: prev => prev })
+  const traffic = useQuery({ queryKey: ['device-traffic', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const cpu = useQuery({ queryKey: ['device-cpu', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=cpu&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const latency = useQuery({ queryKey: ['device-latency', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=latency&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const memoryEntity = entities.data?.find(e => e.kind === 'memory' && e.value != null)
@@ -91,12 +96,6 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   })
   const alerts = useQuery({ queryKey: ['device-alerts', id], queryFn: () => api.get<Alert[]>(`/alerts?device=${id}`), refetchInterval: 15_000 })
   const resolved = useQuery({ queryKey: ['device-alert-history', id], queryFn: () => api.get<Alert[]>(`/alerts/history?device=${id}`), refetchInterval: 60_000 })
-  const portTraffic = useQuery({
-    queryKey: ['port-traffic', id, selectedPort, range],
-    queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&port=${selectedPort}&range=${range}`),
-    enabled: !!selectedPort,
-    refetchInterval: 30_000,
-  })
   const poll = useMutation({ mutationFn: () => api.post(`${base}/poll`) })
   const maintenance = useMutation({
     mutationFn: (minutes: number) => api.post(`${base}/maintenance`, { minutes }),
@@ -118,19 +117,19 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const d = device.data
   const portList = ports.data ?? []
   const entityList = entities.data ?? []
-  const selected = portList.find(p => p.id === selectedPort)
-  const sorted = [...portList].sort((a, b) => use(b) - use(a) || a.if_index - b.if_index)
   const inTotal = portList.reduce((sum, p) => sum + p.in_bps, 0)
   const outTotal = portList.reduce((sum, p) => sum + p.out_bps, 0)
   const openAlerts = alerts.data ?? []
   const has = (kinds: string[]) => entityList.some(e => kinds.includes(e.kind))
-  const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind))
+  const vlans = entityList.filter(e => e.kind === 'vlan')
+  const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind))
   const tabs = [
     { key: 'overview', label: 'Overview', show: true },
     { key: 'graphs', label: 'Graphs', show: true },
     { key: 'health', label: 'Health', show: has(HEALTH_KINDS) },
     { key: 'ports', label: `Ports (${count(portList.length)})`, show: true },
-    { key: 'network', label: 'Network', show: hasNetwork },
+    { key: 'vlans', label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
+    { key: 'network', label: 'Routing and more', show: hasNetwork },
     { key: 'inventory', label: 'Inventory', show: has(INVENTORY_KINDS) },
     { key: 'logs', label: 'Logs', show: true },
     { key: 'alerts', label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },
@@ -196,57 +195,11 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         </div>
       )}
 
-      {active === 'graphs' && (
-        <div className="grid">
-          <Card className="s12" title="Traffic" action={<><label className="check" style={{ fontWeight: 400 }}><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} /> Compare with previous period</label><RangeSelect value={range} onChange={setRange} /></>}>
-            <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2', '--series-3', '--axis']} fmt={bits} area showPercentile label="Device traffic over time" /></div>
-          </Card>
-          {!!cpu.data?.series.length && <Card className="s6" title="Processors"><div className="chart small"><UPlotChart data={cpu.data} colors={['--series-1']} fmt={percent} yMax={100} label="CPU over time" /></div></Card>}
-          {memoryEntity && <Card className="s6" title="Memory"><div className="chart small"><UPlotChart data={memory.data} colors={['--series-1']} fmt={percent} yMax={100} label="Memory over time" /></div></Card>}
-          <Card className="s6" title="Latency"><div className="chart small"><UPlotChart data={latency.data} colors={['--series-1']} fmt={ms} label="Latency over time" /></div></Card>
-          <StreamingTelemetry deviceId={d.id} isAdmin={isAdmin} />
-        </div>
-      )}
-
-      {active === 'health' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Health']} /></div>}
-
-      {active === 'ports' && (
-        <div className="grid">
-          {selected && (
-            <Card className="s12" title={`Port ${selected.name || `#${selected.if_index}`}`} note={selected.alias} action={<><RangeSelect value={range} onChange={setRange} /><button className="btn small" onClick={() => setSelectedPort(null)}>Close</button></>}>
-              <div className="chart"><UPlotChart data={portTraffic.data} colors={['--series-1', '--series-2']} fmt={bits} area showPercentile label={`Traffic on port ${selected.name}`} /></div>
-            </Card>
-          )}
-          <PortHeatmap ports={portList} onSelect={setSelectedPort} />
-          <Card className="s12" title="Ports" note={`${count(portList.length)}, busiest first. Select a port to see its graph.`}>
-            {portList.length === 0 ? <p className="dim">No ports found yet.</p> : (
-              <div className="tbl">
-                <table>
-                  <thead><tr><th>Port</th><th>Description</th><th>Status</th><th className="num">Speed</th><th className="num">In</th><th className="num">Out</th><th className="num">Peak use</th><th /><th className="num">Errors</th></tr></thead>
-                  <tbody>
-                    {sorted.map(p => (
-                      <tr key={p.id}>
-                        <td className="mono nw"><button className="link" aria-pressed={selectedPort === p.id} onClick={() => setSelectedPort(selectedPort === p.id ? null : p.id)}>{p.name || `#${p.if_index}`}</button></td>
-                        <td className="dim">{p.alias || '–'}</td>
-                        <td><PortStatus port={p} /></td>
-                        <td className="num">{speed(p.speed_bps)}</td>
-                        <td className="num nw">{bits(p.in_bps)}</td>
-                        <td className="num nw">{bits(p.out_bps)}</td>
-                        <td className="num">{p.speed_bps > 0 ? `${use(p).toFixed(0)}%` : '–'}</td>
-                        <td style={{ width: 120 }}>{p.speed_bps > 0 && <Meter percent={use(p)} />}</td>
-                        <td className="num">{count(p.in_errors + p.out_errors)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-          <TopTalkers deviceId={d.id} />
-        </div>
-      )}
-
-      {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} /></div>}
+      {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} />}
+      {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
+      {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} selected={selectedPort} onSelect={setSelectedPort} />}
+      {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
+      {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}
 
       {active === 'logs' && (

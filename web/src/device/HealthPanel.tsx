@@ -3,17 +3,12 @@ import { Sparkline } from '../charts/Sparkline'
 import { Status } from '../components/ui'
 import { api } from '../lib/api'
 import type { Entity, RangeResult } from '../lib/types'
-
-const SENSOR_GROUPS: Record<string, string> = { '°C': 'Temperature', V: 'Voltage', A: 'Current', W: 'Power', RPM: 'Fans', rpm: 'Fans', Hz: 'Frequency', MHz: 'Frequency', dBm: 'Optical power', '%': 'Humidity' }
+import { healthGroups, valueText } from './health'
 
 // Graphs are fetched per item, so a device with very many sensors only draws the first ones.
 const MAX_SPARKLINES = 16
 
-function format(value: number, unit: string) {
-  const digits = Math.abs(value) >= 100 || Number.isInteger(value) ? 0 : 1
-  const number = value.toLocaleString('en-US', { maximumFractionDigits: digits })
-  return unit === '%' || unit === '°C' ? `${number}${unit}` : `${number} ${unit}`.trim()
-}
+const format = valueText
 
 function level(e: Entity): 'good' | 'warning' | 'critical' | 'off' {
   if (e.state === 'critical') return 'critical'
@@ -76,11 +71,7 @@ export function HealthPanel({ deviceId, entities, cpu, onOpenHealth }: { deviceI
   const sensors = entities.filter(e => e.kind === 'sensor')
   const others = entities.filter(e => (e.kind === 'status' || e.kind === 'power') && e.state)
   const problems = entities.filter(e => e.state === 'critical' || e.state === 'warning').length
-  const groups = new Map<string, Entity[]>()
-  for (const sensor of sensors) {
-    const name = SENSOR_GROUPS[sensor.unit] ?? 'Sensors'
-    groups.set(name, [...(groups.get(name) ?? []), sensor])
-  }
+  const groups = healthGroups(entities).filter(g => g.items[0].kind === 'sensor')
   let sparkLeft = MAX_SPARKLINES
   const nextSpark = () => sparkLeft-- > 0
   if (!processors.length && !memory.length && !storage.length && !sensors.length && !others.length) {
@@ -105,7 +96,7 @@ export function HealthPanel({ deviceId, entities, cpu, onOpenHealth }: { deviceI
       )}
       {memory.length > 0 && <div className="health-group"><h3>Memory</h3>{memory.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} onOpen={onOpenHealth} />)}</div>}
       {storage.length > 0 && <div className="health-group"><h3>Storage</h3>{storage.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} onOpen={onOpenHealth} />)}</div>}
-      {[...groups.entries()].map(([name, items]) => (
+      {groups.map(({ label: name, items }) => (
         <div className="health-group" key={name}>
           <h3>{name}</h3>
           {items.map(e => <Row key={e.id} deviceId={deviceId} entity={e} spark={e.value != null && nextSpark()} onOpen={onOpenHealth} />)}

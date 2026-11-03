@@ -70,6 +70,11 @@ export interface Port {
   out_bps: number
   in_errors: number
   out_errors: number
+  mac: string
+  mtu: number
+  in_pps: number
+  out_pps: number
+  last_change_at: string | null
 }
 
 export interface DeviceEvent {

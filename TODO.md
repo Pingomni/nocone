@@ -152,6 +152,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Customisable personal dashboards
 - [x] Charts: uPlot for every time series, ECharts for alert history, port use, flow diagrams and downtime, Cytoscape for the network map, and react-grid-layout for My dashboard. ECharts downloads only on pages that use it
 - [x] Navigation grouped into menus, with a phone layout, and a device page with its own sections, health summary, port state and activity log
+- [x] Device sections: each measure across 6 hours, a day, a week and a month with now, average and maximum. Ports with basic and detail views, small graphs, state filters and search, plus IP addresses, ARP, FDB, neighbours and VLANs. A year's view needs longer retention than the default 30 days
 
 ### Alerting
 - [~] State machine done, with 11 fixed rule kinds. Free-form `expr` rules were [decided against for now](docs/decisions/001-storage-and-messaging.md)

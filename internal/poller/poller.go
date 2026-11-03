@@ -93,8 +93,10 @@ type tuning struct {
 }
 
 type counterPair struct {
-	in, out uint64
-	bits    int
+	in, out         uint64
+	bits            int
+	inPkts, outPkts uint64
+	packetBits      int
 }
 
 // Options tunes a Poller.
@@ -307,6 +309,37 @@ type PortData struct {
 	InOct, OutOct    uint64
 	CounterBits      int
 	InErrors, OutErr uint64
+	// All packets, counting unicast, multicast and broadcast together.
+	InPkts, OutPkts uint64
+	PacketBits      int
+	MAC             string
+	MTU             int
+	// LastChangeTicks is the device's uptime, in hundredths of a second, when the port last changed state.
+	LastChangeTicks uint64
+}
+
+// macText formats a port's physical address. Anything but 6 bytes, such as a tunnel's, has none.
+func macText(v snmp.Var) string {
+	raw, ok := v.Value.([]byte)
+	if !ok || len(raw) != 6 {
+		return ""
+	}
+	parts := make([]string, len(raw))
+	for i, b := range raw {
+		parts[i] = fmt.Sprintf("%02x", b)
+	}
+	return strings.Join(parts, ":")
+}
+
+// portLastChange works out when a port last changed. Zero means not since the device started, and a
+// value above its uptime means the 32-bit tick counter wrapped, as it does every 497 days.
+func portLastChange(ticks uint64, uptimeSec int64, now time.Time) *time.Time {
+	seconds := int64(ticks / 100)
+	if ticks == 0 || seconds > uptimeSec {
+		return nil
+	}
+	at := now.Add(-time.Duration(uptimeSec-seconds) * time.Second).Truncate(time.Second)
+	return &at
 }
 
 func collect(c *snmp.Client) (DeviceData, error) {
@@ -349,6 +382,16 @@ func collect(c *snmp.Client) (DeviceData, error) {
 			}
 		case 3:
 			p.Type = int(row.Uint64())
+		case 4:
+			p.MTU = int(row.Uint64())
+		case 6:
+			p.MAC = macText(row)
+		case 9:
+			p.LastChangeTicks = row.Uint64()
+		case 11, 12:
+			p.InPkts += row.Uint64()
+		case 17, 18:
+			p.OutPkts += row.Uint64()
 		case 5:
 			if p.SpeedBps == 0 {
 				p.SpeedBps = clampInt64(row.Uint64())
@@ -376,6 +419,8 @@ func collect(c *snmp.Client) (DeviceData, error) {
 	if err != nil {
 		return DeviceData{}, fmt.Errorf("walk ifXTable: %w", err)
 	}
+	type packets struct{ in, out uint64 }
+	wide := map[int]*packets{}
 	for _, row := range xRows {
 		column, index, ok := tableCell(row.OID, oidIfXTable)
 		if !ok {
@@ -383,6 +428,15 @@ func collect(c *snmp.Client) (DeviceData, error) {
 		}
 		p := at(index)
 		switch column {
+		case 7, 8, 9, 11, 12, 13:
+			if wide[index] == nil {
+				wide[index] = &packets{}
+			}
+			if column <= 9 {
+				wide[index].in += row.Uint64()
+			} else {
+				wide[index].out += row.Uint64()
+			}
 		case 1:
 			if s := row.String(); s != "" {
 				p.Name = s
@@ -401,6 +455,10 @@ func collect(c *snmp.Client) (DeviceData, error) {
 		}
 	}
 	for index := range ports {
+		ports[index].PacketBits = 32
+		if w := wide[index]; w != nil {
+			ports[index].InPkts, ports[index].OutPkts, ports[index].PacketBits = w.in, w.out, 64
+		}
 		data.Ports = append(data.Ports, *ports[index])
 	}
 	cpu, err := c.Walk(oidHrCPU)
@@ -532,7 +590,7 @@ func CounterDelta(prev, cur uint64, bits int, rebooted bool) (uint64, bool) {
 	return 0, false
 }
 
-type portRate struct{ in, out float64 }
+type portRate struct{ in, out, inPps, outPps float64 }
 
 // rates works out each port's traffic since the last poll and updates the remembered state.
 func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int]portRate, bool, map[string]bool) {
@@ -545,7 +603,7 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 	keys := portKeys(data.Ports)
 	for _, port := range data.Ports {
 		key := keys[port.Index]
-		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits}
+		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits, inPkts: port.InPkts, outPkts: port.OutPkts, packetBits: port.PacketBits}
 		next.operUp[key] = port.OperUp
 		if prev == nil {
 			continue
@@ -558,7 +616,15 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 		inDelta, inOK := CounterDelta(last.in, port.InOct, port.CounterBits, rebooted)
 		outDelta, outOK := CounterDelta(last.out, port.OutOct, port.CounterBits, rebooted)
 		if inOK && outOK {
-			out[port.Index] = portRate{in: float64(inDelta) * 8 / elapsed, out: float64(outDelta) * 8 / elapsed}
+			rate := portRate{in: float64(inDelta) * 8 / elapsed, out: float64(outDelta) * 8 / elapsed}
+			if last.packetBits == port.PacketBits {
+				inPkts, inPktsOK := CounterDelta(last.inPkts, port.InPkts, port.PacketBits, rebooted)
+				outPkts, outPktsOK := CounterDelta(last.outPkts, port.OutPkts, port.PacketBits, rebooted)
+				if inPktsOK && outPktsOK {
+					rate.inPps, rate.outPps = float64(inPkts)/elapsed, float64(outPkts)/elapsed
+				}
+			}
+			out[port.Index] = rate
 		}
 	}
 	p.state[deviceID] = next
@@ -614,16 +680,17 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 			rate, hasRate := rates[port.Index]
 			indexes = append(indexes, int32(port.Index))
 			batch.Queue(`
-				INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+				INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, last_change_at, in_pps, out_pps, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16, $17, $18, $19, $20, now())
 				ON CONFLICT (device_id, if_index) DO UPDATE SET name = $4, alias = $5, if_type = $6, speed_bps = $7, admin_up = $8, oper_up = $9,
-					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, updated_at = now(),
+					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, mac = $16, mtu = $17, last_change_at = $18, in_pps = $19, out_pps = $20, updated_at = now(),
 					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
 					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
 					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END
 				RETURNING id::text`,
 				job.TenantID, job.ID, port.Index, port.Name, port.Alias, port.Type, port.SpeedBps, port.AdminUp, port.OperUp,
-				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight).
+				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,
+				port.MAC, port.MTU, portLastChange(port.LastChangeTicks, data.UptimeSec, now), rate.inPps, rate.outPps).
 				QueryRow(func(row pgx.Row) error {
 					var id string
 					if err := row.Scan(&id); err != nil {
@@ -688,6 +755,7 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 	samples := []metrics.Sample{
 		{Name: "nocone_device_up", Labels: device, Value: 1, At: at},
 		{Name: "nocone_device_poll_seconds", Labels: device, Value: took.Seconds(), At: at},
+		{Name: "nocone_device_uptime_seconds", Labels: device, Value: float64(data.UptimeSec), At: at},
 	}
 	if data.LatencyMs != nil {
 		samples = append(samples, metrics.Sample{Name: "nocone_device_latency_ms", Labels: device, Value: *data.LatencyMs, At: at})

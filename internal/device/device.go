@@ -76,6 +76,12 @@ type Port struct {
 	OutBps     float64 `json:"out_bps"`
 	InErrors   int64   `json:"in_errors"`
 	OutErrors  int64   `json:"out_errors"`
+	MAC        string  `json:"mac"`
+	MTU        int     `json:"mtu"`
+	InPps      float64 `json:"in_pps"`
+	OutPps     float64 `json:"out_pps"`
+	// LastChangeAt is when the port last changed state, if the device says.
+	LastChangeAt *time.Time `json:"last_change_at"`
 }
 
 // Event is something that happened on a device.
@@ -423,7 +429,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 	out := []Port{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id::text, device_id::text, if_index, name, alias, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors
+			SELECT id::text, device_id::text, if_index, name, alias, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, in_pps, out_pps, last_change_at
 			FROM ports WHERE device_id = $1 ORDER BY if_index`, deviceID)
 		if err != nil {
 			return err
@@ -431,7 +437,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 		defer rows.Close()
 		for rows.Next() {
 			var p Port
-			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors); err != nil {
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors, &p.MAC, &p.MTU, &p.InPps, &p.OutPps, &p.LastChangeAt); err != nil {
 				return err
 			}
 			out = append(out, p)

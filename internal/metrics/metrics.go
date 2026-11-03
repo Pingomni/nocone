@@ -177,6 +177,65 @@ func (c *Client) queryOne(ctx context.Context, query string, start, end, step in
 	return decodeMatrix(body, start, step, points)
 }
 
+// QueryGrouped runs a range query that returns many series, keyed by one of their labels.
+func (c *Client) QueryGrouped(ctx context.Context, query, label string, start, end time.Time, step time.Duration) ([]int64, map[string][]*float64, error) {
+	stepSec := max(int64(step.Seconds()), 1)
+	first := start.Unix() - start.Unix()%stepSec
+	var times []int64
+	for t := first; t <= end.Unix(); t += stepSec {
+		times = append(times, t)
+	}
+	form := url.Values{"query": {query}, "start": {strconv.FormatInt(first, 10)}, "end": {strconv.FormatInt(end.Unix(), 10)}, "step": {strconv.FormatInt(stepSec, 10)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/query_range", strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("query metrics: %w", err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read metrics: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("query metrics: status %d: %s", res.StatusCode, truncate(body))
+	}
+	var parsed struct {
+		Data struct {
+			Result []struct {
+				Metric map[string]string    `json:"metric"`
+				Values [][2]json.RawMessage `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, nil, fmt.Errorf("decode metrics: %w", err)
+	}
+	out := make(map[string][]*float64, len(parsed.Data.Result))
+	for _, series := range parsed.Data.Result {
+		values := make([]*float64, len(times))
+		for _, pair := range series.Values {
+			var at float64
+			var text string
+			if json.Unmarshal(pair[0], &at) != nil || json.Unmarshal(pair[1], &text) != nil {
+				continue
+			}
+			value, err := strconv.ParseFloat(text, 64)
+			if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+				continue
+			}
+			if index := (int64(at) - first) / stepSec; index >= 0 && index < int64(len(values)) {
+				values[index] = &value
+			}
+		}
+		out[series.Metric[label]] = values
+	}
+	return times, out, nil
+}
+
 // DeleteTenant removes every series belonging to a deleted tenant.
 func (c *Client) DeleteTenant(ctx context.Context, tenantID string) error {
 	form := url.Values{"match[]": {fmt.Sprintf(`{tenant=%q}`, tenantID)}}

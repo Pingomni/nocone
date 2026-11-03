@@ -631,3 +631,60 @@ func TestCountersAreStoredAsRates(t *testing.T) {
 		t.Fatalf("after recovering: %v", got)
 	}
 }
+
+func TestPortLastChange(t *testing.T) {
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	if got := portLastChange(0, 1000, now); got != nil {
+		t.Errorf("no change since start: %v", got)
+	}
+	got := portLastChange(90000, 1000, now) // 900 seconds into a 1000-second uptime
+	if got == nil || !got.Equal(now.Add(-100*time.Second)) {
+		t.Errorf("got %v", got)
+	}
+	if got := portLastChange(200000, 1000, now); got != nil {
+		t.Errorf("a wrapped counter should give nothing: %v", got)
+	}
+}
+
+func TestMACText(t *testing.T) {
+	if got := macText(snmp.Var{Value: []byte{0x0c, 0x97, 0x5f, 0x62, 0xdf, 0x41}}); got != "0c:97:5f:62:df:41" {
+		t.Errorf("got %q", got)
+	}
+	for _, value := range []any{[]byte{}, []byte{1, 2, 3, 4}, uint64(5), nil} {
+		if got := macText(snmp.Var{Value: value}); got != "" {
+			t.Errorf("%v gave %q", value, got)
+		}
+	}
+}
+
+func TestPollCollectsPortDetails(t *testing.T) {
+	d, _, p, _ := pollOnce(t, simulator.Config{Name: "details", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
+	ctx := context.Background()
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	var mac string
+	var mtu int
+	var inPps, outPps float64
+	var changed *time.Time
+	err = db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT mac, mtu, in_pps, out_pps, last_change_at FROM ports WHERE if_index = 1 AND device_id = $1`, d.ID).Scan(&mac, &mtu, &inPps, &outPps, &changed)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mac != "02:00:5e:00:00:01" || mtu != 1500 {
+		t.Errorf("mac %q, mtu %d", mac, mtu)
+	}
+	if inPps <= 0 || outPps <= 0 {
+		t.Errorf("packets: %f, %f", inPps, outPps)
+	}
+	if changed != nil && changed.After(time.Now()) {
+		t.Errorf("last change is in the future: %v", changed)
+	}
+}

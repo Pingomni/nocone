@@ -17,6 +17,10 @@ interface Props {
   showPercentile?: boolean
   /** For small graphs: the current values only, without the CSV and table buttons. */
   compact?: boolean
+  /** No legend at all, because something beside the graph names the series. */
+  bare?: boolean
+  /** Fit the scale to the values rather than starting at zero, for readings like temperature. */
+  fit?: boolean
 }
 
 function percentile95(values: (number | null)[]): number {
@@ -42,7 +46,7 @@ function aligned(data: RangeResult): uPlot.AlignedData {
   return [data.times, ...data.series.map(s => s.values)] as uPlot.AlignedData
 }
 
-export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact }: Props) {
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit }: Props) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -76,10 +80,16 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
       height: Math.max(el.clientHeight, 100),
       legend: { show: false },
       cursor: { drag: { x: true, y: false }, points: { size: 8 } },
-      scales: { x: { time: true }, y: { range: (_u, _min, max) => [0, yMax ?? (max > 0 ? max * 1.1 : 1)] } },
+      scales: { x: { time: true }, y: { range: (_u, min, max) => {
+        if (fit && max != null && min != null) {
+          const pad = Math.max((max - min) * 0.15, Math.abs(max) * 0.02, 0.5)
+          return [Math.max(min - pad, min >= 0 ? 0 : -Infinity), max + pad]
+        }
+        return [0, yMax ?? (max > 0 ? max * 1.1 : 1)]
+      } } },
       axes: [
         { ...axis, grid: { show: false }, size: 28, values: (_u, vals, _i, _s, step) => vals.map(v => timeLabel(v, step)) },
-        { ...axis, size: 74, values: (_u, vals) => vals.map(tick ?? fmt) },
+        { ...axis, size: bare ? 56 : 74, values: (_u, vals) => vals.map(tick ?? fmt) },
       ],
       series: [{}, ...current.series.map((s, i) => ({
         label: s.name,
@@ -123,7 +133,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
     }
     // Rebuilt for a new theme or series layout; new values go through setData below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, names, hasData, showTable, yMax])
+  }, [theme, names, hasData, showTable, yMax, fit])
 
   useEffect(() => {
     if (data && plot.current) plot.current.setData(aligned(data))
@@ -145,7 +155,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
 
   return (
     <div className="chart-wrap">
-      <div className="legend-row">
+      <div className="legend-row" hidden={bare} style={bare ? { display: 'none' } : undefined}>
         <div className="legend">
           {data?.series.map((s, i) => (
             <span key={s.name}>

@@ -3,15 +3,16 @@ import uPlot from 'uplot'
 import type { RangeResult } from '../lib/types'
 import { ThemeContext, token } from '../theme'
 
-// A small line with no axes, for seeing the shape of something beside its current value.
-export function Sparkline({ data, color = '--series-1', label }: { data: RangeResult | undefined; color?: string; label: string }) {
+const COLORS = ['--series-1', '--series-2']
+
+// A small graph with no axes, for seeing the shape of something beside its current value.
+export function Sparkline({ data, label, className }: { data: RangeResult | undefined; label: string; className?: string }) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
-  const values = data?.series[0]?.values
+  const series = data?.series
   useEffect(() => {
     const el = host.current
-    if (!el || !data || !values?.length) return
-    const stroke = token(color)
+    if (!el || !data || !series?.length || !data.times.length) return
     const plot = new uPlot({
       width: el.clientWidth || 90,
       height: el.clientHeight || 24,
@@ -21,9 +22,17 @@ export function Sparkline({ data, color = '--series-1', label }: { data: RangeRe
       axes: [{ show: false }, { show: false }],
       scales: { x: { time: true }, y: { auto: true } },
       padding: [2, 1, 2, 1],
-      series: [{}, { stroke, width: 1.5, fill: `${stroke}22`, points: { show: false } }],
-    }, [data.times, values] as uPlot.AlignedData, el)
-    return () => plot.destroy()
-  }, [data, values, theme, color])
-  return <div className="sparkline" ref={host} role="img" aria-label={label} />
+      series: [{}, ...series.map((_, i) => {
+        const stroke = token(COLORS[i] ?? COLORS[0])
+        return { stroke, width: 1.5, fill: i === 0 ? `${stroke}22` : undefined, points: { show: false } }
+      })],
+    }, [data.times, ...series.map(s => s.values)] as uPlot.AlignedData, el)
+    const observer = new ResizeObserver(() => { if (el.clientWidth && el.clientHeight) plot.setSize({ width: el.clientWidth, height: el.clientHeight }) })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      plot.destroy()
+    }
+  }, [data, series, theme])
+  return <div className={className ?? 'sparkline'} ref={host} role="img" aria-label={label} />
 }

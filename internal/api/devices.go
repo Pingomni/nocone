@@ -66,6 +66,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/events", s.handleDeviceEvents)
 		r.Get("/entities", s.handleDeviceEntities)
 		r.Get("/metrics", s.handleDeviceMetrics)
+		r.Get("/ports/graphs", s.handlePortGraphs)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.With(requirePermission(auth.PermDevicesManage)).Patch("/", s.handleUpdateDevice)
 		r.With(requirePermission(auth.PermDevicesPoll)).Post("/poll", s.handlePollNow)
@@ -439,6 +440,39 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 		window := max(rate, 11*time.Minute)
 		query := fmt.Sprintf(`avg_over_time(nocone_entity_value{%s,entity="%s"}[%ds])`, selector, entity, int(window.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Value", Query: query}}, start, end, step)
+	case "availability":
+		// The share of polls answered, so one missed poll shows as a dip rather than a gap.
+		query := fmt.Sprintf(`avg_over_time(nocone_device_up{%s}[%ds]) * 100`, selector, int(max(rate, 11*time.Minute).Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Availability", Query: query}}, start, end, step)
+	case "uptime":
+		query := fmt.Sprintf(`last_over_time(nocone_device_uptime_seconds{%s}[%ds]) / 86400`, selector, int(max(rate, 11*time.Minute).Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Uptime", Query: query}}, start, end, step)
+	case "poll":
+		query := fmt.Sprintf(`avg_over_time(nocone_device_poll_seconds{%s}[%ds])`, selector, int(rate.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Poll time", Query: query}}, start, end, step)
+	case "entities":
+		ids := strings.Split(r.URL.Query().Get("ids"), ",")
+		if len(ids) == 0 || len(ids) > maxGraphEntities {
+			writeError(w, http.StatusBadRequest, "Choose between 1 and 12 items.")
+			return
+		}
+		names, err := s.entityNames(r.Context(), user.TenantID, id)
+		if err != nil {
+			s.fail(w, "list entities", err)
+			return
+		}
+		window := max(rate, 11*time.Minute)
+		queries := make([]metrics.NamedQuery, 0, len(ids))
+		for _, entity := range ids {
+			// Checking against this device's own list also keeps anything else out of the query.
+			name, ok := names[entity]
+			if !ok {
+				writeError(w, http.StatusNotFound, "Not found.")
+				return
+			}
+			queries = append(queries, metrics.NamedQuery{Name: name, Query: fmt.Sprintf(`avg_over_time(nocone_entity_value{%s,entity="%s"}[%ds])`, selector, entity, int(window.Seconds()))})
+		}
+		s.writeRange(w, r, queries, start, end, step)
 	case "gnmi":
 		path := r.URL.Query().Get("path")
 		if path == "" || len(path) > maxTelemetryPath {
@@ -452,6 +486,68 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusBadRequest, "Unknown metric.")
 	}
+}
+
+const maxGraphEntities = 12
+
+func (s *Server) entityNames(ctx context.Context, tenantID, deviceID string) (map[string]string, error) {
+	entities, err := s.devices.Entities(ctx, tenantID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(entities))
+	for _, e := range entities {
+		names[e.ID] = e.Name
+	}
+	return names, nil
+}
+
+// PortGraphs is every port's traffic in one answer, so that a page of small graphs is one request
+// and not one for each port.
+type PortGraphs struct {
+	Times []int64                    `json:"times"`
+	Ports map[string]PortGraphSeries `json:"ports"`
+}
+
+// PortGraphSeries is one port's traffic in bits per second.
+type PortGraphSeries struct {
+	In  []*float64 `json:"in"`
+	Out []*float64 `json:"out"`
+}
+
+// portGraphPoints is plenty for a graph a hundred or so pixels wide.
+const portGraphPoints = 72
+
+func (s *Server) handlePortGraphs(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r.Context())
+	id := chi.URLParam(r, "id")
+	if _, err := s.devices.Get(r.Context(), user.TenantID, id); err != nil {
+		s.fail(w, "get device", err)
+		return
+	}
+	start, end, _, rate, ok := window(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown time range.")
+		return
+	}
+	step := max(end.Sub(start)/portGraphPoints, time.Minute)
+	seconds := int(max(rate, step).Seconds())
+	selector := fmt.Sprintf(`tenant="%s",device="%s"`, user.TenantID, id)
+	times, in, err := s.metrics.QueryGrouped(r.Context(), fmt.Sprintf(`sum by (port) (rate(nocone_port_in_octets_total{%s}[%ds])) * 8`, selector, seconds), "port", start, end, step)
+	if err != nil {
+		s.fail(w, "read port graphs", err)
+		return
+	}
+	_, out, err := s.metrics.QueryGrouped(r.Context(), fmt.Sprintf(`sum by (port) (rate(nocone_port_out_octets_total{%s}[%ds])) * 8`, selector, seconds), "port", start, end, step)
+	if err != nil {
+		s.fail(w, "read port graphs", err)
+		return
+	}
+	ports := make(map[string]PortGraphSeries, len(in))
+	for port, values := range in {
+		ports[port] = PortGraphSeries{In: values, Out: out[port]}
+	}
+	writeJSON(w, http.StatusOK, PortGraphs{Times: times, Ports: ports})
 }
 
 func (s *Server) handleDeviceEntities(w http.ResponseWriter, r *http.Request) {

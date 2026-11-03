@@ -63,7 +63,7 @@ function EntityTable({ items, selected, onSelect }: { items: Entity[]; selected:
   )
 }
 
-export function EntityTabs({ deviceId, range, only, exclude }: { deviceId: string; range: Range; only?: string[]; exclude?: string[] }) {
+export function EntityTabs({ deviceId, range, only, exclude, excludeKinds }: { deviceId: string; range: Range; only?: string[]; exclude?: string[]; excludeKinds?: string[] }) {
   const entities = useQuery({ queryKey: ['device-entities', deviceId], queryFn: () => api.get<Entity[]>(`/devices/${deviceId}/entities`), refetchInterval: 30_000 })
   const [chosen, setChosen] = useState<string | null>(null)
   const [selected, setSelected] = useState<Entity | null>(null)
@@ -73,7 +73,7 @@ export function EntityTabs({ deviceId, range, only, exclude }: { deviceId: strin
     enabled: !!selected,
     refetchInterval: 60_000,
   })
-  const list = useMemo(() => entities.data ?? [], [entities.data])
+  const list = useMemo(() => (entities.data ?? []).filter(e => !excludeKinds?.includes(e.kind)), [entities.data, excludeKinds])
   const groups = useMemo(() => {
     const known = new Set(GROUPS.flatMap(g => g.kinds))
     const all = [...GROUPS, { label: 'Other', kinds: [...new Set(list.map(e => e.kind))].filter(k => !known.has(k)) }]
