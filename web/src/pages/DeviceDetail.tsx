@@ -138,7 +138,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     <>
       <header className="device-hero">
         <div className="device-identity">
-          <span className="device-mark"><VendorLogo identity={d} size={26} withInitial decorative={false} /></span>
+          <VendorLogo identity={d} size={30} withInitial tile />
           <div className="device-title">
             <h1>{deviceName(d)}</h1>
             <p>{[d.vendor, d.sys_location].filter(Boolean).join(' · ') || d.host}</p>
