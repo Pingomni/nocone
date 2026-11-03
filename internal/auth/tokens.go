@@ -34,7 +34,7 @@ func (s *Service) CreateToken(ctx context.Context, user User, name string, readO
 	if days < 0 || days > 3650 {
 		return "", FormError("Expiry must be between 0 and 3650 days.")
 	}
-	if !readOnly && user.Role == "viewer" {
+	if !readOnly && user.Role == "viewer" && len(user.Permissions) == 0 {
 		return "", FormError("Your role can only have read-only tokens.")
 	}
 	secretPart, err := newToken()
@@ -102,15 +102,16 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 	}
 	var user User
 	var readOnly bool
-	var id string
+	var id, customRole string
 	hash := hashToken(token)
 	err := s.pool.QueryRow(ctx, `
 		SELECT t.id::text, t.read_only, u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.scoped,
-			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id)
+			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id),
+			COALESCE(u.custom_role_id::text, '')
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now())
 		  AND u.disabled_at IS NULL AND NOT u.must_change_password`, hash).
-		Scan(&id, &readOnly, &user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.Scoped, &user.Groups)
+		Scan(&id, &readOnly, &user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.Scoped, &user.Groups, &customRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}
@@ -119,6 +120,8 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 	}
 	if readOnly {
 		user.Role = "viewer"
+	} else if user.Permissions, err = s.rolePermissions(ctx, user.TenantID, customRole); err != nil {
+		return User{}, fmt.Errorf("read role: %w", err)
 	}
 	user.ViaToken = true
 	if _, err := s.pool.Exec(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, id); err != nil {

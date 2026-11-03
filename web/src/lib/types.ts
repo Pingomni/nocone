@@ -100,6 +100,22 @@ export interface Account {
   last_login_at: string | null
   scoped: boolean
   groups: string[]
+  custom_role_id: string
+}
+
+export interface CustomRole {
+  id: string
+  name: string
+  permissions: string[]
+  users: number
+}
+
+export interface TenantInfo {
+  id: string
+  name: string
+  users: number
+  devices: number
+  created_at: string
 }
 
 export interface AuditEntry {

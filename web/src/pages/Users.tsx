@@ -3,14 +3,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago } from '../lib/format'
-import type { Account, DeviceGroup } from '../lib/types'
+import type { Account, CustomRole, DeviceGroup } from '../lib/types'
 
 const ROLES = [['admin', 'Administrator'], ['operator', 'Operator'], ['viewer', 'Viewer']] as const
 
-function RoleSelect({ value, onChange, disabled, label }: { value: string; onChange: (role: Account['role']) => void; disabled?: boolean; label?: string }) {
+function RoleSelect({ value, onChange, disabled, label, custom = [] }: { value: string; onChange: (role: Account['role']) => void; disabled?: boolean; label?: string; custom?: CustomRole[] }) {
   return (
     <select className="input compact" aria-label={label} disabled={disabled} value={value} onChange={e => onChange(e.target.value as Account['role'])}>
       {ROLES.map(([role, text]) => <option key={role} value={role}>{text}</option>)}
+      {custom.map(role => <option key={role.id} value={`custom:${role.id}`}>{role.name}</option>)}
     </select>
   )
 }
@@ -64,6 +65,7 @@ export function Users({ me }: { me: User }) {
   const queryClient = useQueryClient()
   const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<Account[]>('/users') })
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<DeviceGroup[]>('/groups') })
+  const customRoles = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ roles: CustomRole[] }>('/roles') })
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [role, setRole] = useState<Account['role']>('operator')
@@ -78,6 +80,11 @@ export function Users({ me }: { me: User }) {
     mutationFn: () => api.post('/users', { username, display_name: displayName, role, password }),
     onSuccess: () => { setUsername(''); setDisplayName(''); setPassword(''); setError(''); refresh() },
     onError: e => setError(e.message),
+  })
+  const assign = useMutation({
+    mutationFn: ({ user, roleId }: { user: Account; roleId: string }) => api.put(`/users/${user.id}/custom-role`, { role_id: roleId }),
+    onSuccess: () => { setListError(''); refresh() },
+    onError: e => { setListError(e.message); refresh() },
   })
   const update = useMutation({
     mutationFn: (u: Account) => api.patch(`/users/${u.id}`, { display_name: u.display_name, role: u.role, disabled: u.disabled }),
@@ -112,7 +119,7 @@ export function Users({ me }: { me: User }) {
                   {users.data.map(u => (
                     <tr key={u.id} className={u.disabled ? 'muted-row' : ''}>
                       <td className="nw"><strong>{u.username}</strong>{u.display_name && <span className="dim"> · {u.display_name}</span>}{u.id === me.id && <span className="dim"> (you)</span>}</td>
-                      <td><RoleSelect label={`Role for ${u.username}`} value={u.role} onChange={next => update.mutate({ ...u, role: next })} /></td>
+                      <td><RoleSelect label={`Role for ${u.username}`} custom={customRoles.data?.roles} value={u.custom_role_id ? `custom:${u.custom_role_id}` : u.role} onChange={next => next.startsWith('custom:') ? assign.mutate({ user: u, roleId: next.slice(7) }) : update.mutate({ ...u, role: next })} /></td>
                       <td><DeviceAccess user={u} groups={groups.data ?? []} onSaved={refresh} /></td>
                       <td>{u.disabled ? <Status kind="off">Disabled</Status> : u.must_change_password ? <Status kind="warning">Must change password</Status> : <Status kind="good">Active</Status>}</td>
                       <td>{u.two_factor_enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}</td>

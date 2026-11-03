@@ -70,6 +70,10 @@ type User struct {
 	// Scoped users see only the devices in Groups.
 	Scoped bool     `json:"scoped"`
 	Groups []string `json:"groups"`
+	// Permissions are what a custom role grants on top of the viewer role.
+	Permissions []string `json:"permissions"`
+	// PlatformAdmin may create tenants, across the whole installation.
+	PlatformAdmin bool `json:"platform_admin"`
 	// ViaToken is set when the request used an API token rather than a browser session.
 	ViaToken bool `json:"-"`
 }
@@ -255,19 +259,24 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	}
 	var user User
 	var lastSeen time.Time
+	var customRole string
 	hash := hashToken(token)
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.must_change_password, u.totp_secret IS NOT NULL, u.scoped,
-			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id), s.last_seen_at
+			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id), s.last_seen_at,
+			COALESCE(u.custom_role_id::text, ''), u.platform_admin
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL`,
 		hash, time.Now().Add(-s.idle)).
-		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &lastSeen)
+		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &lastSeen, &customRole, &user.PlatformAdmin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("look up session: %w", err)
+	}
+	if user.Permissions, err = s.rolePermissions(ctx, user.TenantID, customRole); err != nil {
+		return User{}, fmt.Errorf("read role: %w", err)
 	}
 	if time.Since(lastSeen) > time.Minute {
 		if _, err := s.pool.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1`, hash); err != nil {

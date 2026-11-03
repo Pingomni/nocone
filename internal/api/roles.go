@@ -1,0 +1,132 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Pingomni/nocone/internal/auth"
+)
+
+// requirePermission lets through operators, administrators and custom roles granting this action.
+func requirePermission(permission string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !userFrom(r.Context()).Can(permission) {
+				writeError(w, http.StatusForbidden, "Your role doesn't allow this.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func requirePlatformAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user := userFrom(r.Context())
+		// A token can't reach this, so that a leaked one can't create tenants.
+		if !user.PlatformAdmin || user.ViaToken {
+			writeError(w, http.StatusForbidden, "Only platform administrators can do this.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func roleError(w http.ResponseWriter, what string, err error) {
+	if errors.Is(err, auth.ErrRoleNotFound) {
+		writeError(w, http.StatusNotFound, "Role not found.")
+		return
+	}
+	accountError(w, what, err)
+}
+
+func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
+	roles, err := s.auth.ListRoles(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "list roles", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"roles": roles, "permissions": auth.Permissions})
+}
+
+type roleRequest struct {
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+}
+
+func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
+	var req roleRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.auth.CreateRole(r.Context(), userFrom(r.Context()), clientOf(r).IP, req.Name, req.Permissions); err != nil {
+		roleError(w, "create role", err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
+	var req roleRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.auth.UpdateRole(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "roleID"), req.Name, req.Permissions); err != nil {
+		roleError(w, "update role", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
+	if err := s.auth.DeleteRole(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "roleID")); err != nil {
+		roleError(w, "delete role", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RoleID string `json:"role_id"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.RoleID != "" && !uuidPattern.MatchString(req.RoleID) {
+		writeError(w, http.StatusNotFound, "Role not found.")
+		return
+	}
+	if err := s.auth.SetUserCustomRole(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "userID"), req.RoleID); err != nil {
+		roleError(w, "set user role", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
+	tenants, err := s.auth.ListTenants(r.Context())
+	if err != nil {
+		s.fail(w, "list tenants", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tenants)
+}
+
+func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name     string `json:"name"`
+		Username string `json:"username"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	password, err := s.auth.CreateTenant(r.Context(), userFrom(r.Context()), clientOf(r).IP, req.Name, req.Username)
+	if err != nil {
+		accountError(w, "create tenant", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"password": password})
+}

@@ -106,6 +106,7 @@ func runUser(ctx context.Context, args []string) error {
 	role := flags.String("role", "admin", "admin, operator or viewer")
 	tenant := flags.String("tenant", "Default", "tenant name, created if new")
 	fromStdin := flags.Bool("password-stdin", false, "read the password from standard input")
+	platform := flags.Bool("platform-admin", false, "may also create tenants, across the whole installation")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -135,6 +136,11 @@ func runUser(ctx context.Context, args []string) error {
 	}
 	if err := auth.CreateUser(ctx, pool, *tenant, *username, *display, *role, password); err != nil {
 		return err
+	}
+	if *platform {
+		if err := auth.SetPlatformAdmin(ctx, pool, *username, true); err != nil {
+			return err
+		}
 	}
 	fmt.Printf("Created user %q with role %s.\n", auth.NormalizeUsername(*username), *role)
 	if !*fromStdin {

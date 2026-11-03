@@ -1,0 +1,314 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Pingomni/nocone/internal/db"
+)
+
+// Actions a custom role can grant.
+const (
+	PermDevicesManage = "devices.manage"
+	PermDevicesPoll   = "devices.poll"
+	PermMaintenance   = "devices.maintenance"
+	PermAlertsAck     = "alerts.ack"
+	PermAlertRules    = "alerts.rules"
+	PermChecksManage  = "checks.manage"
+	PermAgentReport   = "agent.report"
+)
+
+// Permissions lists every action a custom role can grant, with its description.
+var Permissions = map[string]string{
+	PermDevicesManage: "Add, edit and delete devices, and run discovery",
+	PermDevicesPoll:   "Poll a device on demand",
+	PermMaintenance:   "Set maintenance windows",
+	PermAlertsAck:     "Acknowledge alerts",
+	PermAlertRules:    "Create, change and delete alert rules",
+	PermChecksManage:  "Create and delete service checks",
+	PermAgentReport:   "Send agent reports",
+}
+
+// Can reports whether a user may take an action. Operators and administrators can take them all.
+func (u User) Can(permission string) bool {
+	return u.Role == "admin" || u.Role == "operator" || slices.Contains(u.Permissions, permission)
+}
+
+// Role is a custom role.
+type Role struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+	Users       int      `json:"users"`
+}
+
+// ErrRoleNotFound means no such role exists in this tenant.
+var ErrRoleNotFound = errors.New("role not found")
+
+func cleanRole(name string, permissions []string) (string, []string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 {
+		return "", nil, FormError("Enter a name of up to 64 characters.")
+	}
+	out := []string{}
+	for _, p := range permissions {
+		if _, ok := Permissions[p]; !ok {
+			return "", nil, FormError("Unknown permission: " + truncate(p, 64) + ".")
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return name, out, nil
+}
+
+// rolePermissions reads what a custom role grants. Roles are protected by row-level security, unlike
+// users, so this runs inside the user's tenant. Most users have no custom role, and skip the query.
+func (s *Service) rolePermissions(ctx context.Context, tenantID, roleID string) ([]string, error) {
+	if roleID == "" {
+		return nil, nil
+	}
+	var out []string
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT permissions FROM roles WHERE id = $1`, roleID).Scan(&out)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return out, err
+}
+
+// ListRoles returns a tenant's custom roles.
+func (s *Service) ListRoles(ctx context.Context, tenantID string) ([]Role, error) {
+	out := []Role{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT r.id::text, r.name, r.permissions, (SELECT count(*) FROM users u WHERE u.custom_role_id = r.id) FROM roles r ORDER BY r.name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r Role
+			if err := rows.Scan(&r.ID, &r.Name, &r.Permissions, &r.Users); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+func roleConflict(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return FormError("A role with that name already exists.")
+	}
+	return err
+}
+
+// CreateRole adds a custom role.
+func (s *Service) CreateRole(ctx context.Context, admin User, ip, name string, permissions []string) error {
+	name, permissions, err := cleanRole(name, permissions)
+	if err != nil {
+		return err
+	}
+	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO roles (tenant_id, name, permissions) VALUES ($1, $2, $3)`, admin.TenantID, name, permissions); err != nil {
+			return roleConflict(err)
+		}
+		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "role.create", name, ip, map[string]any{"permissions": permissions})
+	})
+}
+
+// UpdateRole changes a custom role, which takes effect on its users' next request.
+func (s *Service) UpdateRole(ctx context.Context, admin User, ip, id, name string, permissions []string) error {
+	name, permissions, err := cleanRole(name, permissions)
+	if err != nil {
+		return err
+	}
+	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE roles SET name = $2, permissions = $3 WHERE id = $1`, id, name, permissions)
+		if err != nil {
+			return roleConflict(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrRoleNotFound
+		}
+		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "role.update", name, ip, map[string]any{"permissions": permissions})
+	})
+}
+
+// DeleteRole removes a custom role. Its users keep what a viewer can do.
+func (s *Service) DeleteRole(ctx context.Context, admin User, ip, id string) error {
+	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		var name string
+		err := tx.QueryRow(ctx, `DELETE FROM roles WHERE id = $1 RETURNING name`, id).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrRoleNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "role.delete", name, ip, nil)
+	})
+}
+
+// SetUserCustomRole gives a user a custom role, or takes it away with an empty roleID. A user with
+// a custom role has the viewer role underneath, so the two can't add up to more than was meant.
+func (s *Service) SetUserCustomRole(ctx context.Context, admin User, ip, userID, roleID string) error {
+	if roleID == "" {
+		return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+			var username string
+			err := tx.QueryRow(ctx, `UPDATE users SET custom_role_id = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING username`, userID, admin.TenantID).Scan(&username)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrUserNotFound
+			}
+			if err != nil {
+				return err
+			}
+			return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.update", username, ip, map[string]any{"custom_role": nil})
+		})
+	}
+	var displayName string
+	var disabled bool
+	if err := s.pool.QueryRow(ctx, `SELECT display_name, disabled_at IS NOT NULL FROM users WHERE id = $1 AND tenant_id = $2`, userID, admin.TenantID).Scan(&displayName, &disabled); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		return err
+	}
+	err := db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM roles WHERE id = $1)`, roleID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrRoleNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// This also refuses to demote the last administrator.
+	if err := s.UpdateUser(ctx, admin, userID, displayName, "viewer", disabled, ip); err != nil {
+		return err
+	}
+	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		var username string
+		if err := tx.QueryRow(ctx, `UPDATE users SET custom_role_id = $2, updated_at = now() WHERE id = $1 AND tenant_id = $3 RETURNING username`, userID, roleID, admin.TenantID).Scan(&username); err != nil {
+			return err
+		}
+		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.update", username, ip, map[string]any{"custom_role": roleID})
+	})
+}
+
+// TenantInfo is a tenant as listed to platform administrators.
+type TenantInfo struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Users     int       `json:"users"`
+	Devices   int       `json:"devices"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListTenants returns every tenant. Callers must have checked that the user is a platform administrator.
+func (s *Service) ListTenants(ctx context.Context) ([]TenantInfo, error) {
+	out := []TenantInfo{}
+	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT t.id::text, t.name, (SELECT count(*) FROM users u WHERE u.tenant_id = t.id), (SELECT count(*) FROM devices d WHERE d.tenant_id = t.id), t.created_at
+			FROM tenants t ORDER BY t.name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var t TenantInfo
+			if err := rows.Scan(&t.ID, &t.Name, &t.Users, &t.Devices, &t.CreatedAt); err != nil {
+				return err
+			}
+			out = append(out, t)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// CreateTenant makes a tenant with a first administrator, who must choose a new password when
+// signing in. It returns that one-time password.
+func (s *Service) CreateTenant(ctx context.Context, actor User, ip, name, username string) (string, error) {
+	name = strings.TrimSpace(name)
+	username = NormalizeUsername(username)
+	if name == "" || len(name) > 128 {
+		return "", FormError("Enter a tenant name of up to 128 characters.")
+	}
+	if username == "" || len(username) > maxUsernameLen || safeName.MatchString(username) {
+		return "", FormError("The administrator's username must use letters, digits and . _ @ - only.")
+	}
+	password, err := randomValue()
+	if err != nil {
+		return "", err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return "", err
+	}
+	var tenantID string
+	err = db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		var userID string
+		err := tx.QueryRow(ctx, `INSERT INTO tenants (name) VALUES ($1) RETURNING id::text`, name).Scan(&tenantID)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return FormError("A tenant with that name already exists.")
+		}
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO users (tenant_id, username, password_hash, role, must_change_password) VALUES ($1, $2, $3, 'admin', true) RETURNING id::text`, tenantID, username, hash).Scan(&userID)
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return FormError("That username is already in use.")
+		}
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	// Each tenant's audit log only takes its own records, so that they can't be forged across tenants.
+	for _, entry := range []struct {
+		tenant, action, target string
+		detail                 map[string]any
+	}{
+		{actor.TenantID, "tenant.create", name, map[string]any{"administrator": username}},
+		{tenantID, "user.create", username, map[string]any{"role": "admin"}},
+	} {
+		err := db.InTenant(ctx, s.pool, entry.tenant, func(tx pgx.Tx) error {
+			return Audit(ctx, tx, entry.tenant, actor.ID, actor.Username, entry.action, entry.target, ip, entry.detail)
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+	return password, nil
+}
+
+// SetPlatformAdmin grants or removes installation-wide rights. Only the command line calls it.
+func SetPlatformAdmin(ctx context.Context, q interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, username string, grant bool) error {
+	tag, err := q.Exec(ctx, `UPDATE users SET platform_admin = $2 WHERE username = $1`, NormalizeUsername(username), grant)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}

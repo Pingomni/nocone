@@ -255,6 +255,7 @@ type Account struct {
 	CreatedAt        time.Time  `json:"created_at"`
 	Scoped           bool       `json:"scoped"`
 	Groups           []string   `json:"groups"`
+	CustomRoleID     string     `json:"custom_role_id"`
 }
 
 // ListUsers returns the accounts in the admin's tenant. The users table has no row-level
@@ -262,7 +263,7 @@ type Account struct {
 func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]Account, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, username, display_name, role, disabled_at IS NOT NULL, totp_secret IS NOT NULL, must_change_password, last_login_at, created_at, scoped,
-			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = users.id)
+			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = users.id), COALESCE(custom_role_id::text, '')
 		FROM users WHERE tenant_id = $1 ORDER BY username`, tenantID)
 	if err != nil {
 		return nil, err
@@ -271,7 +272,7 @@ func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]Account, er
 	out := []Account{}
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Role, &a.Disabled, &a.TwoFactorEnabled, &a.MustChange, &a.LastLoginAt, &a.CreatedAt, &a.Scoped, &a.Groups); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Role, &a.Disabled, &a.TwoFactorEnabled, &a.MustChange, &a.LastLoginAt, &a.CreatedAt, &a.Scoped, &a.Groups, &a.CustomRoleID); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -347,7 +348,7 @@ func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, r
 		}
 		var username string
 		err := tx.QueryRow(ctx, `
-			UPDATE users SET display_name = $3, role = $4,
+			UPDATE users SET display_name = $3, role = $4, custom_role_id = CASE WHEN $4 = 'viewer' THEN custom_role_id END,
 				disabled_at = CASE WHEN $5 THEN COALESCE(disabled_at, now()) ELSE NULL END, updated_at = now()
 			WHERE id = $1 AND tenant_id = $2 RETURNING username`, id, admin.TenantID, displayName, role, disabled).Scan(&username)
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -1,3 +1,4 @@
+import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, lazy, useState } from 'react'
@@ -70,6 +71,8 @@ function Shell({ user, children }: { user: User; children: React.ReactNode }) {
           {user.role === 'admin' && <NavLink to="/users">Users</NavLink>}
           {user.role === 'admin' && <NavLink to="/groups">Groups</NavLink>}
           {user.role === 'admin' && <NavLink to="/collectors">Collectors</NavLink>}
+          {user.role === 'admin' && <NavLink to="/roles">Roles</NavLink>}
+          {user.platform_admin && <NavLink to="/tenants">Tenants</NavLink>}
           {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
         <SearchBox />
@@ -109,35 +112,40 @@ export default function App() {
       </div>
     )
   }
-  if (!me.data) return <Login onSignedIn={user => queryClient.setQueryData(ME, user)} />
+  // Sign-in returns the account only, so what it may do comes from fetching it again.
+  if (!me.data) return <Login onSignedIn={user => { queryClient.setQueryData(ME, user); me.refetch() }} />
   const canWrite = me.data.role !== 'viewer'
+  const can = (permission: string) => canWrite || !!me.data?.permissions?.includes(permission)
+  const canManage = can('devices.manage')
   const isAdmin = me.data.role === 'admin'
   if (me.data.must_change_password) return <ForcePasswordChange user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
   return (
     <Shell user={me.data}>
       <Routes>
-        <Route path="/" element={<Overview canWrite={canWrite} />} />
-        <Route path="/devices" element={<Devices canWrite={canWrite} />} />
-        <Route path="/devices/new" element={canWrite ? <AddDevice /> : <Navigate to="/devices" replace />} />
-        <Route path="/devices/:id" element={<DeviceDetail canWrite={canWrite} />} />
-        <Route path="/devices/:id/edit" element={canWrite ? <EditDevice /> : <Navigate to="/devices" replace />} />
-        <Route path="/devices/discover" element={canWrite ? <Discovery /> : <Navigate to="/devices" replace />} />
+        <Route path="/" element={<Overview canWrite={canManage} />} />
+        <Route path="/devices" element={<Devices canWrite={canManage} />} />
+        <Route path="/devices/new" element={canManage ? <AddDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} />} />
+        <Route path="/devices/:id/edit" element={canManage ? <EditDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
         <Route path="/fleet" element={<Fleet />} />
         <Route path="/logs" element={<Logs />} />
-        <Route path="/services" element={<Services canWrite={canWrite} />} />
+        <Route path="/services" element={<Services canWrite={can('checks.manage')} />} />
         <Route path="/dashboard" element={<MyDashboard />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
         <Route path="/events" element={<EventLog />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/search" element={<Search />} />
         <Route path="/profiles" element={<Profiles />} />
-        <Route path="/alerts" element={<Alerts canWrite={canWrite} />} />
-        <Route path="/alerts/rules" element={<AlertRules canWrite={canWrite} isAdmin={isAdmin} />} />
+        <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
+        <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/channels" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/groups" element={isAdmin ? <Groups /> : <Navigate to="/" replace />} />
         <Route path="/collectors" element={isAdmin ? <Collectors /> : <Navigate to="/" replace />} />
+        <Route path="/roles" element={isAdmin ? <Roles /> : <Navigate to="/" replace />} />
+        <Route path="/tenants" element={me.data.platform_admin ? <Tenants /> : <Navigate to="/" replace />} />
         <Route path="/users" element={isAdmin ? <Users me={me.data} /> : <Navigate to="/" replace />} />
         <Route path="/audit" element={isAdmin ? <Audit /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

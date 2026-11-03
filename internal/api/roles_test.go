@@ -1,0 +1,244 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+)
+
+func call(t *testing.T, method, url, body string, session *http.Cookie) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if session != nil {
+		req.AddCookie(session)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(data)
+}
+
+func userID(t *testing.T, pool *pgxpool.Pool, username string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), `SELECT id::text FROM users WHERE username = $1`, username).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestCustomRoleGrantsOnlyWhatItSays(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if status, body := call(t, http.MethodPost, base+"/users", `{"username":"ack-only","role":"viewer","password":"correct horse battery"}`, admin); status != http.StatusCreated {
+		t.Fatalf("create user %d %s", status, body)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = false WHERE username = 'ack-only'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := call(t, http.MethodPost, base+"/roles", `{"name":"Ack desk","permissions":["alerts.ack","devices.nonsense"]}`, admin); status != http.StatusBadRequest {
+		t.Fatalf("unknown permission: %d %s", status, body)
+	}
+	// Administrator-only work isn't on the list, so it can't be granted.
+	if status, _ := call(t, http.MethodPost, base+"/roles", `{"name":"Sneaky","permissions":["users.manage"]}`, admin); status != http.StatusBadRequest {
+		t.Fatalf("granted an unlisted permission: %d", status)
+	}
+	if status, body := call(t, http.MethodPost, base+"/roles", `{"name":"Maintenance desk","permissions":["devices.maintenance"]}`, admin); status != http.StatusCreated {
+		t.Fatalf("create role %d %s", status, body)
+	}
+	_, list := call(t, http.MethodGet, base+"/roles", "", admin)
+	var roles struct {
+		Roles []auth.Role `json:"roles"`
+	}
+	if err := json.Unmarshal([]byte(list), &roles); err != nil || len(roles.Roles) != 1 {
+		t.Fatalf("roles %s %v", list, err)
+	}
+	roleID := roles.Roles[0].ID
+	id := userID(t, pool, "ack-only")
+	user := signIn(t, srv.URL, "ack-only", "correct horse battery")
+	device := "11111111-1111-4111-8111-111111111111"
+	maintenance := base + "/devices/" + device + "/maintenance"
+	if status, _ := call(t, http.MethodPost, maintenance, `{"minutes":5}`, user); status != http.StatusForbidden {
+		t.Fatalf("a plain viewer set maintenance: %d", status)
+	}
+	if status, body := call(t, http.MethodPut, base+"/users/"+id+"/custom-role", fmt.Sprintf(`{"role_id":%q}`, roleID), admin); status != http.StatusNoContent {
+		t.Fatalf("assign %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodPost, maintenance, `{"minutes":5}`, user); status == http.StatusForbidden {
+		t.Fatal("the role's own action was refused")
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, "/devices", `{"host":"192.0.2.9","force":true,"snmp":{"version":"2c","community":"c"}}`},
+		{http.MethodDelete, "/devices/" + device, ""},
+		{http.MethodPost, "/devices/" + device + "/poll", ""},
+		{http.MethodPost, "/alert-rules", `{}`},
+		{http.MethodPost, "/checks", `{}`},
+		{http.MethodGet, "/users", ""},
+		{http.MethodGet, "/roles", ""},
+		{http.MethodGet, "/platform/tenants", ""},
+		{http.MethodPut, "/users/" + id + "/custom-role", `{"role_id":""}`},
+	} {
+		if status, _ := call(t, c.method, base+c.path, c.body, user); status != http.StatusForbidden {
+			t.Errorf("%s %s: %d", c.method, c.path, status)
+		}
+	}
+	// A read-only token gets none of it.
+	status, body := call(t, http.MethodPost, base+"/account/tokens", `{"name":"ro","read_only":true}`, user)
+	if status != http.StatusCreated {
+		t.Fatalf("token %d %s", status, body)
+	}
+	var tok struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &tok); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, maintenance, strings.NewReader(`{"minutes":5}`))
+	req.Header.Set("Authorization", "Bearer "+tok.Token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("read-only token kept the role's rights: %d", res.StatusCode)
+	}
+	// A changed role takes effect straight away, and a deleted one leaves a plain viewer.
+	if status, _ := call(t, http.MethodPatch, base+"/roles/"+roleID, `{"name":"Maintenance desk","permissions":[]}`, admin); status != http.StatusNoContent {
+		t.Fatalf("update %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, maintenance, `{"minutes":5}`, user); status != http.StatusForbidden {
+		t.Fatalf("still allowed after the role changed: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/roles/"+roleID, "", admin); status != http.StatusNoContent {
+		t.Fatalf("delete %d", status)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/auth/me", "", user); status != http.StatusOK {
+		t.Fatalf("the user lost access altogether: %d", status)
+	}
+}
+
+func TestCustomRolesCantCrossTenantsOrRemoveTheLastAdmin(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if err := auth.CreateUser(ctx, pool, "Other", "other-admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "other-admin", "correct horse battery")
+	if status, _ := call(t, http.MethodPost, base+"/roles", `{"name":"Theirs","permissions":["alerts.ack"]}`, other); status != http.StatusCreated {
+		t.Fatalf("create %d", status)
+	}
+	_, list := call(t, http.MethodGet, base+"/roles", "", other)
+	var roles struct {
+		Roles []auth.Role `json:"roles"`
+	}
+	if err := json.Unmarshal([]byte(list), &roles); err != nil {
+		t.Fatal(err)
+	}
+	theirs := roles.Roles[0].ID
+	if status, _ := call(t, http.MethodPatch, base+"/roles/"+theirs, `{"name":"Mine","permissions":[]}`, admin); status != http.StatusNotFound {
+		t.Errorf("changed another tenant's role: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/roles/"+theirs, "", admin); status != http.StatusNotFound {
+		t.Errorf("deleted another tenant's role: %d", status)
+	}
+	adminID := userID(t, pool, "admin")
+	otherID := userID(t, pool, "other-admin")
+	if status, _ := call(t, http.MethodPut, base+"/users/"+adminID+"/custom-role", fmt.Sprintf(`{"role_id":%q}`, theirs), admin); status != http.StatusNotFound {
+		t.Errorf("assigned another tenant's role: %d", status)
+	}
+	if status, _ := call(t, http.MethodPut, base+"/users/"+otherID+"/custom-role", `{"role_id":""}`, admin); status != http.StatusNotFound {
+		t.Errorf("changed another tenant's user: %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/roles", `{"name":"Mine","permissions":[]}`, admin); status != http.StatusCreated {
+		t.Fatalf("create %d", status)
+	}
+	_, list = call(t, http.MethodGet, base+"/roles", "", admin)
+	if err := json.Unmarshal([]byte(list), &roles); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := call(t, http.MethodPut, base+"/users/"+adminID+"/custom-role", fmt.Sprintf(`{"role_id":%q}`, roles.Roles[0].ID), admin); status == http.StatusNoContent {
+		t.Fatal("the last administrator was demoted through a custom role")
+	}
+}
+
+func TestOnlyPlatformAdminsCreateTenants(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, base+"/platform/tenants", "", admin); status != http.StatusForbidden {
+		t.Fatalf("a tenant's administrator reached this: %d", status)
+	}
+	if err := auth.SetPlatformAdmin(ctx, pool, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := pool.Exec(ctx, `DELETE FROM tenants WHERE name = 'New customer'`); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	status, body := call(t, http.MethodPost, base+"/platform/tenants", `{"name":"New customer","username":"newadmin"}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("create %d %s", status, body)
+	}
+	var made struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal([]byte(body), &made); err != nil || made.Password == "" {
+		t.Fatalf("%s %v", body, err)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/platform/tenants", `{"name":"New customer","username":"other"}`, admin); status != http.StatusBadRequest {
+		t.Fatalf("duplicate tenant %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/platform/tenants", `{"name":"Second","username":"newadmin"}`, admin); status != http.StatusBadRequest {
+		t.Fatalf("duplicate username %d", status)
+	}
+	_, list := call(t, http.MethodGet, base+"/platform/tenants", "", admin)
+	if !strings.Contains(list, "New customer") || strings.Contains(list, "Second") {
+		t.Fatalf("list %s", list)
+	}
+	// The new administrator can sign in, must change the password, and is confined to their tenant.
+	session := signIn(t, srv.URL, "newadmin", made.Password)
+	_, me := call(t, http.MethodGet, base+"/auth/me", "", session)
+	if !strings.Contains(me, `"must_change_password":true`) || strings.Contains(me, `"platform_admin":true`) {
+		t.Fatalf("me %s", me)
+	}
+	// A token can't do this, even a platform administrator's.
+	token := apiToken(t, srv.URL, admin, false)
+	req, _ := http.NewRequest(http.MethodGet, base+"/platform/tenants", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("token: %d", res.StatusCode)
+	}
+}

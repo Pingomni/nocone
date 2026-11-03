@@ -21,7 +21,17 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Post("/account/tokens", s.handleCreateToken)
 	r.With(validParam("tokenID")).Delete("/account/tokens/{tokenID}", s.handleRevokeToken)
 	r.Group(func(r chi.Router) {
+		r.Use(requirePlatformAdmin)
+		r.Get("/platform/tenants", s.handleListTenants)
+		r.Post("/platform/tenants", s.handleCreateTenant)
+	})
+	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/roles", s.handleListRoles)
+		r.Post("/roles", s.handleCreateRole)
+		r.With(validParam("roleID")).Patch("/roles/{roleID}", s.handleUpdateRole)
+		r.With(validParam("roleID")).Delete("/roles/{roleID}", s.handleDeleteRole)
+		r.With(validUserID).Put("/users/{userID}/custom-role", s.handleSetUserRole)
 		r.Get("/collectors", s.handleListCollectors)
 		r.Post("/collectors", s.handleCreateCollector)
 		r.With(validParam("collectorID")).Delete("/collectors/{collectorID}", s.handleDeleteCollector)

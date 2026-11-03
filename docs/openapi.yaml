@@ -81,6 +81,16 @@ paths:
   /auth/saml/start: {get: {summary: Start SAML sign-in, responses: {'302': {description: Sent to the provider}}}}
   /auth/saml/acs: {post: {summary: "The provider's signed answer, from the browser", responses: {'303': {description: Sent to the app}}}}
   /devices/{id}/flows: {get: {summary: "A device's top conversations, from NetFlow or IPFIX", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}, {name: hours, in: query, schema: {type: integer, minimum: 1, maximum: 168}}], responses: {'200': {description: OK}}}}
+  /roles:
+    get: {summary: Custom roles and the permissions they can grant (administrators), responses: {'200': {description: OK}}}
+    post: {summary: Add a custom role (administrators), responses: {'201': {description: Created}}}
+  /roles/{roleID}:
+    patch: {summary: Change a custom role (administrators), parameters: [{name: roleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Changed}}}
+    delete: {summary: Delete a custom role (administrators), parameters: [{name: roleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
+  /users/{userID}/custom-role: {put: {summary: Assign a custom role or clear it (administrators), parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Changed}}}}
+  /platform/tenants:
+    get: {summary: List tenants (platform administrators, browser session only), responses: {'200': {description: OK}}}
+    post: {summary: Add a tenant and its first administrator (platform administrators, browser session only), responses: {'201': {description: Created}}}
   /groups:
     get: {summary: Device groups (administrators), responses: {'200': {description: OK}}}
     post: {summary: Add a group (administrators), responses: {'204': {description: Created}}}

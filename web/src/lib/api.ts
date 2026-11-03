@@ -42,4 +42,6 @@ export interface User {
   role: 'admin' | 'operator' | 'viewer'
   must_change_password: boolean
   two_factor_enabled: boolean
+  permissions?: string[] | null
+  platform_admin?: boolean
 }

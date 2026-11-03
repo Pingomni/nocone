@@ -13,7 +13,7 @@ import { deviceName, type Alert, type Device, type DeviceEvent, type Port, type 
 
 const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 
-export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
+export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck }: { canWrite: boolean; canPoll: boolean; canMaintain: boolean; canAck: boolean }) {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -64,9 +64,9 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
       <div className="head">
         <h1><span className="mono" style={{ fontSize: 21, fontWeight: 600 }}>{deviceName(d)}</span><span className="sub">{d.sys_descr || d.host}</span></h1>
         <DeviceStatus device={d} />
-        {canWrite && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
+        {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
         {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
-        {canWrite && (d.maintenance_until
+        {canMaintain && (d.maintenance_until
           ? <button className="btn" disabled={maintenance.isPending} onClick={() => maintenance.mutate(0)}>End maintenance</button>
           : <select className="btn" aria-label="Start maintenance" value="" disabled={maintenance.isPending} onChange={e => e.target.value && maintenance.mutate(Number(e.target.value))}>
               <option value="">Maintenance…</option>
@@ -80,7 +80,7 @@ export function DeviceDetail({ canWrite }: { canWrite: boolean }) {
       {(d.status === 'down' || d.status === 'snmp_down') && <div className="notice" role="alert">{d.status_reason || 'The device is not responding.'}</div>}
       {remove.isError && <div className="notice" role="alert">{remove.error.message}</div>}
       <div className="grid">
-        {!!alerts.data?.length && <Card className="s12" title="Active alerts"><AlertTable alerts={alerts.data} canAck={canWrite} hideDevice /></Card>}
+        {!!alerts.data?.length && <Card className="s12" title="Active alerts"><AlertTable alerts={alerts.data} canAck={canAck} hideDevice /></Card>}
         <section className="card s12">
           <dl className="facts">
             <div><dt>Type</dt><dd>{d.vendor ? `${d.vendor}${d.device_type ? `, ${d.device_type}` : ''}` : 'Generic SNMP device'}</dd></div>

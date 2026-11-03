@@ -43,17 +43,17 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/logs", s.handleLogs)
 	r.Get("/traps", s.handleTraps)
 	r.Get("/checks", s.handleListChecks)
-	r.With(requireWrite, requireUnscoped).Post("/checks", s.handleCreateCheck)
-	r.With(requireWrite, requireUnscoped, validParam("checkID")).Delete("/checks/{checkID}", s.handleDeleteCheck)
+	r.With(requirePermission(auth.PermChecksManage), requireUnscoped).Post("/checks", s.handleCreateCheck)
+	r.With(requirePermission(auth.PermChecksManage), requireUnscoped, validParam("checkID")).Delete("/checks/{checkID}", s.handleDeleteCheck)
 	r.Get("/entities", s.handleAllEntities)
 	r.Get("/account/dashboard", s.handleGetDashboard)
 	r.Put("/account/dashboard", s.handleSaveDashboard)
 	r.Get("/topology", s.handleTopology)
 	r.Get("/profiles", s.handleProfiles)
 	r.Get("/discovery", s.handleDiscoveryJobs)
-	r.With(requireWrite, requireUnscoped).Post("/discovery", s.handleDiscoveryStart)
-	r.With(requireWrite, requireUnscoped).Post("/discovery/neighbours", s.handleDiscoveryNeighbours)
-	r.With(requireWrite, requireUnscoped).Post("/devices", s.handleAddDevice)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/discovery", s.handleDiscoveryStart)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/discovery/neighbours", s.handleDiscoveryNeighbours)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/devices", s.handleAddDevice)
 	r.Route("/devices/{id}", func(r chi.Router) {
 		r.Use(validDeviceID)
 		r.Get("/flows", s.handleDeviceFlows)
@@ -62,21 +62,11 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/events", s.handleDeviceEvents)
 		r.Get("/entities", s.handleDeviceEntities)
 		r.Get("/metrics", s.handleDeviceMetrics)
-		r.With(requireWrite).Patch("/", s.handleUpdateDevice)
-		r.With(requireWrite).Post("/poll", s.handlePollNow)
-		r.With(requireWrite).Post("/agent", s.handleAgentReport)
-		r.With(requireWrite).Post("/maintenance", s.handleMaintenance)
-		r.With(requireWrite).Delete("/", s.handleDeleteDevice)
-	})
-}
-
-func requireWrite(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if userFrom(r.Context()).Role == "viewer" {
-			writeError(w, http.StatusForbidden, "Your role can view devices but not change them.")
-			return
-		}
-		next.ServeHTTP(w, r)
+		r.With(requirePermission(auth.PermDevicesManage)).Patch("/", s.handleUpdateDevice)
+		r.With(requirePermission(auth.PermDevicesPoll)).Post("/poll", s.handlePollNow)
+		r.With(requirePermission(auth.PermAgentReport)).Post("/agent", s.handleAgentReport)
+		r.With(requirePermission(auth.PermMaintenance)).Post("/maintenance", s.handleMaintenance)
+		r.With(requirePermission(auth.PermDevicesManage)).Delete("/", s.handleDeleteDevice)
 	})
 }
 

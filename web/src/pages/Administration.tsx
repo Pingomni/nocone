@@ -1,0 +1,146 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { Card, Confirm, usePageTitle } from '../components/ui'
+import { api } from '../lib/api'
+import { count } from '../lib/format'
+import type { CustomRole, TenantInfo } from '../lib/types'
+
+export function Roles() {
+  usePageTitle('Roles')
+  const queryClient = useQueryClient()
+  const list = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ roles: CustomRole[]; permissions: Record<string, string> }>('/roles') })
+  const [editing, setEditing] = useState<CustomRole | null>(null)
+  const [name, setName] = useState('')
+  const [chosen, setChosen] = useState<string[]>([])
+  const [error, setError] = useState('')
+  const [deleting, setDeleting] = useState<CustomRole | null>(null)
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['roles'] })
+  const clear = () => { setEditing(null); setName(''); setChosen([]); setError('') }
+  const save = useMutation({
+    mutationFn: () => editing ? api.patch(`/roles/${editing.id}`, { name, permissions: chosen }) : api.post('/roles', { name, permissions: chosen }),
+    onSuccess: () => { clear(); refresh() },
+    onError: e => setError(e.message),
+  })
+  const remove = useMutation({
+    mutationFn: (role: CustomRole) => api.delete(`/roles/${role.id}`),
+    onSuccess: () => { setDeleting(null); refresh() },
+    onError: e => { setDeleting(null); setError(e.message) },
+  })
+  const permissions = Object.entries(list.data?.permissions ?? {})
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    save.mutate()
+  }
+
+  return (
+    <>
+      <div className="head"><h1>Roles<span className="sub">A custom role adds actions to what a viewer can do. Users, roles, groups and notification channels stay with administrators.</span></h1></div>
+      <div className="grid">
+        <section className="card s12">
+          {list.isPending && <p role="status">Loading…</p>}
+          {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
+          {list.data?.roles.length === 0 && <p className="dim">No custom roles yet. Add one below, then choose it on the Users page.</p>}
+          {!!list.data?.roles.length && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Role</th><th>Can</th><th className="num">Users</th><th /></tr></thead>
+                <tbody>
+                  {list.data.roles.map(role => (
+                    <tr key={role.id}>
+                      <td className="nw"><strong>{role.name}</strong></td>
+                      <td>{role.permissions.map(p => list.data.permissions[p] ?? p).join('; ') || <span className="dim">Only what a viewer can do</span>}</td>
+                      <td className="num">{count(role.users)}</td>
+                      <td className="table-actions"><div className="actions">
+                        <button className="btn small" onClick={() => { setEditing(role); setName(role.name); setChosen(role.permissions); setError('') }}>Edit</button>
+                        <button className="btn small" onClick={() => setDeleting(role)}>Delete</button>
+                      </div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <Card className="s12" title={editing ? `Edit ${editing.name}` : 'Add a role'}>
+          <form className="form" onSubmit={submit}>
+            {error && <div className="flash" role="alert">{error}</div>}
+            <label className="field">Name<input className="input" required maxLength={64} value={name} onChange={e => setName(e.target.value)} /></label>
+            <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend>Can also</legend>
+              {permissions.map(([id, text]) => (
+                <label className="check" key={id}><input type="checkbox" checked={chosen.includes(id)} onChange={e => setChosen(e.target.checked ? [...chosen, id] : chosen.filter(p => p !== id))} /> {text}</label>
+              ))}
+            </fieldset>
+            <div className="form-actions">
+              <button className="btn primary" disabled={save.isPending}>{editing ? 'Save changes' : 'Add role'}</button>
+              {editing && <button type="button" className="btn" onClick={clear}>Cancel</button>}
+            </div>
+          </form>
+        </Card>
+      </div>
+      <Confirm open={!!deleting} title={`Delete role ${deleting?.name}?`} body="Its users stay, but can then only do what a viewer can." confirm="Delete" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
+    </>
+  )
+}
+
+export function Tenants() {
+  usePageTitle('Tenants')
+  const queryClient = useQueryClient()
+  const list = useQuery({ queryKey: ['tenants'], queryFn: () => api.get<TenantInfo[]>('/platform/tenants') })
+  const [name, setName] = useState('')
+  const [username, setUsername] = useState('')
+  const [made, setMade] = useState<{ username: string; password: string } | null>(null)
+  const [error, setError] = useState('')
+  const create = useMutation({
+    mutationFn: () => api.post<{ password: string }>('/platform/tenants', { name, username }),
+    onSuccess: res => { setMade({ username, password: res.password }); setName(''); setUsername(''); setError(''); queryClient.invalidateQueries({ queryKey: ['tenants'] }) },
+    onError: e => setError(e.message),
+  })
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setMade(null)
+    setError('')
+    create.mutate()
+  }
+
+  return (
+    <>
+      <div className="head"><h1>Tenants<span className="sub">Each tenant has its own devices, users and alerts, and can't see any other's.</span></h1></div>
+      <div className="grid">
+        <section className="card s12">
+          {list.isPending && <p role="status">Loading…</p>}
+          {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
+          {list.data && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Tenant</th><th className="num">Users</th><th className="num">Devices</th></tr></thead>
+                <tbody>
+                  {list.data.map(t => <tr key={t.id}><td><strong>{t.name}</strong></td><td className="num">{count(t.users)}</td><td className="num">{count(t.devices)}</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <Card className="s12" title="Add a tenant">
+          <form className="form" onSubmit={submit}>
+            {error && <div className="flash" role="alert">{error}</div>}
+            {made && (
+              <div className="notice" role="status">
+                Created. Give {made.username} this temporary password, which isn't shown again. They choose their own when they first sign in.
+                <pre className="secret"><code>{made.password}</code></pre>
+              </div>
+            )}
+            <div className="row even">
+              <label className="field">Tenant name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+              <label className="field">Administrator's username<input className="input" required spellCheck={false} autoCapitalize="none" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} /></label>
+            </div>
+            <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add tenant</button></div>
+          </form>
+        </Card>
+      </div>
+    </>
+  )
+}

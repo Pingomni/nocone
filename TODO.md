@@ -227,9 +227,9 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 ## Phase 9: Enterprise features and compliance
 
 ### Identity and tenancy
-- [ ] Organisation → site → device group hierarchy, tenant admin UI. Tenants and device groups exist, but creating a tenant still needs the command line
+- [~] Tenant admin page for creating and listing tenants, by platform administrators. Tenants, device groups and collector sites exist, but aren't one hierarchy, and a tenant can't be suspended or deleted from the UI
 - [~] MFA and SAML done. SCIM user provisioning done, without group provisioning. Neither tried with Entra ID, Okta or another real provider
-- [ ] Custom roles with per-action permissions. Three fixed roles exist, with per-group device access
+- [x] Custom roles with per-action permissions, alongside the three fixed roles and per-group device access. Tested against privilege escalation and across tenants
 
 ### Reliability and operations
 - [~] Failure tests: instance killed, database lost and restarted, metric store lost, site link lost for a collector, all on one machine. No real network partition or failover to a database replica

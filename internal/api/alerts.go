@@ -16,12 +16,12 @@ import (
 func (s *Server) alertRoutes(r chi.Router) {
 	r.Get("/alerts", s.handleFiringAlerts)
 	r.Get("/alerts/history", s.handleAlertHistory)
-	r.With(requireWrite, validParam("alertID")).Post("/alerts/{alertID}/ack", s.handleAckAlert)
+	r.With(requirePermission(auth.PermAlertsAck), validParam("alertID")).Post("/alerts/{alertID}/ack", s.handleAckAlert)
 	r.Get("/alert-rules", s.handleListRules)
-	r.With(requireWrite).Post("/alert-rules", s.handleCreateRule)
+	r.With(requirePermission(auth.PermAlertRules)).Post("/alert-rules", s.handleCreateRule)
 	r.Post("/alert-rules/preview", s.handlePreviewRule)
-	r.With(requireWrite, validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
-	r.With(requireWrite, validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
+	r.With(requirePermission(auth.PermAlertRules), validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
+	r.With(requirePermission(auth.PermAlertRules), validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin) // channels hold credentials and make outbound requests
 		r.Get("/channels", s.handleListChannels)
