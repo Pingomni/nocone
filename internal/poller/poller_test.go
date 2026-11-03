@@ -2,7 +2,10 @@ package poller
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -195,7 +198,8 @@ func TestPollFromSimulatorToDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 2 || events[0].Message != "Device is back up" || events[1].Message != "SNMP stopped responding" {
+	if len(events) != 4 || events[0].Message != "Device is back up" || events[1].Message != "SNMP stopped responding" ||
+		events[2].Message != "Device answered its first poll: 4 ports found" || !strings.HasPrefix(events[3].Message, "Device added to monitoring by ") {
 		t.Fatalf("events %+v", events)
 	}
 }
@@ -1029,7 +1033,9 @@ func TestARPChangesBecomeEvents(t *testing.T) {
 		}
 		out := []string{}
 		for _, e := range list {
-			out = append(out, e.Message)
+			if !strings.HasPrefix(e.Message, "Device added to monitoring") {
+				out = append(out, e.Message)
+			}
 		}
 		return out
 	}
@@ -1216,4 +1222,71 @@ func TestEachTableIsWalkedOncePerPoll(t *testing.T) {
 	if inner.walks["1.2.3"] != 1 || inner.walks["1.2.4"] != 1 {
 		t.Errorf("walks: %v", inner.walks)
 	}
+}
+
+func TestPortsComingAndGoingAreLogged(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.94", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	now := time.Now()
+	ether := func(index int, name string) PortData {
+		return PortData{Index: index, Name: name, Type: 6, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: true}
+	}
+	ppp := func(index int, name string) PortData {
+		return PortData{Index: index, Name: name, Type: ifTypePPP, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: true}
+	}
+	// Each poll must log exactly these lines and nothing else.
+	poll := func(want []string, ports ...PortData) {
+		t.Helper()
+		before, err := store.Events(ctx, user.TenantID, d.ID, 500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+		if err := p.store(ctx, job, DeviceData{SysName: "r", UptimeSec: 1000, Ports: ports}, now, 1); err != nil {
+			t.Fatal(err)
+		}
+		after, err := store.Events(ctx, user.TenantID, d.ID, 500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, e := range after[:len(after)-len(before)] {
+			got = append(got, e.Message)
+		}
+		sort.Strings(got)
+		sort.Strings(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("logged %q, want %q", got, want)
+		}
+	}
+
+	added, err := store.Events(ctx, user.TenantID, d.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(added) != 1 || !strings.HasPrefix(added[0].Message, "Device added to monitoring by ") {
+		t.Fatalf("adding a device logged %v", added)
+	}
+
+	poll([]string{"Device answered its first poll: 2 ports found"}, ether(1, "ether1"), ppp(10, "<pppoe-anna>"))
+	poll([]string{}, ether(1, "ether1"), ppp(10, "<pppoe-anna>"))
+	poll([]string{"Port <pppoe-anna> session reconnected"}, ether(1, "ether1"), ppp(11, "<pppoe-anna>"))
+	poll([]string{"Port <pppoe-anna> session ended"}, ether(1, "ether1"))
+	poll([]string{"Port <pppoe-anna> session started"}, ether(1, "ether1"), ppp(12, "<pppoe-anna>"))
+	poll([]string{"Port ether1 renamed to wan"}, ether(1, "wan"), ppp(12, "<pppoe-anna>"))
+	poll([]string{"Port ether2 added"}, ether(1, "wan"), ether(2, "ether2"), ppp(12, "<pppoe-anna>"))
+	poll([]string{"Port ether2 removed"}, ether(1, "wan"), ppp(12, "<pppoe-anna>"))
+
+	// A whole device's sessions dropping is one line, not hundreds.
+	many := []PortData{ether(1, "wan"), ppp(12, "<pppoe-anna>")}
+	for i := range maxPortChanges + 1 {
+		many = append(many, ppp(100+i, fmt.Sprintf("<pppoe-u%d>", i)))
+	}
+	poll([]string{fmt.Sprintf("Port list changed: %d added, 0 removed, 0 other", maxPortChanges+1)}, many...)
 }

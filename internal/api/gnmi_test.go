@@ -891,6 +891,10 @@ func TestLogsSearchPageAndStayInTenant(t *testing.T) {
 	}
 	now := time.Now()
 	err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		// Only the events below: adding the devices logged a line each.
+		if _, err := tx.Exec(ctx, `DELETE FROM device_events`); err != nil {
+			return err
+		}
 		for i, e := range []struct {
 			device, severity, message string
 			age                       time.Duration

@@ -216,6 +216,9 @@ func (s *Store) Add(ctx context.Context, user auth.User, ip string, n NewDevice)
 		if err := auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.create", n.Host, ip, map[string]any{"port": n.Port, "snmp_version": n.SNMP.Version}); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO device_events (tenant_id, device_id, severity, message) VALUES ($1, $2, 'good', $3)`, user.TenantID, id, "Device added to monitoring by "+user.Username); err != nil {
+			return err
+		}
 		out, err = scanDevice(tx.QueryRow(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.id = $1`, id))
 		return err
 	})

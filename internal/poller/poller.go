@@ -827,9 +827,19 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		var oldStatus string
 		var old DeviceData
-		if err := tx.QueryRow(ctx, `SELECT status, sys_name, sys_descr, sys_location, sys_contact FROM devices WHERE id = $1`, job.ID).
-			Scan(&oldStatus, &old.SysName, &old.SysDescr, &old.SysLocation, &old.SysContact); err != nil {
+		var polledBefore bool
+		if err := tx.QueryRow(ctx, `SELECT status, sys_name, sys_descr, sys_location, sys_contact, last_polled_at IS NOT NULL FROM devices WHERE id = $1`, job.ID).
+			Scan(&oldStatus, &old.SysName, &old.SysDescr, &old.SysLocation, &old.SysContact, &polledBefore); err != nil {
 			return err
+		}
+		portsBefore, err := knownPorts(ctx, tx, job.ID)
+		if err != nil {
+			return err
+		}
+		if !polledBefore {
+			if err := addEvent(ctx, tx, job, "good", fmt.Sprintf("Device answered its first poll: %d ports found", len(data.Ports))); err != nil {
+				return err
+			}
 		}
 		for _, message := range deviceChanges(old, data) {
 			if err := addEvent(ctx, tx, job, "warning", message); err != nil {
@@ -839,7 +849,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		if err := recordPortSpeedChanges(ctx, tx, job, data.Ports); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			UPDATE devices SET status = 'up', status_reason = '', sys_name = $2, sys_descr = $3, sys_location = $4, sys_contact = $5,
 				uptime_s = $6, cpu_percent = $7, last_polled_at = $8, last_poll_ms = $9, latency_ms = $10
 			WHERE id = $1`, job.ID, data.SysName, data.SysDescr, data.SysLocation, data.SysContact, data.UptimeSec, data.CPU, now, elapsedMs, data.LatencyMs)
@@ -909,6 +919,11 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		}
 		if err := archivePorts(ctx, tx, `device_id = $1 AND NOT (if_index = ANY($2))`, job.ID, indexes); err != nil {
 			return err
+		}
+		for _, change := range portChanges(portsBefore, data.Ports) {
+			if err := addEvent(ctx, tx, job, change.severity, change.message); err != nil {
+				return err
+			}
 		}
 		hours := &pgx.Batch{}
 		for _, port := range data.Ports {
@@ -1050,6 +1065,92 @@ func recordPortSpeedChanges(ctx context.Context, tx pgx.Tx, job Job, ports []Por
 		}
 	}
 	return nil
+}
+
+// knownPort is a port as it stood before this poll.
+type knownPort struct {
+	index, kind int
+	name        string
+}
+
+func knownPorts(ctx context.Context, tx pgx.Tx, deviceID string) ([]knownPort, error) {
+	rows, err := tx.Query(ctx, `SELECT if_index, if_type, name FROM ports WHERE device_id = $1`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (knownPort, error) {
+		var p knownPort
+		err := row.Scan(&p.index, &p.kind, &p.name)
+		return p, err
+	})
+}
+
+type portChange struct{ severity, message string }
+
+// maxPortChanges is how many ports get a line each from one poll. More than that means something
+// happened to the device as a whole, such as a restart dropping every session.
+const maxPortChanges = 20
+
+// portChanges describes ports that appeared, went or changed identity since the last poll. A port's
+// up and down changes are logged elsewhere, but a PPP session never reports those: its interface
+// simply exists while the session does, and usually gets a new number when it reconnects.
+func portChanges(before []knownPort, now []PortData) []portChange {
+	if len(before) == 0 {
+		return nil // The first poll's summary covers these.
+	}
+	label := func(name string, index int) string {
+		if name = cleanText(name); name != "" {
+			return name
+		}
+		return strconv.Itoa(index)
+	}
+	wasNamed := make(map[string]knownPort, len(before))
+	wasAt := make(map[int]knownPort, len(before))
+	for _, p := range before {
+		wasNamed[p.name] = p
+		wasAt[p.index] = p
+	}
+	isNamed := make(map[string]bool, len(now))
+	for _, p := range now {
+		isNamed[p.Name] = true
+	}
+	renamed := map[string]bool{}
+	var out []portChange
+	added, removed := 0, 0
+	for _, p := range now {
+		was, known := wasNamed[p.Name]
+		switch {
+		case known && was.index != p.Index && p.Type == ifTypePPP:
+			out = append(out, portChange{"good", "Port " + label(p.Name, p.Index) + " session reconnected"})
+		case known:
+		case p.Type == ifTypePPP:
+			added++
+			out = append(out, portChange{"good", "Port " + label(p.Name, p.Index) + " session started"})
+		default:
+			if holder, held := wasAt[p.Index]; held && holder.kind != ifTypePPP && !isNamed[holder.name] {
+				renamed[holder.name] = true
+				out = append(out, portChange{"warning", "Port " + label(holder.name, holder.index) + " renamed to " + label(p.Name, p.Index)})
+				continue
+			}
+			added++
+			out = append(out, portChange{"warning", "Port " + label(p.Name, p.Index) + " added"})
+		}
+	}
+	for _, p := range before {
+		if isNamed[p.name] || renamed[p.name] {
+			continue
+		}
+		removed++
+		if p.kind == ifTypePPP {
+			out = append(out, portChange{"warning", "Port " + label(p.name, p.index) + " session ended"})
+		} else {
+			out = append(out, portChange{"warning", "Port " + label(p.name, p.index) + " removed"})
+		}
+	}
+	if len(out) > maxPortChanges {
+		return []portChange{{"warning", fmt.Sprintf("Port list changed: %d added, %d removed, %d other", added, removed, len(out)-added-removed)}}
+	}
+	return out
 }
 
 func addEvent(ctx context.Context, tx pgx.Tx, job Job, severity, message string) error {
