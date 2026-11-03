@@ -19,8 +19,9 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 | IPv6 traffic per port | Yes | |
 | Separate unicast, multicast and broadcast graphs | Yes | |
 | Discards, Ethernet errors, packet size, use, MACs learned per port | Yes | |
-| Native VLAN and trunk per port | Yes, from Q-BRIDGE-MIB, so not on devices without it | |
-| Port SFP readings | Partly, MikroTik only | 2 |
+| Native VLAN and trunk per port | Yes, from Q-BRIDGE-MIB. MikroTik RouterOS doesn't report it over SNMP | |
+| Port SFP readings | Partly, MikroTik only, checked on a real CCR2116 | 2 |
+| MikroTik temperatures, fans and power supply readings | Yes, checked on a real CCR2116 | |
 | Port filters by kind, speed, duplex and problems | Yes | |
 | Deleted ports kept with their history | Yes, for 90 days, and a port that returns carries on | |
 | Ping-only hosts | Yes | |

@@ -1,4 +1,4 @@
-# Written from MikroTik's published MIB. Not yet checked against real hardware.
+# Written from MikroTik's published MIB, and checked against a CCR2116-12G-4S+ on RouterOS 7.
 id: mikrotik
 name: MikroTik RouterOS
 vendor: MikroTik
@@ -61,6 +61,82 @@ entities:
     attrs:
       frequency: {col: 7}
       noise_floor: {col: 9}
+  # What the device reads about itself. The CPU temperature is left out because it's read above,
+  # which keeps its history. Which reading each state means isn't published, so they stay numbers.
+  - id: mikrotik-gauge-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.14988.1.1.3.100.1
+    name: "{2}"
+    value: 3
+    unit: "°C"
+    interval: 60
+    require:
+      4: ["1"]
+    exclude:
+      2: ["cpu-temperature"]
+  - id: mikrotik-gauge-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.14988.1.1.3.100.1
+    name: "{2}"
+    value: 3
+    unit: rpm
+    interval: 60
+    require:
+      4: ["2"]
+  - id: mikrotik-gauge-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.14988.1.1.3.100.1
+    name: "{2}"
+    value: 3
+    scale: 0.1
+    unit: V
+    interval: 60
+    require:
+      4: ["3"]
+  - id: mikrotik-gauge-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.14988.1.1.3.100.1
+    name: "{2}"
+    value: 3
+    scale: 0.1
+    unit: A
+    interval: 60
+    require:
+      4: ["4"]
+  - id: mikrotik-gauge-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.14988.1.1.3.100.1
+    name: "{2}"
+    value: 3
+    scale: 0.1
+    unit: W
+    interval: 60
+    require:
+      4: ["5"]
+  - id: mikrotik-gauge-state
+    kind: sensor
+    subtype: state
+    table: 1.3.6.1.4.1.14988.1.1.3.100.1
+    name: "{2}"
+    value: 3
+    interval: 60
+    require:
+      4: ["6"]
+  - id: mikrotik-optical-module
+    kind: inventory
+    table: 1.3.6.1.4.1.14988.1.1.19.1.1
+    name: "{2} module"
+    interval: 3600
+    exclude:
+      13: ["0"]
+    attrs:
+      description: {col: 11}
+      serial: {col: 12}
   # SFP modules, one row for each that's fitted. Named by interface, so they also appear on its port page.
   - id: mikrotik-optical-rx
     kind: sensor
@@ -71,8 +147,8 @@ entities:
     scale: 0.001
     unit: dBm
     interval: 120
-    require:
-      13: ["1"]
+    exclude:
+      13: ["0"]
     attrs:
       port: {col: 2}
   - id: mikrotik-optical-tx
@@ -84,8 +160,8 @@ entities:
     scale: 0.001
     unit: dBm
     interval: 120
-    require:
-      13: ["1"]
+    exclude:
+      13: ["0"]
     attrs:
       port: {col: 2}
   - id: mikrotik-optical-temperature
@@ -95,8 +171,8 @@ entities:
     value: 6
     unit: "°C"
     interval: 120
-    require:
-      13: ["1"]
+    exclude:
+      13: ["0"]
     attrs:
       port: {col: 2}
   - id: mikrotik-optical-voltage
@@ -107,8 +183,8 @@ entities:
     scale: 0.001
     unit: V
     interval: 120
-    require:
-      13: ["1"]
+    exclude:
+      13: ["0"]
     attrs:
       port: {col: 2}
   - id: mikrotik-optical-bias
@@ -118,7 +194,7 @@ entities:
     value: 8
     unit: mA
     interval: 120
-    require:
-      13: ["1"]
+    exclude:
+      13: ["0"]
     attrs:
       port: {col: 2}

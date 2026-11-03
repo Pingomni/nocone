@@ -1,7 +1,9 @@
 package profile
 
 import (
+	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -308,4 +310,91 @@ func TestEIGRPPeerIsNamedByItsAddress(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "10.0.0.9" {
 		t.Fatalf("got %+v", got)
 	}
+}
+
+// These are what a CCR2116-12G-4S+ on RouterOS 7 really answered. Its optical table stops at column
+// 12, so a filter on a later column threw away every module until this was checked on the device.
+func TestMikroTikTablesFromARealRouter(t *testing.T) {
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const gauge, optical = "1.3.6.1.4.1.14988.1.1.3.100.1", "1.3.6.1.4.1.14988.1.1.19.1.1"
+	vars := map[string][]snmp.Var{gauge: {}, optical: {}}
+	addGauge := func(index int, name string, value, unit int) {
+		vars[gauge] = append(vars[gauge], strVar(fmt.Sprintf("%s.2.%d", gauge, index), name), intVar(fmt.Sprintf("%s.3.%d", gauge, index), value), intVar(fmt.Sprintf("%s.4.%d", gauge, index), unit))
+	}
+	addGauge(17, "cpu-temperature", 33, 1)
+	addGauge(50, "sfp-temperature", 17, 1)
+	addGauge(51, "switch-temperature", 25, 1)
+	addGauge(54, "fan-state", 0, 6)
+	addGauge(7001, "fan1-speed", 4170, 2)
+	addGauge(7101, "board-temperature1", 26, 1)
+	addGauge(7401, "psu1-state", 0, 6)
+	addGauge(7402, "psu2-state", 1, 6)
+	addGauge(9000, "made-up-voltage", 121, 3)
+	row := map[int]snmp.Var{2: strVar(optical+".2.3", "sfp-sfpplus1"), 3: intVar(optical+".3.3", 0), 4: intVar(optical+".4.3", 0), 5: intVar(optical+".5.3", 85000), 6: intVar(optical+".6.3", 17),
+		7: intVar(optical+".7.3", 3334), 8: intVar(optical+".8.3", 5), 9: intVar(optical+".9.3", -2500), 10: intVar(optical+".10.3", -3100), 11: strVar(optical+".11.3", "BTON"), 12: strVar(optical+".12.3", "202412310065")}
+	for col := 2; col <= 12; col++ {
+		vars[optical] = append(vars[optical], row[col])
+	}
+	walker := fakeWalker{tables: vars}
+	found := map[string]Entity{}
+	for _, spec := range lib.Effective(lib.byID["mikrotik"]) {
+		if spec.Table != gauge && spec.Table != optical {
+			continue
+		}
+		rows, err := Run(walker, spec, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if _, dup := found[r.Name]; dup {
+				t.Errorf("%s came from two specs", r.Name)
+			}
+			found[r.Name] = r
+		}
+	}
+	check := func(name string, value float64, unit string) {
+		t.Helper()
+		r, ok := found[name]
+		if !ok {
+			t.Errorf("no %s in %v", name, keysOf(found))
+			return
+		}
+		if r.Value == nil || math.Abs(*r.Value-value) > 1e-9 || r.Unit != unit || r.Kind != "sensor" {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	check("sfp-temperature", 17, "°C")
+	check("switch-temperature", 25, "°C")
+	check("board-temperature1", 26, "°C")
+	check("fan1-speed", 4170, "rpm")
+	check("psu1-state", 0, "")
+	check("psu2-state", 1, "")
+	check("fan-state", 0, "")
+	check("made-up-voltage", 12.1, "V")
+	check("sfp-sfpplus1 module temperature", 17, "°C")
+	check("sfp-sfpplus1 module voltage", 3.334, "V")
+	check("sfp-sfpplus1 laser bias", 5, "mA")
+	check("sfp-sfpplus1 transmit power", -2.5, "dBm")
+	check("sfp-sfpplus1 receive power", -3.1, "dBm")
+	if _, dup := found["cpu-temperature"]; dup {
+		t.Error("the CPU temperature is already read, and keeps its history there")
+	}
+	if r := found["sfp-sfpplus1 receive power"]; r.Attrs["port"] != "sfp-sfpplus1" {
+		t.Errorf("not tied to its port: %+v", r.Attrs)
+	}
+	if m := found["sfp-sfpplus1 module"]; m.Kind != "inventory" || m.Attrs["description"] != "BTON" || m.Attrs["serial"] != "202412310065" {
+		t.Errorf("module: %+v", m)
+	}
+}
+
+func keysOf(m map[string]Entity) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
