@@ -48,6 +48,7 @@ type Spec struct {
 
 	Name        string              `yaml:"name"`         // template such as "{1} {index}", where {N} is a column
 	Value       int                 `yaml:"value"`        // the column holding the number
+	Rate        bool                `yaml:"rate"`         // the value is a counter: keep its change per second
 	Scale       float64             `yaml:"scale"`        // multiply the value by this
 	UnitCol     int                 `yaml:"unit_col"`     // multiply by this column too, as with hrStorageAllocationUnits
 	Percent     int                 `yaml:"percent"`      // show value as a percentage of this column

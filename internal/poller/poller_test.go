@@ -570,3 +570,64 @@ func TestDeviceChangesAreDescribed(t *testing.T) {
 		t.Errorf("changes: %v", got)
 	}
 }
+
+func TestCounterRate(t *testing.T) {
+	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	raw := 1000.0
+	if got := counterRate(nil, nil, 2000, at); got != nil {
+		t.Errorf("a first reading has no rate: %v", *got)
+	}
+	earlier := at.Add(-time.Minute)
+	if got := counterRate(&raw, &earlier, 7000, at); got == nil || *got != 100 {
+		t.Errorf("rate: %v", got)
+	}
+	if got := counterRate(&raw, &earlier, 500, at); got != nil {
+		t.Errorf("a counter that went backwards has no rate: %v", *got)
+	}
+	if got := counterRate(&raw, &at, 7000, at); got != nil {
+		t.Errorf("no time passed: %v", *got)
+	}
+}
+
+func TestCountersAreStoredAsRates(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.92", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	spec := profile.Spec{ID: "traffic", Kind: "lb_traffic"}
+	start := time.Now().Truncate(time.Second)
+	save := func(raw float64, at time.Time) *float64 {
+		t.Helper()
+		rows := []profile.Entity{{Kind: "lb_traffic", Key: "traffic:web", Name: "web", Value: &raw, Counter: true, Unit: "bit/s", Attrs: map[string]string{}}}
+		if _, err := p.storeEntities(ctx, job, spec, rows, at); err != nil {
+			t.Fatal(err)
+		}
+		var stored *float64
+		err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT value FROM entities WHERE device_id = $1 AND key = 'traffic:web'`, d.ID).Scan(&stored)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (rows[0].Value == nil) != (stored == nil) {
+			t.Fatalf("the graph and the table disagree: %v, %v", rows[0].Value, stored)
+		}
+		return stored
+	}
+	if got := save(8000, start); got != nil {
+		t.Fatalf("first reading: %v", *got)
+	}
+	if got := save(68000, start.Add(time.Minute)); got == nil || *got != 1000 {
+		t.Fatalf("second reading: %v", got)
+	}
+	if got := save(100, start.Add(2*time.Minute)); got != nil {
+		t.Fatalf("after a restart: %v", *got)
+	}
+	if got := save(6100, start.Add(3*time.Minute)); got == nil || *got != 100 {
+		t.Fatalf("after recovering: %v", got)
+	}
+}

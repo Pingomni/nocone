@@ -23,6 +23,24 @@ entities:
       "5": {text: Unlicensed, level: warning}
     attrs:
       reason: {col: 5}
+  - id: f5-virtual-traffic-in
+    kind: lb_traffic
+    table: 1.3.6.1.4.1.3375.2.2.10.2.3.1
+    name: "{1} from clients"
+    value: 7
+    rate: true
+    scale: 8
+    unit: bit/s
+    interval: 60
+  - id: f5-virtual-traffic-out
+    kind: lb_traffic
+    table: 1.3.6.1.4.1.3375.2.2.10.2.3.1
+    name: "{1} to clients"
+    value: 9
+    rate: true
+    scale: 8
+    unit: bit/s
+    interval: 60
   - id: f5-pool
     kind: lb_pool
     table: 1.3.6.1.4.1.3375.2.2.5.5.2.1

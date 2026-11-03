@@ -157,6 +157,8 @@ entities:
       direction: {col: 303, format: map, map: {"1": input, "2": output}}
       before_policy_bytes: {col: 6}
       after_policy_bytes: {col: 10}
+      before_policy_bps: {col: 7}
+      after_policy_bps: {col: 11}
       dropped_packets: {col: 14}
   - id: cisco-wireless-ap
     kind: wireless_ap

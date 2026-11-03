@@ -26,3 +26,21 @@ entities:
       "8": {text: Going out of service, level: warning}
     attrs:
       port: {col: 3}
+  - id: netscaler-virtual-traffic-in
+    kind: lb_traffic
+    table: 1.3.6.1.4.1.5951.4.1.3.1.1
+    name: "{1} requests"
+    value: 31
+    rate: true
+    scale: 8
+    unit: bit/s
+    interval: 60
+  - id: netscaler-virtual-traffic-out
+    kind: lb_traffic
+    table: 1.3.6.1.4.1.5951.4.1.3.1.1
+    name: "{1} responses"
+    value: 33
+    rate: true
+    scale: 8
+    unit: bit/s
+    interval: 60

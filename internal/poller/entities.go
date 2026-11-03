@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -39,7 +40,7 @@ func (p *Poller) storeSpecs(ctx context.Context, job Job, result Result) {
 		if ctx.Err() != nil {
 			return
 		}
-		ids, err := p.storeEntities(ctx, job, profile.Spec{ID: spec.SpecID, Kind: spec.Kind}, spec.Rows)
+		ids, err := p.storeEntities(ctx, job, profile.Spec{ID: spec.SpecID, Kind: spec.Kind}, spec.Rows, result.At)
 		if err != nil {
 			slog.Error("store entities", "device", job.ID, "spec", spec.SpecID, "error", err)
 			continue
@@ -60,20 +61,38 @@ func (p *Poller) storeSpecs(ctx context.Context, job Job, result Result) {
 	}
 }
 
-func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, rows []profile.Entity) (map[string]string, error) {
+// counterRate turns two readings of a running total into a change per second. It gives nothing for
+// a first reading, or when a counter went backwards, because it wrapped or the device restarted.
+func counterRate(oldRaw *float64, oldAt *time.Time, raw float64, at time.Time) *float64 {
+	if oldRaw == nil || oldAt == nil || raw < *oldRaw {
+		return nil
+	}
+	elapsed := at.Sub(*oldAt).Seconds()
+	if elapsed <= 0 {
+		return nil
+	}
+	rate := (raw - *oldRaw) / elapsed
+	return &rate
+}
+
+func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, rows []profile.Entity, at time.Time) (map[string]string, error) {
 	ids := make(map[string]string, len(rows))
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
-		type known struct{ name, state string }
+		type known struct {
+			name, state string
+			counter     *float64
+			counterAt   *time.Time
+		}
 		existing := map[string]known{}
 		prefix := spec.ID + ":"
-		list, err := tx.Query(ctx, `SELECT key, name, state FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
+		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
 		if err != nil {
 			return err
 		}
 		for list.Next() {
 			var key string
 			var k known
-			if err := list.Scan(&key, &k.name, &k.state); err != nil {
+			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt); err != nil {
 				list.Close()
 				return err
 			}
@@ -85,19 +104,28 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 		}
 
 		keys := make([]string, 0, len(rows))
-		for _, row := range rows {
+		for i := range rows {
+			row := &rows[i]
 			keys = append(keys, row.Key)
+			var counterRaw *float64
+			var counterAt *time.Time
+			if row.Counter && row.Value != nil {
+				raw := *row.Value
+				counterRaw, counterAt = &raw, &at
+				before := existing[row.Key]
+				row.Value = counterRate(before.counter, before.counterAt, raw, at)
+			}
 			attrs, err := json.Marshal(row.Attrs)
 			if err != nil {
 				return err
 			}
 			var id string
 			err = tx.QueryRow(ctx, `
-				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, state, state_text, attrs)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, state = $8, state_text = $9, attrs = $10, last_seen = now()
+				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, state, state_text, attrs, counter_raw, counter_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, state = $8, state_text = $9, attrs = $10, counter_raw = $11, counter_at = $12, last_seen = now()
 				RETURNING id::text`,
-				job.TenantID, job.ID, row.Kind, row.Key, cleanText(row.Name), row.Value, row.Unit, row.State, cleanText(row.StateText), attrs).Scan(&id)
+				job.TenantID, job.ID, row.Kind, row.Key, cleanText(row.Name), row.Value, row.Unit, row.State, cleanText(row.StateText), attrs, counterRaw, counterAt).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("upsert %s: %w", row.Key, err)
 			}

@@ -178,11 +178,11 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] CEF: forwarding prefix counts only, no drop or exception stats
 - [~] Pseudowires, BFD and MPLS tunnels, from RFC MIBs. Plain LDP LSPs aren't built
 - [x] Spanning tree
-- [~] QoS: Cisco CBQoS classes with port, direction and byte totals, not rates. No police or queue stats, and no other vendors
+- [~] QoS: Cisco CBQoS classes with port, direction, byte totals and bit rates before and after policy. No police or queue stats, and no other vendors
 - [~] VPN: Cisco IKE and IPsec, FortiGate IPsec, Cisco remote access and GlobalProtect counts. No other vendors
 - [~] Wireless: MikroTik and Ubiquiti radios and links, UniFi radios, Cisco and Aruba access points. Per-client data only from MikroTik
 - [~] Point-to-point radios: Ubiquiti airMAX and MikroTik signal, rates and quality. No licensed-band radio vendors
-- [~] Load balancers: F5 virtual servers, pools and members, and Citrix ADC virtual servers. No traffic counters
+- [~] Load balancers: F5 virtual servers, pools and members, and Citrix ADC virtual servers, with traffic rates for virtual servers. No traffic counters for pools or members
 - [x] SLA probes: standard ping MIB and Cisco IP SLA
 - [~] Virtual machines: VMware only
 - [x] Topology map (Cytoscape) with live link load

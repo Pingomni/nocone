@@ -21,10 +21,12 @@ type Walker interface {
 
 // Entity is one collected item.
 type Entity struct {
-	Kind      string
-	Key       string
-	Name      string
-	Value     *float64
+	Kind  string
+	Key   string
+	Name  string
+	Value *float64
+	// Counter means that Value is a running total, which is turned into a rate when it's stored.
+	Counter   bool
 	Unit      string
 	State     string
 	StateText string
@@ -270,6 +272,7 @@ func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNa
 				}
 			} else {
 				e.Value = &n
+				e.Counter = s.Rate
 			}
 		}
 	}
