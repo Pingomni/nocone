@@ -488,3 +488,8 @@ select.btn{appearance:auto}
 @media (max-width:1000px){.port-hero{grid-template-columns:minmax(0,1fr)}.live-readout{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.live-port{grid-column:1 / -1;text-align:left}}
 .port-hero-facts dd.mono{white-space:nowrap}
 @media (max-width:480px){.port-hero-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.notes-input{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:13px}
+.notes-text{margin:0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.location-device td{background:var(--raise);font-size:13px}
+.location-device td:first-child{padding-left:22px}

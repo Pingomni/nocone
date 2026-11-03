@@ -18,6 +18,8 @@ import { DeviceDetail } from './pages/DeviceDetail'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
+import { Connections } from './pages/Connections'
+import { Locations } from './pages/Locations'
 
 const NetworkMap = lazy(() => import('./pages/NetworkMap'))
 
@@ -66,6 +68,8 @@ export default function App() {
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
         <Route path="/fleet" element={<Fleet />} />
+        <Route path="/connections" element={<Connections />} />
+        <Route path="/locations" element={<Locations />} />
         <Route path="/logs" element={<Logs />} />
         <Route path="/services" element={<Services canWrite={can('checks.manage')} />} />
         <Route path="/dashboard" element={<MyDashboard />} />

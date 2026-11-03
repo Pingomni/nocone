@@ -182,6 +182,11 @@ paths:
   /flows: {get: {summary: "Top talkers across every device you can see, up to 7 days. A flow crossing several exporters counts once for each", parameters: [{name: hours, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}}
   /devices/{id}/ports/{portID}/live: {get: {summary: "One reading of a port's counters, straight from the device. Readings are shared and taken at most about once a second", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}, {name: portID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}, '409': {description: Polled from a remote site}, '502': {description: The device didn't answer}}}}
   /devices/{id}/ports/graphs: {get: {summary: "Every port's traffic over time, in one answer", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/range'}], responses: {'200': {description: OK}}}}
+  /connections: {get: {summary: "Ports whose description says what they're for, written as Role: Name [100M] {circuit} (note). Roles are customer, transit, peering, core and server", responses: {'200': {description: OK}}}}
+  /devices/{id}/notes:
+    parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+    get: {summary: "What people have written about a device", responses: {'200': {description: OK}}}
+    put: {summary: "Replace a device's notes. Audited", responses: {'204': {description: Saved}}}
   /devices/{id}/telemetry: {get: {summary: "The latest number for each path a device streamed in the last 15 minutes. Graph one with /devices/{id}/metrics?kind=gnmi&path=", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}}}}
   /devices/{id}/gnmi:
     parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]

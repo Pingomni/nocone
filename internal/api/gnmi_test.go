@@ -7,6 +7,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
@@ -563,5 +565,82 @@ func TestLivePortReadsAreSharedAndStayOnTheDevice(t *testing.T) {
 	}
 	if got := reader.reads - before; got != 1 {
 		t.Errorf("a silent device was asked %d times", got)
+	}
+}
+
+func TestConnectionsAndNotesStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.103","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	for i, alias := range []string{"Cust: Acme [100M] {C-1}", "Uplink to rack 1", "Transit: Upstream [10G]"} {
+		err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name, alias, speed_bps, admin_up, oper_up, in_bps) VALUES ($1, $2, $3, $4, $5, 1000000000, true, true, 5000)`, tenant, id, i+1, "ether"+strconv.Itoa(i+1), alias)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, body = call(t, http.MethodGet, base+"/connections", "", admin)
+	if status != http.StatusOK {
+		t.Fatalf("connections %d %s", status, body)
+	}
+	var list []device.Connection
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Role != "customer" || list[0].Name != "Acme" || list[0].ContractBps != 100_000_000 || list[0].Circuit != "C-1" || list[1].Role != "transit" {
+		t.Fatalf("connections: %+v", list)
+	}
+	if err := auth.CreateUser(ctx, pool, "Notes other", "notes-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "notes-other", "correct horse battery")
+	if status, body := call(t, http.MethodGet, base+"/connections", "", other); status != http.StatusOK || strings.Contains(body, "Acme") {
+		t.Errorf("another tenant's connections: %d %s", status, body)
+	}
+
+	notes := base + "/devices/" + id + "/notes"
+	if status, body := call(t, http.MethodGet, notes, "", admin); status != http.StatusOK || !strings.Contains(body, `"notes":""`) {
+		t.Fatalf("empty notes %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodPut, notes, `{"notes":"Spare PSU in rack 4"}`, admin); status != http.StatusNoContent {
+		t.Fatalf("save %d", status)
+	}
+	if status, body := call(t, http.MethodGet, notes, "", admin); status != http.StatusOK || !strings.Contains(body, "Spare PSU") {
+		t.Errorf("read %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodPut, notes, `{"notes":"`+strings.Repeat("x", 20001)+`"}`, admin); status != http.StatusBadRequest {
+		t.Errorf("too long: %d", status)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		if status, _ := call(t, method, notes, `{"notes":"taken over"}`, other); status != http.StatusNotFound {
+			t.Errorf("%s across tenants: %d", method, status)
+		}
+	}
+	if status, _ := call(t, http.MethodPost, base+"/users", `{"username":"notes-viewer","role":"viewer","password":"correct horse battery"}`, admin); status != http.StatusCreated {
+		t.Fatalf("user %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = false WHERE username = 'notes-viewer'`); err != nil {
+		t.Fatal(err)
+	}
+	viewer := signIn(t, srv.URL, "notes-viewer", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, notes, "", viewer); status != http.StatusOK {
+		t.Errorf("a viewer should read notes: %d", status)
+	}
+	if status, _ := call(t, http.MethodPut, notes, `{"notes":"x"}`, viewer); status != http.StatusForbidden {
+		t.Errorf("a viewer changed notes: %d", status)
 	}
 }

@@ -92,6 +92,8 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     { to: '/devices', label: 'All devices', end: true },
     { to: '/ports', label: 'Ports' },
     { to: '/fleet', label: 'Health' },
+    { to: '/connections', label: 'Connections' },
+    { to: '/locations', label: 'Locations' },
     { to: '/services', label: 'Services' },
     ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device' }, { to: '/devices/discover', label: 'Discover devices' }] : []),
   ]

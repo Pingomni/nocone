@@ -8,6 +8,7 @@ import { Card, Confirm, DeviceStatus, usePageTitle } from '../components/ui'
 import { VendorLogo } from '../components/VendorLogo'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable } from '../device/AttrTable'
+import { DeviceNotes } from '../device/DeviceNotes'
 import { GraphsTab } from '../device/GraphsTab'
 import { HealthPanel } from '../device/HealthPanel'
 import { HealthTab } from '../device/HealthTab'
@@ -26,7 +27,7 @@ const ms = (v: number) => `${v.toFixed(1)} ms`
 const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply']
 const INVENTORY_KINDS = ['inventory', 'virtual_machine', 'service']
 // These have their own places on this page, under Ports and VLANs.
-const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex']
+const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
 const VLAN_COLUMNS = [
   { label: 'VLAN', keys: ['vlan'] },
   { label: 'Name', keys: ['name'] },
@@ -171,6 +172,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         <div className="device-layout">
           <div className="device-col">
             <Facts d={d} />
+            <DeviceNotes deviceId={id} canWrite={canWrite} />
             {cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} /> : null}
             {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} />}
             <MiniGraph title="Latency" data={latency.data} fmt={ms} />
@@ -192,7 +194,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         </div>
       )}
 
-      {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} />}
+      {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
       {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}

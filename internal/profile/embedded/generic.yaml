@@ -403,3 +403,91 @@ entities:
       path_changes: {col: 30}
       description: {col: 6}
 
+  # Network statistics, from the standard IP, TCP, UDP, ICMP and SNMP groups of MIB-II (RFC 1213).
+  - id: netstat-ip-in
+    kind: netstat
+    name: "IP packets in"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.4.3.0
+  - id: netstat-ip-out
+    kind: netstat
+    name: "IP packets out"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.4.10.0
+  - id: netstat-tcp-in
+    kind: netstat
+    name: "TCP segments in"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.6.10.0
+  - id: netstat-tcp-out
+    kind: netstat
+    name: "TCP segments out"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.6.11.0
+  - id: netstat-udp-in
+    kind: netstat
+    name: "UDP datagrams in"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.7.1.0
+  - id: netstat-udp-out
+    kind: netstat
+    name: "UDP datagrams out"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.7.4.0
+  - id: netstat-icmp-in
+    kind: netstat
+    name: "ICMP messages in"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.5.1.0
+  - id: netstat-icmp-out
+    kind: netstat
+    name: "ICMP messages out"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.5.14.0
+  - id: netstat-snmp-in
+    kind: netstat
+    name: "SNMP packets in"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.11.1.0
+  - id: netstat-snmp-out
+    kind: netstat
+    name: "SNMP packets out"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.11.2.0
+  - id: netstat-tcp-established
+    kind: netstat
+    name: "TCP connections open"
+    unit: ""
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.6.9.0

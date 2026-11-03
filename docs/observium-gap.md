@@ -1,0 +1,75 @@
+# Feature comparison with Observium
+
+From Observium's public documentation, and the names of its modules and pages in Community Edition 26.x. It lists what Observium does, not how. NOCOne's code is written independently, and nothing is copied or translated from Observium.
+
+Status: **Yes**, **Partly** or **No**. Priority is for an operator running routers and customer links.
+
+## Devices and ports
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| Autodiscovery by CDP and LLDP, range scan | Yes | |
+| Device overview, graphs, health, ports, logs, alerts sections | Yes | |
+| Port page with graphs, real time, alerts and events | Yes | |
+| Port page with ARP, MAC addresses and neighbours | Yes | |
+| Port description parsing, customer and transit views | Yes | |
+| Locations page | Yes, grouped by location text, no map | |
+| Device notes | Yes | |
+| Network stats: IP, TCP, UDP, ICMP, SNMP | Yes | |
+| IPv6 traffic per port | No | 1 |
+| Separate unicast, multicast and broadcast graphs | No, added together | 2 |
+| Deleted ports kept with their history | No, removed when they disappear | 1 |
+| Ping-only hosts | No, SNMP is needed | 1 |
+| Poller log and per-module timing | Partly, whole poll time only | 2 |
+| Port type page, across devices | No | 3 |
+| MAC accounting | No | 3 |
+| ADSL and PAgP port details | No | 3 |
+
+## Alerting
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| Alert rules for devices, ports, entities, syslog and traps | Partly, 11 fixed kinds | |
+| Free-form checkers on any entity's values | No | 1 |
+| Per-sensor thresholds | Partly, states from the device | 1 |
+| Scheduled maintenance, by time and group | Partly, on one device starting now | 1 |
+| Contacts tied to rules | Partly, channels | 2 |
+| Notification transports | Partly, the common ones | 3 |
+
+## Reports and accounting
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| 95th percentile report | Yes | |
+| Saved bills with ports, quota and history | No | 1 |
+| Power billing | No | 3 |
+
+## Grouping
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| Device groups | Yes, chosen by hand | |
+| Groups by rule | No | 2 |
+| Saved search patterns | No | 3 |
+| Weathermaps and traffic maps | Partly, map colored by load | 2 |
+
+## Collection
+
+| Feature | NOCOne | Priority |
+|---|---|---|
+| Sensors, processors, memory, storage, printers | Yes | |
+| BGP, OSPF, EIGRP, VRF, MPLS, BFD, SLA, wireless, VPN, STP | Yes, varying depth by vendor | |
+| Custom OIDs | No | 1 |
+| Static sensors and calibration | No | 2 |
+| Application monitoring through the agent (web, mail, database, DNS, RADIUS and others) | No | 2 |
+| Package list from the agent | Partly, counts only | 2 |
+| Process list | No | 3 |
+| IPMI | No, needs hardware to test | 2 |
+| WMI for Windows | No, needs hardware to test | 3 |
+| Windows services | Partly, through the agent | 3 |
+| collectd, Munin and Smokeping | No | 3 |
+| RANCID | Partly, Oxidized instead | 3 |
+
+## What NOCOne has that isn't in Community Edition
+
+Distributed collectors with failover, SCIM, SAML, multi-tenancy, gNMI streaming, NetFlow and IPFIX top talkers, configuration diffs, ServiceNow, Jira, Splunk and Kafka.

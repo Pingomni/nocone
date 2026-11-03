@@ -85,7 +85,7 @@ function DetailRows({ deviceId, ports, duplex }: { deviceId: string; ports: Port
   )
 }
 
-const ADDRESS_COLUMNS: Column[] = [
+export const ADDRESS_COLUMNS: Column[] = [
   { label: 'Interface', keys: ['port'] },
   { label: 'Address', mono: true, text: e => attr(e, ['address']) || e.name },
   { label: 'Netmask', keys: ['netmask', 'prefix'], mono: true },
@@ -95,21 +95,21 @@ const ADDRESS_FILTERS: Filter[] = [
   { label: 'Interface', value: e => attr(e, ['port']) },
   { label: 'Type', value: e => addressType(attr(e, ['address']) || e.name) },
 ]
-const ARP_COLUMNS: Column[] = [
+export const ARP_COLUMNS: Column[] = [
   { label: 'Address', mono: true, text: e => attr(e, ['address']) || e.name },
   { label: 'MAC address', keys: ['mac'], mono: true },
   { label: 'Interface', keys: ['port'] },
   { label: 'Type', keys: ['type'] },
 ]
 const ARP_FILTERS: Filter[] = [{ label: 'Interface', value: e => attr(e, ['port']) }, { label: 'Type', value: e => attr(e, ['type']) }]
-const FDB_COLUMNS: Column[] = [
+export const FDB_COLUMNS: Column[] = [
   { label: 'MAC address', keys: ['mac'], mono: true },
   { label: 'VLAN', keys: ['vlan'] },
   { label: 'Port', keys: ['port', 'bridge_port'] },
   { label: 'Status', keys: ['status', 'type', 'state'] },
 ]
 const FDB_FILTERS: Filter[] = [{ label: 'VLAN', value: e => attr(e, ['vlan']) }]
-const NEIGHBOUR_COLUMNS: Column[] = [
+export const NEIGHBOUR_COLUMNS: Column[] = [
   { label: 'Local port', keys: ['local_port', 'port'] },
   { label: 'Neighbour', text: e => attr(e, ['remote_name', 'device_id']) || e.name },
   { label: 'Their port', keys: ['remote_port'] },

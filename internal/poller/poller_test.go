@@ -715,3 +715,86 @@ func TestReadPortFromASimulator(t *testing.T) {
 		t.Errorf("a missing port read as %+v", missing)
 	}
 }
+
+func TestNetworkStatsAreCollectedAsRates(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	sim, err := simulator.Start(ctx, simulator.Config{Name: "netstat", Ports: 1, PeakBps: 1e6, Community: "public", Addr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: sim.Port(), PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "public"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := profile.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{Timeout: time.Second, Retries: 1, Library: lib})
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	read := func() map[string]*float64 {
+		t.Helper()
+		out := map[string]*float64{}
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT name, value FROM entities WHERE device_id = $1 AND kind = 'netstat'`, d.ID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var name string
+				var value *float64
+				if err := rows.Scan(&name, &value); err != nil {
+					return err
+				}
+				out[name] = value
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first := read()
+	if len(first) != 11 {
+		t.Fatalf("found %d: %v", len(first), first)
+	}
+	if v := first["TCP connections open"]; v == nil || *v != 12 {
+		t.Errorf("a gauge is kept as it is: %v", v)
+	}
+	if first["IP packets in"] != nil {
+		t.Errorf("one reading can't give a rate: %v", *first["IP packets in"])
+	}
+	// Specs repeat on their own interval, so the next reading is forced for this test.
+	err = db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE entities SET counter_raw = counter_raw - 9000, counter_at = counter_at - interval '10 seconds' WHERE device_id = $1 AND name = 'IP packets in'`, d.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.forgetSpecs(d.ID)
+	time.Sleep(1100 * time.Millisecond)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if v := read()["IP packets in"]; v == nil || *v < 800 || *v > 1100 {
+		t.Errorf("IP packets in: %v", v)
+	}
+}
+
+// forgetSpecs makes every profile spec due on the next poll.
+func (p *Poller) forgetSpecs(deviceID string) {
+	p.collector.mu.Lock()
+	defer p.collector.mu.Unlock()
+	delete(p.collector.lastRun, deviceID)
+}

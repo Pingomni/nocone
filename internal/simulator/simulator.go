@@ -187,6 +187,10 @@ func (d *Device) buildTable() {
 		add("1.3.6.1.2.1.31.1.1.1.15"+suffix, gosnmp.Gauge32, func() any { return uint(10000) })
 		add("1.3.6.1.2.1.31.1.1.1.18"+suffix, gosnmp.OctetString, str(fmt.Sprintf("Uplink to rack %d", index)))
 	}
+	for oid, perSecond := range map[string]int64{"1.3.6.1.2.1.4.3.0": 900, "1.3.6.1.2.1.4.10.0": 800, "1.3.6.1.2.1.6.10.0": 500, "1.3.6.1.2.1.6.11.0": 400, "1.3.6.1.2.1.7.1.0": 90, "1.3.6.1.2.1.7.4.0": 80, "1.3.6.1.2.1.5.1.0": 3, "1.3.6.1.2.1.5.14.0": 2, "1.3.6.1.2.1.11.1.0": 40, "1.3.6.1.2.1.11.2.0": 40} {
+		add(oid, gosnmp.Counter32, func() any { return uint(int64(time.Since(d.started).Seconds()) * perSecond) })
+	}
+	add("1.3.6.1.2.1.6.9.0", gosnmp.Gauge32, func() any { return uint(12) })
 	add("1.3.6.1.2.1.25.3.3.1.2.1", gosnmp.Integer, func() any {
 		return 25 + int(10*math.Sin(float64(time.Now().Unix())/300))
 	})

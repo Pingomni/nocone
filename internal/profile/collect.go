@@ -194,6 +194,7 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	if ok && value.Exists() {
 		v := numeric(value) * orOne(s.Scale)
 		e.Value = &v
+		e.Counter = s.Rate
 	}
 	if hasState && state.Exists() {
 		applyState(&e, s, state)

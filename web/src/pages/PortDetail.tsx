@@ -3,21 +3,26 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { Status, usePageTitle } from '../components/ui'
 import { AlertLog, EventLog } from '../device/ActivityLog'
+import { attr, AttrTable } from '../device/AttrTable'
+import { ADDRESS_COLUMNS, ARP_COLUMNS, FDB_COLUMNS, NEIGHBOUR_COLUMNS } from '../device/PortsTab'
 import { LivePort } from '../device/LivePort'
 import { PeriodRow } from '../device/PeriodGraphs'
 import { api } from '../lib/api'
 import { ago, bits, speed } from '../lib/format'
 import { isPhysical, mentionsPort, packetRate, portState, PORT_STATE_LABEL, dataSize } from '../lib/ports'
-import { deviceName, type Alert, type Device, type DeviceEvent, type Port, type RangeResult } from '../lib/types'
+import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult } from '../lib/types'
 import { AlertTable } from './Alerts'
 
-const TABS = [
+const BASE_TABS = [
   { key: 'graphs', label: 'Graphs' },
   { key: 'live', label: 'Real time' },
   { key: 'alerts', label: 'Alerts' },
   { key: 'alert-log', label: 'Alert log' },
   { key: 'events', label: 'Events' },
 ]
+
+// What's known about each port is held under its name, in whichever attribute the profile uses.
+const onPort = (e: Entity, name: string) => attr(e, ['port', 'local_port']) === name
 
 interface PortGraphs {
   times: number[]
@@ -35,6 +40,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const alerts = useQuery({ queryKey: ['device-alerts', id], queryFn: () => api.get<Alert[]>(`/alerts?device=${id}`), refetchInterval: 15_000 })
   const history = useQuery({ queryKey: ['device-alert-history', id], queryFn: () => api.get<Alert[]>(`/alerts/history?device=${id}`), refetchInterval: 60_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`/devices/${id}/events`), refetchInterval: 30_000 })
+  const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`/devices/${id}/entities`), refetchInterval: 60_000 })
   const port = ports.data?.find(p => p.id === portId)
   usePageTitle(port ? port.name : 'Port')
   if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
@@ -42,6 +48,18 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   if (!device.data || !ports.data) return <p role="status">Loading…</p>
   if (!port) return <div className="card empty"><h2>This port no longer exists</h2><p>It may have been removed from the device.</p><Link className="btn" to={`/devices/${id}?tab=ports`}>Back to the device's ports</Link></div>
   const state = portState(port)
+  const mine = (kind: string) => (entities.data ?? []).filter(e => e.kind === kind && onPort(e, port.name))
+  const addresses = mine('ip_address')
+  const arp = mine('arp')
+  const fdb = mine('fdb')
+  const neighbours = mine('neighbour')
+  const TABS = [
+    ...BASE_TABS,
+    ...(addresses.length ? [{ key: 'addresses', label: 'IP addresses' }] : []),
+    ...(arp.length ? [{ key: 'arp', label: 'ARP' }] : []),
+    ...(fdb.length ? [{ key: 'fdb', label: 'MAC addresses' }] : []),
+    ...(neighbours.length ? [{ key: 'neighbours', label: 'Neighbours' }] : []),
+  ]
   const tab = TABS.some(t => t.key === params.get('tab')) ? (params.get('tab') as string) : 'graphs'
   const metric = (kind: string) => `/devices/${id}/metrics?kind=${kind}&port=${port.id}`
   const series = graphs.data?.ports[port.id]
@@ -92,6 +110,10 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
       {tab === 'live' && <LivePort deviceId={id} port={port} />}
       {tab === 'alerts' && <section className="panel"><h2 className="panel-title">Active alerts on this port</h2>{openAlerts.length ? <AlertTable alerts={openAlerts} canAck={canAck} hideDevice /> : <p className="dim">Nothing needs attention on this port.</p>}</section>}
       {tab === 'alert-log' && <section className="panel"><h2 className="panel-title">Alert log</h2><AlertLog active={openAlerts} resolved={pastAlerts} /></section>}
+      {tab === 'addresses' && <section className="panel"><AttrTable items={addresses} columns={ADDRESS_COLUMNS} empty="No addresses." searchLabel="Search addresses" /></section>}
+      {tab === 'arp' && <section className="panel"><AttrTable items={arp} columns={ARP_COLUMNS} empty="No entries." searchLabel="Search addresses or MACs" /></section>}
+      {tab === 'fdb' && <section className="panel"><AttrTable items={fdb} columns={FDB_COLUMNS} empty="No entries." searchLabel="Search MAC addresses" /></section>}
+      {tab === 'neighbours' && <section className="panel"><AttrTable items={neighbours} columns={NEIGHBOUR_COLUMNS} empty="No neighbours." searchLabel="Search neighbours" /></section>}
       {tab === 'events' && <section className="panel"><h2 className="panel-title">Events</h2><EventLog events={portEvents} /></section>}
     </>
   )

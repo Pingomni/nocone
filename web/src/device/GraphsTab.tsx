@@ -1,5 +1,6 @@
 import { StreamingTelemetry } from '../components/StreamingTelemetry'
 import { bits, duration } from '../lib/format'
+import type { Entity } from '../lib/types'
 import { PeriodRow } from './PeriodGraphs'
 import { Subnav, useSubsection } from './Subnav'
 
@@ -12,16 +13,29 @@ const ITEMS = [
   { key: 'system', label: 'System' },
   { key: 'traffic', label: 'Traffic' },
   { key: 'processor', label: 'Processor' },
+  { key: 'netstats', label: 'Network stats' },
   { key: 'poller', label: 'Polling' },
   { key: 'streaming', label: 'Streaming' },
 ]
 
-export function GraphsTab({ deviceId, isAdmin }: { deviceId: string; isAdmin: boolean }) {
-  const [active, open] = useSubsection(ITEMS)
+// Each graph pairs a measure's directions, which share a scale.
+const NETSTAT_GROUPS = [
+  { title: 'IP packets', prefix: 'IP packets', fmt: (v: number) => `${v.toFixed(v >= 10 ? 0 : 1)}/s` },
+  { title: 'TCP segments', prefix: 'TCP segments', fmt: (v: number) => `${v.toFixed(v >= 10 ? 0 : 1)}/s` },
+  { title: 'TCP connections open', prefix: 'TCP connections', fmt: (v: number) => v.toFixed(0) },
+  { title: 'UDP datagrams', prefix: 'UDP datagrams', fmt: (v: number) => `${v.toFixed(v >= 10 ? 0 : 1)}/s` },
+  { title: 'ICMP messages', prefix: 'ICMP messages', fmt: (v: number) => `${v.toFixed(v >= 10 ? 0 : 1)}/s` },
+  { title: 'SNMP packets', prefix: 'SNMP packets', fmt: (v: number) => `${v.toFixed(v >= 10 ? 0 : 1)}/s` },
+]
+
+export function GraphsTab({ deviceId, isAdmin, entities }: { deviceId: string; isAdmin: boolean; entities: Entity[] }) {
+  const netstats = entities.filter(e => e.kind === 'netstat')
+  const items = ITEMS.filter(item => item.key !== 'netstats' || netstats.length > 0)
+  const [active, open] = useSubsection(items)
   const metric = (kind: string) => `/devices/${deviceId}/metrics?kind=${kind}`
   return (
     <>
-      <Subnav label="Graph sections" items={ITEMS} active={active} onOpen={open} />
+      <Subnav label="Graph sections" items={items} active={active} onOpen={open} />
       {active === 'system' && (
         <>
           <PeriodRow title="Availability" path={metric('availability')} fmt={percent} yMax={100} area note="Share of polls answered" />
@@ -31,6 +45,10 @@ export function GraphsTab({ deviceId, isAdmin }: { deviceId: string; isAdmin: bo
       )}
       {active === 'traffic' && <PeriodRow title="Traffic, all ports" path={metric('traffic')} fmt={bits} area note="Traffic that crosses two devices counts twice" />}
       {active === 'processor' && <PeriodRow title="Average processor use" path={metric('cpu')} fmt={percent} yMax={100} area />}
+      {active === 'netstats' && NETSTAT_GROUPS.map(group => {
+        const ids = netstats.filter(e => e.name.startsWith(group.prefix)).map(e => e.id)
+        return ids.length > 0 && <PeriodRow key={group.title} title={group.title} path={`${metric('entities')}&ids=${ids.join(',')}`} fmt={group.fmt} />
+      })}
       {active === 'poller' && <PeriodRow title="Time to poll this device" path={metric('poll')} fmt={seconds} area />}
       {active === 'streaming' && <div className="grid"><StreamingTelemetry deviceId={deviceId} isAdmin={isAdmin} /></div>}
     </>

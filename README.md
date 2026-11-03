@@ -31,6 +31,7 @@ make test                   # needs make dev-up and source .dev/env first
 | File | What it holds |
 |---|---|
 | [docs/source-analysis.md](docs/source-analysis.md) | What the scan of Observium CE 26.1 found: size, subsystems, weaknesses |
+| [docs/observium-gap.md](docs/observium-gap.md) | What Observium does that NOCOne doesn't yet, in priority order |
 | [docs/enterprise-plan.md](docs/enterprise-plan.md) | **Current plan:** enterprise requirements, stack, team and delivery stages |
 | [docs/architecture.md](docs/architecture.md) | Earlier target design and improvements; the enterprise plan wins where they differ |
 | [docs/tools.md](docs/tools.md) | Chosen tools, versions, licenses, and rejected alternatives |

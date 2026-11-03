@@ -41,6 +41,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/events", s.handleAllEvents)
 	r.Get("/search", s.handleSearch)
 	r.Get("/flows", s.handleFleetFlows)
+	r.Get("/connections", s.handleConnections)
 	r.Get("/reports/availability", s.handleReport("availability"))
 	r.Get("/reports/capacity", s.handleReport("capacity"))
 	r.Get("/reports/billing", s.handleReport("billing"))
@@ -69,6 +70,8 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/ports/graphs", s.handlePortGraphs)
 		r.With(validParam("portID")).Get("/ports/{portID}/live", s.handlePortLive)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
+		r.Get("/notes", s.handleDeviceNotes)
+		r.With(requirePermission(auth.PermDevicesManage)).Put("/notes", s.handleSaveDeviceNotes)
 		r.With(requirePermission(auth.PermDevicesManage)).Patch("/", s.handleUpdateDevice)
 		r.With(requirePermission(auth.PermDevicesPoll)).Post("/poll", s.handlePollNow)
 		r.With(requirePermission(auth.PermAgentReport)).Post("/agent", s.handleAgentReport)
@@ -611,6 +614,46 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) handleConnections(w http.ResponseWriter, r *http.Request) {
+	connections, err := s.devices.Connections(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "list connections", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, connections)
+}
+
+func (s *Server) handleDeviceNotes(w http.ResponseWriter, r *http.Request) {
+	notes, err := s.devices.Notes(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"))
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Device not found.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "read notes", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"notes": notes})
+}
+
+func (s *Server) handleSaveDeviceNotes(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Notes string `json:"notes"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	err := s.devices.SaveNotes(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id"), req.Notes)
+	switch {
+	case errors.Is(err, device.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Device not found.")
+	case err != nil:
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // handleFleetFlows adds up every device the user may see. A flow crossing several exporters counts
