@@ -107,7 +107,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Stable port IDs across reboots and ifIndex changes
 - [x] Generic standard-MIB profile, with column numbers for the less common MIBs checked against the RFCs
 - [x] Neighbours: LLDP and CDP
-- [~] 🔌 23 families are recognised, 12 with vendor-specific data. Every vendor table and column has been checked against the vendor's published MIB (`scripts/check-profile-mibs.py`). None checked on real hardware
+- [~] 🔌 24 families are recognised, 13 with vendor-specific data. Every vendor table and column has been checked against the vendor's published MIB (`scripts/check-profile-mibs.py`). None checked on real hardware
 - [x] Capture tool, `nocone capture`: records a device walk and removes identifying data
 
 **Exit:** not met. 🔌 Needs real captures.
@@ -176,11 +176,11 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] EIGRP, columns checked against CISCO-EIGRP-MIB. 🔌 Not tried on a real router
 - [x] VRF
 - [~] CEF: forwarding prefix counts only, no drop or exception stats
-- [~] Pseudowires and BFD, from RFC MIBs. MPLS LSPs aren't built
+- [~] Pseudowires, BFD and MPLS tunnels, from RFC MIBs. Plain LDP LSPs aren't built
 - [x] Spanning tree
 - [~] QoS: Cisco CBQoS classes with port, direction and byte totals, not rates. No police or queue stats, and no other vendors
 - [~] VPN: Cisco IKE and IPsec, FortiGate IPsec, Cisco remote access and GlobalProtect counts. No other vendors
-- [~] Wireless: MikroTik and Ubiquiti radios and links, UniFi radios, Cisco controller access points. No Aruba
+- [~] Wireless: MikroTik and Ubiquiti radios and links, UniFi radios, Cisco and Aruba access points. Per-client data only from MikroTik
 - [~] Point-to-point radios: Ubiquiti airMAX and MikroTik signal, rates and quality. No licensed-band radio vendors
 - [~] Load balancers: F5 virtual servers, pools and members, and Citrix ADC virtual servers. No traffic counters
 - [x] SLA probes: standard ping MIB and Cisco IP SLA
@@ -201,7 +201,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Traffic billing report (95th percentile)
 - [ ] 🔌 gNMI streaming
 - [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with per-device top talkers kept for 7 days. 🔌 Not tried with a router's exporter. No fleet-wide report, ASNs or application names, and no sampling option reporting by anything other than field 34
-- [~] Prometheus endpoint done. Grafana is a documented data source only, with no bundled dashboards
+- [~] Prometheus endpoint, and a bundled Grafana dashboard whose queries were checked against VictoriaMetrics. The dashboard has never been loaded into Grafana itself
 - [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Tested against a stand-in. No diffs or version history
 - [~] Outgoing webhooks, and `nocone netbox sync` adds active NetBox devices, tested against a stand-in. It's one-way, adds only, and uses one SNMP community for everything it adds
 
@@ -256,7 +256,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 - [ ] 👤 Rank families by demand
 - [x] Unknown devices fall back to the generic profile
-- [~] Goal of 50 families at MVP: 23 recognised so far, 12 with vendor data
+- [~] Goal of 50 families at MVP: 24 recognised so far, 13 with vendor data
 - [x] Capture tool, so users can submit sanitised recordings
 - [x] Guide for profile authors ([docs/profile-guide.md](docs/profile-guide.md)). Accepting contributions is 👤 a decision
 - [~] Device support page in the app. Not published publicly

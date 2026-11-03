@@ -19,6 +19,9 @@ provenance:
   - RFC 7331 BFD-STD-MIB
   - RFC 4560 DISMAN-PING-MIB
   - UCD-SNMP-MIB and UCD-DISKIO-MIB, published by Net-SNMP
+  - RFC 3812 (MPLS-TE-STD-MIB)
+  - RFC 3635 (EtherLike-MIB)
+  - RFC 2863 (IF-MIB)
 entities:
   - id: hr-processor
     kind: processor
@@ -377,3 +380,26 @@ entities:
     attrs:
       parent: {index: 1, port_name: true}
       child: {index: 2, port_name: true}
+
+  - id: mpls-tunnel
+    kind: mpls_tunnel
+    table: 1.3.6.1.2.1.10.166.3.2.2.1
+    name: "{5}"
+    interval: 60
+    state: 35
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Testing, level: warning}
+      "4": {text: Unknown, level: warning}
+      "5": {text: Dormant, level: warning}
+      "6": {text: Not present, level: critical}
+      "7": {text: Lower layer down, level: critical}
+    exclude:
+      34: ["2"] # turned off on purpose
+    attrs:
+      from: {col: 3}
+      to: {col: 4}
+      path_changes: {col: 30}
+      description: {col: 6}
+
