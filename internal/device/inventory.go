@@ -51,12 +51,15 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 
 // AgentItem is one measurement from an installed agent.
 type AgentItem struct {
-	Kind  string            `json:"kind"`
-	Key   string            `json:"key"`
-	Name  string            `json:"name"`
-	Value *float64          `json:"value"`
-	Unit  string            `json:"unit"`
-	Attrs map[string]string `json:"attrs"`
+	Kind  string   `json:"kind"`
+	Key   string   `json:"key"`
+	Name  string   `json:"name"`
+	Value *float64 `json:"value"`
+	Unit  string   `json:"unit"`
+	// State is ok, warning or critical, for what can be healthy or not, such as a service.
+	State     string            `json:"state"`
+	StateText string            `json:"state_text"`
+	Attrs     map[string]string `json:"attrs"`
 }
 
 // StoreAgentReport replaces what the agent last reported for a device.
@@ -71,7 +74,10 @@ func (s *Store) StoreAgentReport(ctx context.Context, tenantID, deviceID string,
 		}
 		keys := make([]string, 0, len(items))
 		for _, item := range items {
-			if item.Kind == "" || item.Key == "" || len(item.Key) > 200 || len(item.Name) > 200 || len(item.Kind) > 40 {
+			if item.Kind == "" || item.Key == "" || len(item.Key) > 200 || len(item.Name) > 200 || len(item.Kind) > 40 || len(item.StateText) > 200 {
+				continue
+			}
+			if item.State != "" && item.State != "ok" && item.State != "warning" && item.State != "critical" {
 				continue
 			}
 			key := "agent:" + item.Key
@@ -81,10 +87,10 @@ func (s *Store) StoreAgentReport(ctx context.Context, tenantID, deviceID string,
 				return err
 			}
 			_, err = tx.Exec(ctx, `
-				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, attrs)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'))
-				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, attrs = COALESCE($8::jsonb, '{}'), last_seen = now()`,
-				tenantID, deviceID, item.Kind, key, item.Name, item.Value, item.Unit, attrs)
+				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, attrs, state, state_text)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'), $9, $10)
+				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, attrs = COALESCE($8::jsonb, '{}'), state = $9, state_text = $10, last_seen = now()`,
+				tenantID, deviceID, item.Kind, key, item.Name, item.Value, item.Unit, attrs, item.State, item.StateText)
 			if err != nil {
 				return err
 			}

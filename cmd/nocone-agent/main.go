@@ -1,10 +1,9 @@
-// Command nocone-agent reports what SNMP can't see from inside a Linux host.
+// Command nocone-agent reports what SNMP can't see from inside a host, on Linux, FreeBSD and Windows.
 //
 // It reads the API token from NOCONE_TOKEN rather than a flag, so it stays out of the process list.
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,20 +12,22 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
 type item struct {
-	Kind  string            `json:"kind"`
-	Key   string            `json:"key"`
-	Name  string            `json:"name"`
-	Value *float64          `json:"value,omitempty"`
-	Unit  string            `json:"unit,omitempty"`
-	Attrs map[string]string `json:"attrs,omitempty"`
+	Kind      string            `json:"kind"`
+	Key       string            `json:"key"`
+	Name      string            `json:"name"`
+	Value     *float64          `json:"value,omitempty"`
+	Unit      string            `json:"unit,omitempty"`
+	State     string            `json:"state,omitempty"`
+	StateText string            `json:"state_text,omitempty"`
+	Attrs     map[string]string `json:"attrs,omitempty"`
 }
 
 func main() {
@@ -91,78 +92,14 @@ func collect() []item {
 	items = append(items, memory()...)
 	items = append(items, load()...)
 	items = append(items, disks()...)
+	items = append(items, services()...)
+	items = append(items, packages()...)
 	return items
 }
 
-func memory() []item {
-	file, err := os.Open("/proc/meminfo")
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	values := map[string]float64{}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) >= 2 {
-			if n, err := strconv.ParseFloat(fields[1], 64); err == nil {
-				values[strings.TrimSuffix(fields[0], ":")] = n
-			}
-		}
-	}
-	if values["MemTotal"] <= 0 {
-		return nil
-	}
-	used := (values["MemTotal"] - values["MemAvailable"]) / values["MemTotal"] * 100
-	return []item{{Kind: "memory", Key: "mem", Name: "Memory, from the agent", Value: &used, Unit: "%",
-		Attrs: map[string]string{"total_mb": strconv.FormatFloat(values["MemTotal"]/1024, 'f', 0, 64)}}}
-}
-
-func load() []item {
-	data, err := os.ReadFile("/proc/loadavg")
-	if err != nil {
-		return nil
-	}
-	fields := strings.Fields(string(data))
-	var out []item
-	for i, name := range []string{"1 minute", "5 minutes", "15 minutes"} {
-		if i < len(fields) {
-			if n, err := strconv.ParseFloat(fields[i], 64); err == nil {
-				out = append(out, item{Kind: "load", Key: "load:" + strconv.Itoa(i), Name: "Load, " + name, Value: &n})
-			}
-		}
-	}
-	return out
-}
-
-// pseudoFilesystems hold no real data, so reporting them is only noise.
-var pseudoFilesystems = map[string]bool{"proc": true, "sysfs": true, "tmpfs": true, "devtmpfs": true, "devpts": true, "cgroup": true, "cgroup2": true, "overlay": true, "squashfs": true, "securityfs": true, "pstore": true, "debugfs": true, "tracefs": true, "bpf": true, "mqueue": true, "hugetlbfs": true, "configfs": true, "fusectl": true, "autofs": true, "ramfs": true, "binfmt_misc": true, "nsfs": true, "efivarfs": true, "rpc_pipefs": true}
-
-func disks() []item {
-	file, err := os.Open("/proc/self/mounts")
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	var out []item
-	seen := map[string]bool{}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 3 || pseudoFilesystems[fields[2]] || seen[fields[1]] {
-			continue
-		}
-		seen[fields[1]] = true
-		var stat syscall.Statfs_t
-		if err := syscall.Statfs(fields[1], &stat); err != nil || stat.Blocks == 0 {
-			continue
-		}
-		size := float64(stat.Blocks) * float64(stat.Bsize)
-		// Space reserved for root isn't available to anyone else, so this matches what df shows.
-		inUse := float64(stat.Blocks) - float64(stat.Bfree)
-		used := inUse / (inUse + float64(stat.Bavail)) * 100
-		out = append(out, item{Kind: "storage", Key: "disk:" + fields[1], Name: fields[1], Value: &used, Unit: "%",
-			Attrs: map[string]string{"filesystem": fields[2], "size_gb": strconv.FormatFloat(size/1e9, 'f', 1, 64)}})
-	}
-	return out
+// run gives a system tool a short time to answer. The commands are fixed, and take no input from outside.
+func run(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).Output()
 }

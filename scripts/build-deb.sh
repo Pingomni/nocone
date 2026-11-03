@@ -9,6 +9,7 @@ mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/bin" "$STAGE/lib/systemd/system" "$STAGE/et
 CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w" -o "$STAGE/usr/bin/nocone" ./cmd/nocone
 CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w" -o "$STAGE/usr/bin/nocone-agent" ./cmd/nocone-agent
 cp "$ROOT/deploy/systemd/nocone.service" "$STAGE/lib/systemd/system/"
+cp "$ROOT/deploy/systemd/nocone-collector.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/nocone.env.example" "$STAGE/etc/nocone/"
 cat > "$STAGE/DEBIAN/control" <<CONTROL
 Package: nocone
