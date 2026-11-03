@@ -86,7 +86,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 
 ## Phase 2: Polling engine
 
-- [~] SNMP v1, v2c and v3, walk and bulk walk. 🔌 v3 is written but untested, because the simulator only speaks v2c
+- [x] SNMP v1, v2c and v3, walk and bulk walk, tested against a real Net-SNMP agent, including wrong credentials. See [docs/testing-real-agents.md](docs/testing-real-agents.md). 🔌 Not yet tested on network equipment
 - [x] Timeouts, bulk fallback and 32-bit wrap, tested with poorly behaved simulated agents
 - [x] Adaptive per-device settings: bulk size is learned and remembered
 - [x] Scheduler: per-data-set intervals, worker limits, and a late-poll metric
@@ -124,7 +124,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Hardware inventory
 - [x] IPv4 and IPv6 addresses, ARP tables
 - [x] VLANs and MAC tables
-- [~] Port errors and speed done. Duplex and stack relationships aren't
+- [x] Port errors, speed, duplex and stack relationships
 - [x] Printer supplies
 - [x] Event log for changes
 
@@ -137,7 +137,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] API tokens, rate limits, pagination
 - [x] Local login, sessions, Argon2id, CSRF, CSP, two-factor sign-in
 - [x] Roles and device groups enforced in the database, plus audit log
-- [~] OIDC tested against a stand-in provider, SAML against a real in-process provider. 🔌 LDAP and AD built, tested against a stand-in directory over TLS, not a real AD (nested groups especially)
+- [~] OIDC tested against a stand-in provider, SAML against a real in-process provider. LDAP tested against real OpenLDAP over TLS. 🔌 Not tried on Active Directory (nested groups, `sAMAccountName`, `objectGUID`)
 
 ### Web UI (own original design, React + TypeScript)
 - [~] Vite app, design system and embedded in the Go binary. The API client is hand-written
@@ -173,7 +173,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 - [~] BGP peers, from the standard MIB. No address families or vendor MIBs
 - [x] OSPF neighbours and interfaces
-- [~] EIGRP, columns checked against CISCO-EIGRP-MIB. The peer address name may need decoding on a real device
+- [~] EIGRP, columns checked against CISCO-EIGRP-MIB. 🔌 Not tried on a real router
 - [x] VRF
 - [~] CEF: forwarding prefix counts only, no drop or exception stats
 - [~] Pseudowires and BFD, from RFC MIBs. MPLS LSPs aren't built

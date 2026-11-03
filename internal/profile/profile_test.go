@@ -296,3 +296,16 @@ func TestLoadBalancerAndTunnelStates(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestEIGRPPeerIsNamedByItsAddress(t *testing.T) {
+	const peers = "1.3.6.1.4.1.9.9.449.1.4.1.1"
+	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{peers: {
+		{OID: peers + ".3.0.100.0", Type: gosnmp.OctetString, Value: []byte{10, 0, 0, 9}},
+	}}}, specOf(t, "cisco", "cisco-eigrp"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "10.0.0.9" {
+		t.Fatalf("got %+v", got)
+	}
+}

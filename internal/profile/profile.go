@@ -61,6 +61,8 @@ type Spec struct {
 	Require     map[int][]string    `yaml:"require"`      // only rows where a column holds one of these
 	Exclude     map[int][]string    `yaml:"exclude"`      // skip rows where a column holds one of these
 	Join        []Join              `yaml:"join"`         // pull columns from a table sharing the index
+	// NameAttr names each row after one of its attributes, for columns needing a format.
+	NameAttr string `yaml:"name_attr"`
 	// ExcludeIndex skips rows where a 1-based index part holds one of these.
 	ExcludeIndex map[int][]string `yaml:"exclude_index"`
 	// AddressJoin finds an address held in the index of another table.

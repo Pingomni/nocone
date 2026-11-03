@@ -283,6 +283,9 @@ func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNa
 			e.Attrs[name] = text
 		}
 	}
+	if text := e.Attrs[s.NameAttr]; text != "" {
+		e.Name = text
+	}
 	return e
 }
 

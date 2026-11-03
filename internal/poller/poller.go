@@ -33,6 +33,7 @@ const (
 	oidIfTable     = "1.3.6.1.2.1.2.2.1"
 	oidIfXTable    = "1.3.6.1.2.1.31.1.1.1"
 	oidHrCPU       = "1.3.6.1.2.1.25.3.3.1.2"
+	oidUcdCPUIdle  = "1.3.6.1.4.1.2021.11.11.0"
 )
 
 const (
@@ -388,6 +389,13 @@ func collect(c *snmp.Client) (DeviceData, error) {
 		}
 		avg := sum / float64(len(cpu))
 		data.CPU = &avg
+	}
+	// Some Net-SNMP hosts list their processors without any load, but do report idle time.
+	if data.CPU == nil {
+		if idle, err := c.Get(oidUcdCPUIdle); err == nil && idle[oidUcdCPUIdle].Exists() {
+			busy := 100 - float64(idle[oidUcdCPUIdle].Uint64())
+			data.CPU = &busy
+		}
 	}
 	return data, nil
 }

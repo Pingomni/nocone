@@ -94,7 +94,7 @@ entities:
   - id: cisco-eigrp
     kind: eigrp_peer
     table: 1.3.6.1.4.1.9.9.449.1.4.1.1
-    name: "{3}"
+    name_attr: peer
     attrs:
       peer: {col: 3, format: ip}
       port: {col: 4, port_name: true}

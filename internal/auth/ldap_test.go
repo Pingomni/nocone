@@ -336,3 +336,55 @@ func TestProvisionedAccountLinksOnlyWithinItsTenant(t *testing.T) {
 		t.Fatalf("linked an account in another tenant: %v", err)
 	}
 }
+
+// Runs against a real OpenLDAP server, unlike the fake directory above. See docs/testing-real-agents.md.
+func TestRealDirectory(t *testing.T) {
+	address := os.Getenv("NOCONE_TEST_LDAPS")
+	if address == "" {
+		t.Skip("NOCONE_TEST_LDAPS isn't set")
+	}
+	svc, _ := testService(t)
+	ctx := context.Background()
+	directory, err := NewLDAP(svc, LDAPConfig{
+		URL: address, CAFile: os.Getenv("NOCONE_TEST_LDAP_CA"), BindDN: "cn=search,dc=lab,dc=test", BindPassword: "lab-search-secret", BaseDN: "dc=lab,dc=test",
+		AdminGroup: "cn=noc-admins,ou=groups,dc=lab,dc=test", OperatorGroup: "cn=noc-ops,ou=groups,dc=lab,dc=test", TenantName: "Acme",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.UseLDAP(directory)
+	for username, want := range map[string]struct{ password, role, name string }{
+		"alice": {"alice-lab-secret", "admin", "Alice Admin"},
+		"olga":  {"olga-lab-secret", "operator", "Olga Operator"},
+		"bob":   {"bob-lab-secret", "viewer", "Bob Viewer"},
+	} {
+		user, _, err := svc.Login(ctx, username, want.password, Client{IP: "192.0.2.90"})
+		if err != nil {
+			t.Fatalf("%s: %v", username, err)
+		}
+		if user.Role != want.role || user.DisplayName != want.name {
+			t.Errorf("%s: %+v", username, user)
+		}
+		var subject string
+		if err := svc.pool.QueryRow(ctx, `SELECT oidc_subject FROM users WHERE id = $1`, user.ID).Scan(&subject); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(subject, "uid=") {
+			t.Errorf("%s is linked by name, not the directory's stable ID: %s", username, subject)
+		}
+	}
+	for _, bad := range []struct{ user, password string }{{"alice", "wrong"}, {"alice", ""}, {"nobody", "x"}, {"*", "alice-lab-secret"}, {"alice)(uid=*", "alice-lab-secret"}} {
+		if _, _, err := svc.Login(ctx, bad.user, bad.password, Client{IP: "192.0.2.91"}); !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("%q with %q: %v", bad.user, bad.password, err)
+		}
+	}
+	// The certificate has to be trusted.
+	untrusted, err := NewLDAP(svc, LDAPConfig{URL: address, BindDN: "cn=search,dc=lab,dc=test", BindPassword: "lab-search-secret", BaseDN: "dc=lab,dc=test", TenantName: "Acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.UseLDAP(untrusted)
+	if _, _, err := svc.Login(ctx, "bob", "bob-lab-secret", Client{IP: "192.0.2.92"}); !errors.Is(err, ErrDirectoryUnavailable) {
+		t.Errorf("an untrusted certificate was accepted: %v", err)
+	}
+}
