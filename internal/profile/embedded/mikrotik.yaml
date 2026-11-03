@@ -38,3 +38,26 @@ entities:
     attrs:
       mac: {col: 1, format: mac}
       port: {col: 2, port_name: true}
+  - id: mikrotik-radio-link
+    kind: wireless_link
+    table: 1.3.6.1.4.1.14988.1.1.1.1.1
+    name: "{5}"
+    value: 4
+    unit: dBm
+    interval: 60
+    attrs:
+      tx_rate: {col: 2}
+      rx_rate: {col: 3}
+      frequency: {col: 7}
+      tx_ccq: {col: 9}
+      rx_ccq: {col: 10}
+  - id: mikrotik-radio-ap
+    kind: radio
+    table: 1.3.6.1.4.1.14988.1.1.1.3.1
+    name: "{4}"
+    value: 6
+    unit: clients
+    interval: 60
+    attrs:
+      frequency: {col: 7}
+      noise_floor: {col: 9}

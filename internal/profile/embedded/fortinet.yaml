@@ -25,3 +25,18 @@ entities:
     name: Active sessions
     interval: 60
     scalar: {value: 1.3.6.1.4.1.12356.101.4.1.8.0}
+  - id: fortigate-ipsec-tunnel
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.12356.101.12.2.2.1
+    name: "{2} {3}"
+    state: 20
+    states:
+      "1": {text: Down, level: critical}
+      "2": {text: Up, level: ok}
+    attrs:
+      remote: {col: 4, format: ip}
+      local: {col: 6, format: ip}
+      in_bytes: {col: 18}
+      out_bytes: {col: 19}
+      vdom: {col: 21}

@@ -60,16 +60,28 @@ func Run(w Walker, s Spec, portNames map[int]string) ([]Entity, error) {
 			return nil, fmt.Errorf("walk %s: %w", j.Table, err)
 		}
 	}
+	var addresses map[string]string
+	if s.AddressJoin != nil {
+		// Only adds detail, so a failure here doesn't lose the rows.
+		addresses = indexedAddresses(w, *s.AddressJoin)
+	}
 	out := make([]Entity, 0, len(order))
 	for _, index := range order {
 		row := rows[index]
 		parts := strings.Split(index, ".")
-		cell := func(col int) snmp.Var {
+		var cell func(col int) snmp.Var
+		cell = func(col int) snmp.Var {
 			for i, j := range s.Join {
 				if col > j.From {
 					key := index
 					if j.IndexPart > 0 && j.IndexPart <= len(parts) {
 						key = parts[j.IndexPart-1]
+					}
+					if j.KeyCol > 0 {
+						if j.KeyCol >= j.From {
+							continue // can't depend on itself
+						}
+						key = rawText(cell(j.KeyCol))
 					}
 					if v, ok := joined[i][key][col-j.From]; ok {
 						return v
@@ -78,12 +90,56 @@ func Run(w Walker, s Spec, portNames map[int]string) ([]Entity, error) {
 			}
 			return row[col]
 		}
-		if !allowed(s, cell) {
+		if !allowed(s, cell) || excludedIndex(s, parts) {
 			continue
 		}
-		out = append(out, build(s, index, parts, cell, portNames))
+		entity := build(s, index, parts, cell, portNames)
+		if s.AddressJoin != nil {
+			if address := addresses[prefixOf(parts, s.AddressJoin.PrefixParts)]; address != "" {
+				entity.Attrs[s.AddressJoin.Attr] = address
+			}
+		}
+		out = append(out, entity)
 	}
 	return out, nil
+}
+
+func excludedIndex(s Spec, parts []string) bool {
+	for part, values := range s.ExcludeIndex {
+		if part >= 1 && part <= len(parts) && contains(values, parts[part-1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func prefixOf(parts []string, n int) string {
+	return strings.Join(parts[:min(n, len(parts))], ".")
+}
+
+// indexedAddresses maps each row prefix to the first IPv4 address listed for it.
+func indexedAddresses(w Walker, a AddressJoin) map[string]string {
+	vars, err := w.Walk(a.Table)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, v := range vars {
+		rest, ok := strings.CutPrefix(v.OID, a.Table+".")
+		if !ok {
+			continue
+		}
+		parts := strings.Split(rest, ".")[1:] // the first part is the column
+		// Type 1 is IPv4, whose length is 4.
+		if len(parts) != a.PrefixParts+6 || parts[a.PrefixParts] != "1" || parts[a.PrefixParts+1] != "4" {
+			continue
+		}
+		key := prefixOf(parts, a.PrefixParts)
+		if _, seen := out[key]; !seen {
+			out[key] = strings.Join(parts[a.PrefixParts+2:], ".")
+		}
+	}
+	return out
 }
 
 func walkTable(w Walker, table string) (map[string]rowData, []string, error) {

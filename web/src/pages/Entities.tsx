@@ -9,8 +9,10 @@ import type { Entity, RangeResult } from '../lib/types'
 // Tabs group the kinds of things profiles collect. Kinds not listed fall under Other.
 const GROUPS: { label: string; kinds: string[] }[] = [
   { label: 'Health', kinds: ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply'] },
-  { label: 'Network', kinds: ['ip_address', 'arp', 'vlan', 'fdb', 'stp', 'neighbour', 'wireless_client'] },
-  { label: 'Routing', kinds: ['bgp_peer', 'ospf_neighbour', 'ospf_interface', 'eigrp_peer', 'vrf', 'pseudowire', 'bfd', 'sla', 'sessions'] },
+  { label: 'Network', kinds: ['ip_address', 'arp', 'vlan', 'fdb', 'stp', 'neighbour', 'port_duplex', 'port_stack', 'qos_class'] },
+  { label: 'Routing', kinds: ['bgp_peer', 'ospf_neighbour', 'ospf_interface', 'eigrp_peer', 'vrf', 'pseudowire', 'bfd', 'sla', 'sessions', 'cef', 'vpn_tunnel'] },
+  { label: 'Wireless', kinds: ['wireless_ap', 'radio', 'wireless_link', 'wireless_client'] },
+  { label: 'Load balancing', kinds: ['lb_virtual', 'lb_pool', 'lb_member'] },
   { label: 'Inventory', kinds: ['inventory', 'virtual_machine'] },
 ]
 
@@ -19,6 +21,8 @@ const KIND_LABEL: Record<string, string> = {
   printer_supply: 'Printer supplies', ip_address: 'IP addresses', arp: 'ARP table', vlan: 'VLANs', fdb: 'MAC addresses', stp: 'Spanning tree', neighbour: 'Neighbours',
   wireless_client: 'Wireless clients', bgp_peer: 'BGP peers', ospf_neighbour: 'OSPF neighbours', ospf_interface: 'OSPF interfaces', eigrp_peer: 'EIGRP peers', vrf: 'VRFs',
   pseudowire: 'Pseudowires', bfd: 'BFD sessions', sla: 'SLA probes', sessions: 'Sessions', inventory: 'Hardware', virtual_machine: 'Virtual machines',
+  vpn_tunnel: 'VPN tunnels', cef: 'Forwarding', qos_class: 'QoS classes', wireless_ap: 'Access points', radio: 'Radios', wireless_link: 'Wireless links',
+  lb_virtual: 'Virtual servers', lb_pool: 'Pools', lb_member: 'Pool members', port_duplex: 'Port duplex', port_stack: 'Port stacks',
 }
 
 const humanize = (key: string) => (key.charAt(0).toUpperCase() + key.slice(1)).replaceAll('_', ' ')

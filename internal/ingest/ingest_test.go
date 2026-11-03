@@ -274,3 +274,125 @@ func TestTrapsNeedAKnownDeviceAndItsCommunity(t *testing.T) {
 		t.Fatalf("trap %+v", got[0])
 	}
 }
+
+func freeUDPPort(t *testing.T) int {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	return conn.LocalAddr().(*net.UDPAddr).Port
+}
+
+func TestSNMPv3TrapsNeedTheDevicesOwnCredentials(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := f.pool.Exec(ctx, `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	creds := snmp.Credentials{Version: "3", Username: "trapper", AuthProto: "SHA256", AuthPass: "auth-secret-1", PrivProto: "AES", PrivPass: "priv-secret-1"}
+	if _, err := device.NewStore(f.pool, f.box).Add(ctx, f.user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: creds}); err != nil {
+		t.Fatal(err)
+	}
+	// Another device's valid credentials must not vouch for this one.
+	other := snmp.Credentials{Version: "3", Username: "someone-else", AuthProto: "SHA256", AuthPass: "auth-secret-2", PrivProto: "AES", PrivPass: "priv-secret-2"}
+	if _, err := device.NewStore(f.pool, f.box).Add(ctx, f.user, "", device.NewDevice{Host: "198.51.100.9", Port: 161, PollInterval: 60, SNMP: other}); err != nil {
+		t.Fatal(err)
+	}
+	port := freeUDPPort(t)
+	traps := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	go func() {
+		if err := traps.Serve(ctx, fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	send := func(c snmp.Credentials, marker string) {
+		t.Helper()
+		usm, flags := c.USM()
+		usm.AuthoritativeEngineID = "\x80\x00\x1f\x88\x04nocone-test"
+		usm.AuthoritativeEngineBoots = 1
+		usm.AuthoritativeEngineTime = 100
+		client := &gosnmp.GoSNMP{Target: "127.0.0.1", Port: uint16(port), Version: gosnmp.Version3, SecurityModel: gosnmp.UserSecurityModel, MsgFlags: flags, SecurityParameters: usm, Timeout: time.Second, Retries: 0}
+		if err := client.Connect(); err != nil {
+			t.Fatal(err)
+		}
+		defer client.Conn.Close()
+		if _, err := client.SendTrap(gosnmp.SnmpTrap{Variables: []gosnmp.SnmpPDU{
+			{Name: ".1.3.6.1.2.1.1.3.0", Type: gosnmp.TimeTicks, Value: uint32(5)},
+			{Name: "." + snmpTrapOID, Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.6.3.1.1.5.3"},
+			{Name: ".1.3.6.1.2.1.1.5.0", Type: gosnmp.OctetString, Value: []byte(marker)},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrong := creds
+	wrong.AuthPass = "not-the-password"
+	send(wrong, "wrong password")
+	send(other, "another device's credentials")
+	send(creds, "the real one")
+	deadline := time.Now().Add(5 * time.Second)
+	var got []TrapEntry
+	for time.Now().Before(deadline) {
+		var err error
+		if got, err = ListTraps(ctx, f.pool, f.user.TenantID, 10); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got, _ = ListTraps(ctx, f.pool, f.user.TenantID, 10); len(got) != 1 || got[0].Vars["1.3.6.1.2.1.1.5.0"] != "the real one" {
+		t.Fatalf("stored %+v", got)
+	}
+	if got[0].TrapName != "linkDown" {
+		t.Fatalf("name %q", got[0].TrapName)
+	}
+}
+
+func TestListenerAcceptsV1AndV2cTraps(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	port := freeUDPPort(t)
+	traps := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	go func() {
+		if err := traps.Serve(ctx, fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	for _, version := range []gosnmp.SnmpVersion{gosnmp.Version2c, gosnmp.Version1} {
+		client := &gosnmp.GoSNMP{Target: "127.0.0.1", Port: uint16(port), Version: version, Community: "trap-secret", Timeout: time.Second, Retries: 0}
+		if err := client.Connect(); err != nil {
+			t.Fatal(err)
+		}
+		trap := gosnmp.SnmpTrap{Variables: []gosnmp.SnmpPDU{
+			{Name: ".1.3.6.1.2.1.1.3.0", Type: gosnmp.TimeTicks, Value: uint32(5)},
+			{Name: "." + snmpTrapOID, Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.6.3.1.1.5.4"},
+		}}
+		if version == gosnmp.Version1 {
+			trap = gosnmp.SnmpTrap{Enterprise: ".1.3.6.1.4.1.318", AgentAddress: "127.0.0.1", GenericTrap: 6, SpecificTrap: 9, Variables: []gosnmp.SnmpPDU{{Name: ".1.3.6.1.2.1.1.5.0", Type: gosnmp.OctetString, Value: []byte("x")}}}
+		}
+		if _, err := client.SendTrap(trap); err != nil {
+			t.Fatal(err)
+		}
+		client.Conn.Close()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var got []TrapEntry
+	for time.Now().Before(deadline) && len(got) < 2 {
+		var err error
+		if got, err = ListTraps(ctx, f.pool, f.user.TenantID, 10); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(got) != 2 {
+		t.Fatalf("stored %+v", got)
+	}
+}

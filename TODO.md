@@ -107,7 +107,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Stable port IDs across reboots and ifIndex changes
 - [x] Generic standard-MIB profile, with column numbers for the less common MIBs checked against the RFCs
 - [x] Neighbours: LLDP and CDP
-- [~] 🔌 21 families are recognised, but only 9 collect vendor-specific data, from MIBs as remembered rather than downloaded. None checked on real hardware
+- [~] 🔌 23 families are recognised, 12 with vendor-specific data. Every vendor table and column has been checked against the vendor's published MIB (`scripts/check-profile-mibs.py`). None checked on real hardware
 - [x] Capture tool, `nocone capture`: records a device walk and removes identifying data
 
 **Exit:** not met. 🔌 Needs real captures.
@@ -173,16 +173,16 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 - [~] BGP peers, from the standard MIB. No address families or vendor MIBs
 - [x] OSPF neighbours and interfaces
-- [~] EIGRP, from a remembered Cisco MIB layout, so most likely to need correcting
+- [~] EIGRP, columns checked against CISCO-EIGRP-MIB. The peer address name may need decoding on a real device
 - [x] VRF
-- [ ] CEF and forwarding stats
+- [~] CEF: forwarding prefix counts only, no drop or exception stats
 - [~] Pseudowires and BFD, from RFC MIBs. MPLS LSPs aren't built
 - [x] Spanning tree
-- [ ] QoS (CBQoS and equivalents)
-- [ ] IPsec tunnels and remote access VPN
-- [~] Wireless: MikroTik clients only
-- [ ] Point-to-point radios
-- [ ] Load balancers
+- [~] QoS: Cisco CBQoS classes with port, direction and byte totals, not rates. No police or queue stats, and no other vendors
+- [~] VPN: Cisco IKE and IPsec, FortiGate IPsec, Cisco remote access and GlobalProtect counts. No other vendors
+- [~] Wireless: MikroTik and Ubiquiti radios and links, UniFi radios, Cisco controller access points. No Aruba
+- [~] Point-to-point radios: Ubiquiti airMAX and MikroTik signal, rates and quality. No licensed-band radio vendors
+- [~] Load balancers: F5 virtual servers, pools and members, and Citrix ADC virtual servers. No traffic counters
 - [x] SLA probes: standard ping MIB and Cisco IP SLA
 - [~] Virtual machines: VMware only
 - [x] Topology map (Cytoscape) with live link load
@@ -193,7 +193,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 - [x] Syslog listener: UDP, TCP and TLS, RFC 3164 and 5424. TLS listening is written, but only plain TCP was exercised
 - [x] Syslog storage with daily partitions and retention, search UI, rules and alerts
-- [~] SNMP traps: v1 and v2c, with alerts, only from known devices with the right community. No v3 or MIB name lookup
+- [~] SNMP traps: v1, v2c and v3, with alerts, only from known devices using their own credentials, with 1,320 names from published MIBs. No uploading of other MIBs, and v3 replays aren't detected
 - [~] Go agent for Linux, using a token over HTTPS rather than mTLS. No BSD or Windows
 - [~] Agent modules: memory, load and disks. No packages, services or application checks
 - [~] Service checks: HTTP, TCP, DNS and TLS expiry. No Nagios plugins, because running local commands needs a security design first
@@ -256,7 +256,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 - [ ] 👤 Rank families by demand
 - [x] Unknown devices fall back to the generic profile
-- [~] Goal of 50 families at MVP: 21 recognised so far, 9 with vendor data
+- [~] Goal of 50 families at MVP: 23 recognised so far, 12 with vendor data
 - [x] Capture tool, so users can submit sanitised recordings
 - [x] Guide for profile authors ([docs/profile-guide.md](docs/profile-guide.md)). Accepting contributions is 👤 a decision
 - [~] Device support page in the app. Not published publicly

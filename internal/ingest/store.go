@@ -62,6 +62,7 @@ type TrapEntry struct {
 	DeviceID   string            `json:"device_id"`
 	DeviceName string            `json:"device_name"`
 	TrapOID    string            `json:"trap_oid"`
+	TrapName   string            `json:"trap_name"`
 	Vars       map[string]string `json:"vars"`
 	At         time.Time         `json:"at"`
 }
@@ -82,6 +83,7 @@ func ListTraps(ctx context.Context, pool *pgxpool.Pool, tenantID string, limit i
 			if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.TrapOID, &e.Vars, &e.At); err != nil {
 				return err
 			}
+			e.TrapName = TrapName(e.TrapOID)
 			out = append(out, e)
 		}
 		return rows.Err()

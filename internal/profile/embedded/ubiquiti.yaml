@@ -1,9 +1,60 @@
-# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+# Written from Ubiquiti's published MIBs. Not yet checked against real hardware.
 id: ubiquiti
 name: Ubiquiti
 vendor: Ubiquiti
 type: wireless
 extends: generic
-provenance: ["Ubiquiti enterprise number; standard MIBs provide the data"]
+provenance: ["UBNT-MIB, UBNT-AirMAX-MIB, UBNT-UniFi-MIB"]
 match:
   sys_object_id: [1.3.6.1.4.1.41112]
+entities:
+  - id: ubnt-radio
+    kind: radio
+    table: 1.3.6.1.4.1.41112.1.4.1.1
+    name: "Radio {index}"
+    value: 4
+    unit: MHz
+    attrs:
+      mode: {col: 2, format: map, map: {"1": station, "2": access point, "3": repeater, "4": access point WDS}}
+      tx_power: {col: 6}
+      distance: {col: 7}
+  - id: ubnt-wireless-link
+    kind: wireless_link
+    table: 1.3.6.1.4.1.41112.1.4.5.1
+    name: "{2}"
+    value: 5
+    unit: dBm
+    interval: 60
+    attrs:
+      rssi: {col: 6}
+      ccq: {col: 7}
+      noise_floor: {col: 8}
+      tx_rate: {col: 9}
+      rx_rate: {col: 10}
+      stations: {col: 15}
+  - id: ubnt-airmax
+    kind: wireless_link
+    subtype: airmax
+    table: 1.3.6.1.4.1.41112.1.4.6.1
+    name: "airMAX {index}"
+    value: 3
+    unit: "%"
+    interval: 60
+    attrs:
+      capacity: {col: 4}
+      airtime: {col: 7}
+  - id: unifi-vap
+    kind: wireless_ap
+    table: 1.3.6.1.4.1.41112.1.6.1.2.1
+    name: "{7} {6}"
+    value: 8
+    unit: clients
+    interval: 60
+    state: 22
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: warning}
+    attrs:
+      channel: {col: 4}
+      radio: {col: 9}
+      tx_power: {col: 21}

@@ -128,7 +128,7 @@ export function Logs() {
                   <tr key={t.id}>
                     <td className="nw">{new Date(t.at).toLocaleString()}</td>
                     <td className="nw"><Link to={`/devices/${t.device_id}`}>{t.device_name}</Link></td>
-                    <td className="mono">{t.trap_oid}</td>
+                    <td className={t.trap_name ? undefined : 'mono'} title={t.trap_oid}>{t.trap_name || t.trap_oid}</td>
                     <td className="dim mono">{Object.entries(t.vars).slice(0, 4).map(([k, v]) => `${k}=${v}`).join('  ')}</td>
                   </tr>
                 ))}</tbody>

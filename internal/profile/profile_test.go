@@ -202,3 +202,97 @@ func TestScalarSpec(t *testing.T) {
 		t.Fatalf("missing scalar: %+v %v", got, err)
 	}
 }
+
+func specOf(t *testing.T, profileID, specID string) Spec {
+	t.Helper()
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range lib.Effective(lib.Get(profileID)) {
+		if s.ID == specID {
+			return s
+		}
+	}
+	t.Fatalf("no spec %s in %s", specID, profileID)
+	return Spec{}
+}
+
+func TestQoSNamesComeThroughAChainOfTables(t *testing.T) {
+	spec := specOf(t, "cisco", "cisco-qos-class")
+	const stats, objects, classes, policies = "1.3.6.1.4.1.9.9.166.1.15.1.1", "1.3.6.1.4.1.9.9.166.1.5.1.1", "1.3.6.1.4.1.9.9.166.1.7.1.1", "1.3.6.1.4.1.9.9.166.1.1.1.1"
+	w := fakeWalker{tables: map[string][]snmp.Var{
+		stats:    {intVar(stats+".17.100.200", 900), intVar(stats+".6.100.200", 5000)},
+		objects:  {intVar(objects+".2.100.200", 777)},
+		classes:  {strVar(classes+".1.777", "VOICE"), strVar(classes+".1.888", "WRONG")},
+		policies: {intVar(policies+".3.100", 2), intVar(policies+".4.100", 7)},
+	}}
+	got, err := Run(w, spec, map[int]string{7: "Gi0/7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "VOICE" || got[0].Attrs["port"] != "Gi0/7" || got[0].Attrs["direction"] != "output" || *got[0].Value != 900 || got[0].Attrs["before_policy_bytes"] != "5000" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLLDPNeighbourGetsItsManagementAddress(t *testing.T) {
+	spec := specOf(t, "generic", "lldp-neighbour")
+	const remotes, addresses = "1.0.8802.1.1.2.1.4.1.1", "1.0.8802.1.1.2.1.4.2.1"
+	w := fakeWalker{tables: map[string][]snmp.Var{
+		remotes: {strVar(remotes+".9.0.5.1", "core-sw"), strVar(remotes+".9.0.6.2", "no-address")},
+		// An IPv6 address comes first for the first neighbour, and is skipped.
+		addresses: {
+			intVar(addresses+".3.0.5.1.2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.1", 2),
+			intVar(addresses+".3.0.5.1.1.4.10.0.0.9", 2),
+		},
+	}}
+	got, err := Run(w, spec, map[int]string{5: "Eth5", 6: "Eth6"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Attrs["remote_address"] != "10.0.0.9" || got[0].Attrs["local_port"] != "Eth5" {
+		t.Fatalf("got %+v", got)
+	}
+	if _, ok := got[1].Attrs["remote_address"]; ok {
+		t.Fatalf("second neighbour got an address: %+v", got[1])
+	}
+}
+
+func TestPortStackSkipsTopAndBottomRows(t *testing.T) {
+	spec := specOf(t, "generic", "port-stack")
+	const table = "1.3.6.1.2.1.31.1.2.1"
+	w := fakeWalker{tables: map[string][]snmp.Var{table: {
+		intVar(table+".3.0.1", 1), intVar(table+".3.5.1", 1), intVar(table+".3.5.2", 1), intVar(table+".3.2.0", 1), intVar(table+".3.9.3", 2),
+	}}}
+	got, err := Run(w, spec, map[int]string{5: "Port-channel5", 1: "Gi1", 2: "Gi2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Attrs["parent"] != "Port-channel5" || got[1].Attrs["child"] != "Gi2" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLoadBalancerAndTunnelStates(t *testing.T) {
+	const pool = "1.3.6.1.4.1.3375.2.2.5.6.2.1"
+	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{pool: {
+		strVar(pool+".1.1", "web"), strVar(pool+".9.1", "/Common/node1"), intVar(pool+".4.1", 443), intVar(pool+".5.1", 3),
+	}}}, specOf(t, "f5", "f5-pool-member"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "/Common/node1:443" || got[0].State != "critical" || got[0].StateText != "Offline" || got[0].Attrs["pool"] != "web" {
+		t.Fatalf("got %+v", got)
+	}
+	const tunnels = "1.3.6.1.4.1.12356.101.12.2.2.1"
+	got, err = Run(fakeWalker{tables: map[string][]snmp.Var{tunnels: {
+		strVar(tunnels+".2.1", "hq"), strVar(tunnels+".3.1", "lan"), intVar(tunnels+".20.1", 1),
+	}}}, specOf(t, "fortinet", "fortigate-ipsec-tunnel"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "hq lan" || got[0].State != "critical" {
+		t.Fatalf("got %+v", got)
+	}
+}

@@ -1,0 +1,44 @@
+# Written from F5's published MIBs. Not yet checked against real hardware.
+id: f5
+name: F5 BIG-IP
+vendor: F5
+type: load_balancer
+extends: generic
+provenance: [F5-BIGIP-LOCAL-MIB, F5-BIGIP-SYSTEM-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.3375]
+entities:
+  - id: f5-virtual-server
+    kind: lb_virtual
+    table: 1.3.6.1.4.1.3375.2.2.10.13.2.1
+    name: "{1}"
+    interval: 60
+    state: 2
+    states: &available
+      "0": {text: Error, level: critical}
+      "1": {text: Available, level: ok}
+      "2": {text: Temporarily unavailable, level: warning}
+      "3": {text: Offline, level: critical}
+      "4": {text: Unknown, level: warning}
+      "5": {text: Unlicensed, level: warning}
+    attrs:
+      reason: {col: 5}
+  - id: f5-pool
+    kind: lb_pool
+    table: 1.3.6.1.4.1.3375.2.2.5.5.2.1
+    name: "{1}"
+    interval: 60
+    state: 2
+    states: *available
+    attrs:
+      reason: {col: 5}
+  - id: f5-pool-member
+    kind: lb_member
+    table: 1.3.6.1.4.1.3375.2.2.5.6.2.1
+    name: "{9}:{4}"
+    interval: 60
+    state: 5
+    states: *available
+    attrs:
+      pool: {col: 1}
+      reason: {col: 8}

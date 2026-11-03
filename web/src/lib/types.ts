@@ -223,6 +223,7 @@ export interface TrapEntry {
   device_id: string
   device_name: string
   trap_oid: string
+  trap_name: string
   vars: Record<string, string>
   at: string
 }

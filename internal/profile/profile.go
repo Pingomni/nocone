@@ -61,6 +61,10 @@ type Spec struct {
 	Require     map[int][]string    `yaml:"require"`      // only rows where a column holds one of these
 	Exclude     map[int][]string    `yaml:"exclude"`      // skip rows where a column holds one of these
 	Join        []Join              `yaml:"join"`         // pull columns from a table sharing the index
+	// ExcludeIndex skips rows where a 1-based index part holds one of these.
+	ExcludeIndex map[int][]string `yaml:"exclude_index"`
+	// AddressJoin finds an address held in the index of another table.
+	AddressJoin *AddressJoin `yaml:"address_join"`
 }
 
 // UnitMap picks a row's unit from a column's value.
@@ -98,6 +102,17 @@ type Join struct {
 	From  int    `yaml:"from"`
 	// IndexPart uses just this 1-based part of the row index to find the joined row.
 	IndexPart int `yaml:"index_part"`
+	// KeyCol finds the joined row by this column's value instead, for lookups through a chain of
+	// tables. It must come from the row or an earlier join.
+	KeyCol int `yaml:"key_col"`
+}
+
+// AddressJoin reads an IPv4 address from the index of a table laid out as
+// <PrefixParts of this row's index>.<address type>.<length>.<address bytes>, as LLDP's is.
+type AddressJoin struct {
+	Table       string `yaml:"table"`
+	PrefixParts int    `yaml:"prefix_parts"`
+	Attr        string `yaml:"attr"`
 }
 
 //go:embed all:embedded
@@ -293,7 +308,13 @@ func (l *Library) Lint() []error {
 			if len(s.States) > 0 && s.State == 0 && s.Scalar["state"] == "" {
 				report("%s: states given but no state column", where)
 			}
+			if a := s.AddressJoin; a != nil && (!oidPattern.MatchString(a.Table) || a.PrefixParts < 1 || a.Attr == "") {
+				report("%s: address_join needs a table, prefix_parts and attr", where)
+			}
 			for _, j := range s.Join {
+				if j.KeyCol > 0 && j.IndexPart > 0 {
+					report("%s: a join can't have both key_col and index_part", where)
+				}
 				if !oidPattern.MatchString(j.Table) {
 					report("%s: join table %q is not an OID", where, j.Table)
 				}

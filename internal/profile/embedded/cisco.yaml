@@ -11,6 +11,11 @@ provenance:
   - CISCO-CDP-MIB
   - CISCO-RTTMON-MIB
   - CISCO-EIGRP-MIB
+  - CISCO-IPSEC-FLOW-MONITOR-MIB
+  - CISCO-VPDN-MGMT-MIB
+  - CISCO-CEF-MIB
+  - CISCO-CLASS-BASED-QOS-MIB
+  - AIRESPACE-WIRELESS-MIB
 match:
   sys_object_id: [1.3.6.1.4.1.9]
 entities:
@@ -95,3 +100,75 @@ entities:
       port: {col: 4, port_name: true}
       hold_time: {col: 5}
       uptime: {col: 6}
+  - id: cisco-ike-tunnel
+    kind: vpn_tunnel
+    subtype: ike
+    table: 1.3.6.1.4.1.9.9.171.1.2.3.1
+    name: "IKE {index}"
+    state: 35
+    states:
+      "1": {text: Active, level: ok}
+      "2": {text: Being removed, level: warning}
+    attrs:
+      local: {col: 4, format: ip}
+      remote: {col: 8, format: ip}
+      remote_name: {col: 9}
+      in_bytes: {col: 19}
+      out_bytes: {col: 27}
+  - id: cisco-ipsec-tunnel
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.9.9.171.1.3.2.1
+    name: "IPsec {index}"
+    state: 51
+    states:
+      "1": {text: Active, level: ok}
+      "2": {text: Being removed, level: warning}
+    attrs:
+      local: {col: 4, format: ip}
+      remote: {col: 5, format: ip}
+      in_bytes: {col: 27}
+      out_bytes: {col: 40}
+  - id: cisco-remote-access
+    kind: sessions
+    table: 1.3.6.1.4.1.9.10.24.1.1.4.1
+    name: "Remote access sessions, tunnel type {index}"
+    value: 3
+    interval: 60
+  - id: cisco-cef-prefixes
+    kind: cef
+    table: 1.3.6.1.4.1.9.9.492.1.1.1.1.1
+    name: "Forwarding prefixes {index}"
+    value: 2
+  # Names need a chain of tables: stats row, then its object, then the class's name, and the policy's port.
+  - id: cisco-qos-class
+    kind: qos_class
+    table: 1.3.6.1.4.1.9.9.166.1.15.1.1
+    name: "{201}"
+    value: 17
+    unit: bytes dropped
+    interval: 300
+    join:
+      - {table: 1.3.6.1.4.1.9.9.166.1.5.1.1, from: 100}
+      - {table: 1.3.6.1.4.1.9.9.166.1.7.1.1, from: 200, key_col: 102}
+      - {table: 1.3.6.1.4.1.9.9.166.1.1.1.1, from: 300, index_part: 1}
+    attrs:
+      port: {col: 304, port_name: true}
+      direction: {col: 303, format: map, map: {"1": input, "2": output}}
+      before_policy_bytes: {col: 6}
+      after_policy_bytes: {col: 10}
+      dropped_packets: {col: 14}
+  - id: cisco-wireless-ap
+    kind: wireless_ap
+    table: 1.3.6.1.4.1.14179.2.2.1.1
+    name: "{3}"
+    state: 6
+    states:
+      "1": {text: Associated, level: ok}
+      "2": {text: Disassociating, level: warning}
+      "3": {text: Downloading, level: warning}
+    attrs:
+      model: {col: 16}
+      location: {col: 4}
+      serial: {col: 17}
+      controller: {col: 10}

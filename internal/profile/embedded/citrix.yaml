@@ -1,0 +1,28 @@
+# Written from Citrix's published MIB. Not yet checked against real hardware.
+id: citrix-adc
+name: Citrix ADC (NetScaler)
+vendor: Citrix
+type: load_balancer
+extends: generic
+provenance: [NS-ROOT-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.5951]
+entities:
+  - id: netscaler-virtual-server
+    kind: lb_virtual
+    table: 1.3.6.1.4.1.5951.4.1.3.1.1
+    name: "{1}"
+    value: 7
+    unit: client connections
+    interval: 60
+    state: 5
+    states:
+      "1": {text: Down, level: critical}
+      "2": {text: Unknown, level: warning}
+      "3": {text: Busy, level: warning}
+      "4": {text: Out of service, level: warning}
+      "5": {text: Going out of service, level: warning}
+      "7": {text: Up, level: ok}
+      "8": {text: Going out of service, level: warning}
+    attrs:
+      port: {col: 3}

@@ -145,23 +145,30 @@ func Dial(ctx context.Context, host string, port int, creds Credentials, opts Op
 	case "3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthNoPriv
-		usm := &gosnmp.UsmSecurityParameters{
-			UserName:                 creds.Username,
-			AuthenticationProtocol:   authProtos[creds.AuthProto],
-			AuthenticationPassphrase: creds.AuthPass,
-		}
-		if creds.PrivProto != "" {
-			g.MsgFlags = gosnmp.AuthPriv
-			usm.PrivacyProtocol = privProtos[creds.PrivProto]
-			usm.PrivacyPassphrase = creds.PrivPass
-		}
+		usm, flags := creds.USM()
+		g.MsgFlags = flags
 		g.SecurityParameters = usm
 	}
 	if err := g.Connect(); err != nil {
 		return nil, fmt.Errorf("open connection: %w", err)
 	}
 	return &Client{g: g, useBulk: creds.Version != "1" && !opts.NoBulk}, nil
+}
+
+// USM returns SNMPv3 security settings for these credentials.
+func (c Credentials) USM() (*gosnmp.UsmSecurityParameters, gosnmp.SnmpV3MsgFlags) {
+	flags := gosnmp.AuthNoPriv
+	usm := &gosnmp.UsmSecurityParameters{
+		UserName:                 c.Username,
+		AuthenticationProtocol:   authProtos[c.AuthProto],
+		AuthenticationPassphrase: c.AuthPass,
+	}
+	if c.PrivProto != "" {
+		flags = gosnmp.AuthPriv
+		usm.PrivacyProtocol = privProtos[c.PrivProto]
+		usm.PrivacyPassphrase = c.PrivPass
+	}
+	return usm, flags
 }
 
 // Close releases the socket.

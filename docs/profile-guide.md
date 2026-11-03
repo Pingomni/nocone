@@ -43,3 +43,14 @@ nocone-sim -recording testdata/snmprec/acme.snmprec -devices 1 -port 16100
 ```
 
 `capture` replaces addresses, names, serial numbers and contact details, but **review the file before sharing it**: free text can still identify a network.
+
+## Checking against the vendor's MIB
+
+Every vendor table should be checked against the MIB it came from. Put the vendor's MIB files, named `*.mib`, in a directory and run:
+
+```bash
+python3 scripts/check-profile-mibs.py DIRECTORY internal/profile/embedded
+```
+
+It prints what each table and column resolves to, so you can read them against what the profile claims. This proves the numbers are right, not that a device reports them the way the MIB says, so real hardware is still needed.
+
