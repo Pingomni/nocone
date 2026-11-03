@@ -954,6 +954,56 @@ func TestNewChannelSettingsAreChecked(t *testing.T) {
 	}
 }
 
+func TestUnusualTrafficAllowsForTheHourOfTheWeek(t *testing.T) {
+	f := setup(t)
+	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC) // A Monday: 1 * 24 + 9
+	const monday9 = 33
+	f.evaluate(t, at)
+	f.exec(t, `DELETE FROM alert_rules`)
+	f.exec(t, `INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity) VALUES ($1, 'Unusual', 'port_anomaly', 6, 0, 'warning')`, f.user.TenantID)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	// All of these usually run near 10 Mbps overall.
+	addPort := func(index int, name string, now float64) string {
+		var id string
+		err := db.InTenant(context.Background(), f.pool, f.user.TenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), `INSERT INTO ports (tenant_id, device_id, if_index, name, speed_bps, admin_up, oper_up, in_bps, baseline_mean, baseline_var, baseline_samples)
+				VALUES ($1, $2, $3, $4, 1000000000, true, true, $5, 10e6, 1e12, 5000) RETURNING id::text`, f.user.TenantID, f.device.ID, index, name, now).Scan(&id)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	addHour := func(port string, hour int, mean, variance float64, samples int) {
+		f.exec(t, `INSERT INTO port_baseline_hours (port_id, tenant_id, hour_of_week, mean, variance, samples, updated_at) VALUES ($1, $2, $3, $4, $5, $6, now())`, port, f.user.TenantID, hour, mean, variance, samples)
+	}
+	addHour(addPort(1, "busy-every-monday", 400e6), monday9, 400e6, 4e14, 48)
+	addHour(addPort(2, "quiet-when-usually-busy", 2e6), monday9, 400e6, 4e14, 48)
+	addPort(3, "no-history", 400e6)
+	addHour(addPort(4, "too-little-history", 400e6), monday9, 400e6, 4e14, 5)
+	addHour(addPort(5, "busy-a-different-hour", 400e6), monday9+1, 400e6, 4e14, 48)
+	f.evaluate(t, at.Add(time.Second))
+	got := map[string]bool{}
+	for _, a := range f.firing(t) {
+		got[a.Message] = true
+	}
+	joined := fmt.Sprint(got)
+	for name, fires := range map[string]bool{
+		"busy-every-monday":       false,
+		"quiet-when-usually-busy": true,
+		"no-history":              true,
+		"too-little-history":      true,
+		"busy-a-different-hour":   true,
+	} {
+		if strings.Contains(joined, "port "+name+" ") != fires {
+			t.Errorf("%s: fires should be %v in %s", name, fires, joined)
+		}
+	}
+	if !strings.Contains(joined, "usually about 400") {
+		t.Errorf("the message should give the usual level for this hour: %s", joined)
+	}
+}
+
 func TestUnusualPortTrafficRaisesAnAlert(t *testing.T) {
 	f := setup(t)
 	start := time.Now()

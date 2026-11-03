@@ -247,7 +247,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 ### Product
 - [x] Availability, capacity and billing reports with CSV, print-to-PDF and scheduled email
-- [~] Capacity forecast, a straight-line estimate, and alerts on unusual port traffic from a running average. Daily and weekly patterns aren't modelled, so a port with a strong daily cycle needs a higher threshold
+- [~] Capacity forecast, a straight-line estimate, and alerts on unusual port traffic. Once an hour of the week has about two weeks of history, a port is compared with that hour, so regular busy periods don't raise alerts. Hours are UTC, so a daylight saving change shifts them by one hour until they relearn
 - [~] PagerDuty, Slack, Splunk, ServiceNow, Jira and Kafka. Only Kafka tested against a real protocol (an in-process broker), the others against stand-ins. Jira adds a comment when resolved rather than closing the issue, because workflows differ
 
 **Exit:** not met.

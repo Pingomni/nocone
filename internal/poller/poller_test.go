@@ -493,6 +493,40 @@ func TestPollsBuildAPortBaseline(t *testing.T) {
 	if samples != 2 || mean <= 0 {
 		t.Fatalf("%d samples, mean %f", samples, mean)
 	}
+	// Polls moments apart count once for the hour of the week, and one slot later counts again.
+	hourSamples := func() (int, float64) {
+		t.Helper()
+		var n int
+		var hourMean float64
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT h.samples, h.mean FROM port_baseline_hours h JOIN ports x ON x.id = h.port_id WHERE x.if_index = 1 AND x.device_id = $1`, d.ID).Scan(&n, &hourMean)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, hourMean
+	}
+	n, hourMean := hourSamples()
+	if n != 1 || hourMean <= 0 {
+		t.Fatalf("hour: %d samples, mean %f", n, hourMean)
+	}
+	err = db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE port_baseline_hours SET updated_at = now() - interval '5 minutes'`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ = hourSamples(); n != 2 {
+		t.Fatalf("after five minutes: %d samples", n)
+	}
+	if got := hourOfWeek(time.Date(2026, 11, 2, 9, 30, 0, 0, time.FixedZone("x", 3600))); got != 32 {
+		t.Errorf("hour of week: %d", got)
+	}
 }
 
 func TestSuspendedTenantIsNotPolled(t *testing.T) {

@@ -47,6 +47,16 @@ const (
 // this remembers roughly the last day.
 const baselineWeight = 0.001
 
+// hourBaselineWeight is how much each sample moves a port's average for one hour of the week. Samples
+// come at most every few minutes, about 12 a week for each hour, so this remembers roughly two weeks.
+const hourBaselineWeight = 0.05
+
+// hourOfWeek numbers the 168 hours of a week from Sunday midnight, in UTC.
+func hourOfWeek(at time.Time) int {
+	at = at.UTC()
+	return int(at.Weekday())*24 + at.Hour()
+}
+
 // maxPortSeries is a guard against one device flooding the metric store. Ports beyond it are
 // still listed with their current state, but keep no history.
 const maxPortSeries = 5000
@@ -628,6 +638,27 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM ports WHERE device_id = $1 AND NOT (if_index = ANY($2))`, job.ID, indexes); err != nil {
 			return err
+		}
+		hours := &pgx.Batch{}
+		for _, port := range data.Ports {
+			rate, hasRate := rates[port.Index]
+			if !hasRate {
+				continue
+			}
+			// The WHERE keeps fast-polled ports from writing every time, and from counting more than slow ones.
+			hours.Queue(`
+				INSERT INTO port_baseline_hours AS h (port_id, tenant_id, hour_of_week, mean, updated_at) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (port_id, hour_of_week) DO UPDATE SET
+					mean = h.mean + $6 * ($4 - h.mean),
+					variance = (1 - $6) * (h.variance + $6 * power($4 - h.mean, 2)),
+					samples = h.samples + 1, updated_at = $5
+				WHERE h.updated_at <= $5 - interval '4 minutes'`,
+				portIDs[port.Index], job.TenantID, hourOfWeek(now), max(rate.in, rate.out), now, hourBaselineWeight)
+		}
+		if hours.Len() > 0 {
+			if err := tx.SendBatch(ctx, hours).Close(); err != nil {
+				return err
+			}
 		}
 		for _, port := range data.Ports {
 			if was, known := prevOper[keys[port.Index]]; known && was != port.OperUp && port.AdminUp {
