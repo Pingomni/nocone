@@ -26,9 +26,11 @@ import (
 
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlidp"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/secret"
 )
 
@@ -534,5 +536,181 @@ func TestSCIMBoundaries(t *testing.T) {
 	// A SCIM account has no working password.
 	if res := post(t, srv.URL+"/api/v1/auth/login", `{"username":"erin","password":"correct horse battery"}`, map[string]string{"Content-Type": "application/json"}); res.StatusCode != http.StatusUnauthorized {
 		t.Errorf("password sign-in on a provisioned account: %d", res.StatusCode)
+	}
+}
+
+func TestSCIMGroupsGiveDeviceAccessAndFailClosed(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	session := signIn(t, srv.URL, "admin", "correct horse battery")
+	c := scimClient{t, srv.URL, apiToken(t, srv.URL, session, false)}
+
+	addDevice := func(host string) string {
+		status, body := call(t, http.MethodPost, base+"/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"c"}}`, session)
+		if status != http.StatusCreated {
+			t.Fatalf("device %d %s", status, body)
+		}
+		id := body[strings.Index(body, `"id":"`)+6:]
+		return id[:strings.Index(id, `"`)]
+	}
+	inGroup, outside := addDevice("192.0.2.80"), addDevice("192.0.2.81")
+	if status, body := call(t, http.MethodPost, base+"/groups", `{"name":"Branch"}`, session); status >= 300 {
+		t.Fatalf("group %d %s", status, body)
+	}
+	status, body := call(t, http.MethodGet, base+"/groups", "", session)
+	if status != http.StatusOK {
+		t.Fatalf("groups %d %s", status, body)
+	}
+	var groups []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(body), &groups); err != nil || len(groups) != 1 {
+		t.Fatalf("%s %v", body, err)
+	}
+	if status, body := call(t, http.MethodPut, base+"/groups/"+groups[0].ID, `{"name":"Branch","devices":["`+inGroup+`"]}`, session); status >= 300 {
+		t.Fatalf("group members %d %s", status, body)
+	}
+
+	status, created := c.do(http.MethodPost, "/Users", `{"userName":"grace@example.com"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("user %d %+v", status, created)
+	}
+	grace := created["id"].(string)
+	// A provisioned account signs in through a provider, so a session is made for it here.
+	if _, err := pool.Exec(ctx, `UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE username = 'admin'), must_change_password = false WHERE id = $1`, grace); err != nil {
+		t.Fatal(err)
+	}
+	visible := func() map[string]bool {
+		t.Helper()
+		user := signIn(t, srv.URL, "grace@example.com", "correct horse battery")
+		status, body := call(t, http.MethodGet, base+"/devices", "", user)
+		if status != http.StatusOK {
+			t.Fatalf("devices %d %s", status, body)
+		}
+		return map[string]bool{"in": strings.Contains(body, inGroup), "out": strings.Contains(body, outside)}
+	}
+	if v := visible(); !v["in"] || !v["out"] {
+		t.Fatalf("before any group: %v", v)
+	}
+
+	// A group matching no device group is kept, and changes nothing.
+	status, other := c.do(http.MethodPost, "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Unrelated","members":[{"value":"`+grace+`"}]}`)
+	if status != http.StatusCreated {
+		t.Fatalf("unrelated %d %+v", status, other)
+	}
+	if v := visible(); !v["in"] || !v["out"] {
+		t.Fatalf("after an unrelated group: %v", v)
+	}
+
+	// The way Entra works: create empty, look it up, then add members by patch.
+	status, group := c.do(http.MethodPost, "/Groups", `{"displayName":"Branch","externalId":"entra-1"}`)
+	if status != http.StatusCreated || group["externalId"] != "entra-1" {
+		t.Fatalf("create %d %+v", status, group)
+	}
+	id := group["id"].(string)
+	if status, _ := c.do(http.MethodPost, "/Groups", `{"displayName":"Branch"}`); status != http.StatusConflict {
+		t.Errorf("duplicate: %d", status)
+	}
+	status, list := c.do(http.MethodGet, "/Groups?excludedAttributes=members&filter="+url.QueryEscape(`displayName eq "Branch"`), "")
+	if status != http.StatusOK || list["totalResults"] != float64(1) {
+		t.Fatalf("filter %d %+v", status, list)
+	}
+	if strings.Contains(fmt.Sprint(list["Resources"]), "members") {
+		t.Errorf("members weren't left out: %+v", list)
+	}
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"Add","path":"members","value":[{"value":"`+grace+`"}]}]}`); status != http.StatusOK {
+		t.Fatalf("add %d", status)
+	}
+	if v := visible(); !v["in"] || v["out"] {
+		t.Fatalf("as a member: %v", v)
+	}
+
+	// Leaving by Entra's form, then rejoining, then leaving by Okta's: access goes, and the limit stays.
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"Remove","path":"members","value":[{"value":"`+grace+`"}]}]}`); status != http.StatusOK {
+		t.Fatalf("remove %d", status)
+	}
+	if v := visible(); v["in"] || v["out"] {
+		t.Fatalf("losing a group widened or kept access: %v", v)
+	}
+	if status, _ := c.do(http.MethodPut, "/Groups/"+id, `{"displayName":"Branch","members":[{"value":"`+grace+`"}]}`); status != http.StatusOK {
+		t.Fatalf("put %d", status)
+	}
+	if v := visible(); !v["in"] {
+		t.Fatalf("after put: %v", v)
+	}
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"remove","path":"members[value eq \"`+grace+`\"]"}]}`); status != http.StatusOK {
+		t.Fatalf("remove by filter %d", status)
+	}
+	if v := visible(); v["in"] || v["out"] {
+		t.Fatalf("after remove by filter: %v", v)
+	}
+
+	// A rename stops matching the device group, and deleting takes access away.
+	if status, _ := c.do(http.MethodPut, "/Groups/"+id, `{"displayName":"Branch","members":[{"value":"`+grace+`"}]}`); status != http.StatusOK {
+		t.Fatalf("put %d", status)
+	}
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"replace","value":{"displayName":"Renamed"}}]}`); status != http.StatusOK {
+		t.Fatalf("rename %d", status)
+	}
+	if v := visible(); v["in"] || v["out"] {
+		t.Fatalf("after a rename: %v", v)
+	}
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"replace","value":{"displayName":"Branch"}}]}`); status != http.StatusOK {
+		t.Fatalf("rename back %d", status)
+	}
+	if v := visible(); !v["in"] {
+		t.Fatalf("after renaming back: %v", v)
+	}
+	if status, _ := c.do(http.MethodDelete, "/Groups/"+id, ""); status != http.StatusNoContent {
+		t.Fatalf("delete %d", status)
+	}
+	if v := visible(); v["in"] || v["out"] {
+		t.Fatalf("after deleting: %v", v)
+	}
+
+	// Local accounts, other tenants' users and nonsense can't be added.
+	var adminID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM users WHERE username = 'admin'`).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.CreateUser(ctx, pool, "Elsewhere", "elsewhere", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := signIn(t, srv.URL, "elsewhere", "correct horse battery")
+	foreign := scimClient{t, srv.URL, apiToken(t, srv.URL, elsewhere, false)}
+	status, stranger := foreign.do(http.MethodPost, "/Users", `{"userName":"stranger@example.com"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("stranger %d", status)
+	}
+	for name, member := range map[string]string{"a local account": adminID, "another tenant's user": stranger["id"].(string), "not an id": "nonsense"} {
+		if status, _ := c.do(http.MethodPost, "/Groups", `{"displayName":"Bad `+name+`","members":[{"value":"`+member+`"}]}`); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	// Another tenant can't see, change or delete a group, or use one's name to reach a device group.
+	otherID := other["id"].(string)
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		if status, _ := foreign.do(method, "/Groups/"+otherID, ""); status != http.StatusNotFound {
+			t.Errorf("%s across tenants: %d", method, status)
+		}
+	}
+	if status, _ := foreign.do(http.MethodPut, "/Groups/"+otherID, `{"displayName":"x"}`); status != http.StatusNotFound {
+		t.Errorf("put across tenants: %d", status)
+	}
+	if status, list := foreign.do(http.MethodGet, "/Groups", ""); status != http.StatusOK || list["totalResults"] != float64(0) {
+		t.Errorf("list across tenants: %d %+v", status, list)
+	}
+	status, same := foreign.do(http.MethodPost, "/Groups", `{"displayName":"Branch","members":[{"value":"`+stranger["id"].(string)+`"}]}`)
+	if status != http.StatusCreated {
+		t.Fatalf("same name in another tenant: %d %+v", status, same)
+	}
+	var crossed int
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM user_group_access WHERE user_id = $1`, stranger["id"]).Scan(&crossed)
+	}); err != nil || crossed != 0 {
+		t.Errorf("a same-named group reached another tenant's device group: %d %v", crossed, err)
 	}
 }

@@ -228,7 +228,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 ### Identity and tenancy
 - [~] Tenant admin page where platform administrators create, list, suspend, resume and delete tenants. Suspending blocks sign-in, API tokens and collectors, and stops polling, checks, streams, alerts, notifications and reports; deleting also removes the tenant's graphs. Tenants, device groups and collector sites exist, but aren't one hierarchy
-- [~] MFA and SAML done. SCIM user provisioning done, without group provisioning. Neither tried with Entra ID, Okta or another real provider
+- [~] MFA and SAML done. SCIM provisions users and groups, and a group named like a device group gives its members access, without ever widening access when someone leaves. Neither tried with Entra ID, Okta or another real provider
 - [x] Custom roles with per-action permissions, alongside the three fixed roles and per-group device access. Tested against privilege escalation and across tenants
 
 ### Reliability and operations

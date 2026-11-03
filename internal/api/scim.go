@@ -41,6 +41,15 @@ func (s *Server) mountSCIM(r chi.Router) {
 			r.Patch("/", s.handleSCIMPatch)
 			r.Delete("/", s.handleSCIMDelete)
 		})
+		r.Get("/Groups", s.handleSCIMGroupList)
+		r.Post("/Groups", s.handleSCIMGroupCreate)
+		r.Route("/Groups/{id}", func(r chi.Router) {
+			r.Use(validParam("id"))
+			r.Get("/", s.handleSCIMGroupGet)
+			r.Put("/", s.handleSCIMGroupReplace)
+			r.Patch("/", s.handleSCIMGroupPatch)
+			r.Delete("/", s.handleSCIMGroupDelete)
+		})
 	})
 }
 
@@ -105,18 +114,20 @@ func handleSCIMConfig(w http.ResponseWriter, _ *http.Request) {
 }
 
 func handleSCIMResourceTypes(w http.ResponseWriter, _ *http.Request) {
-	scimJSON(w, http.StatusOK, map[string]any{"schemas": []string{scimListSchema}, "totalResults": 1, "Resources": []map[string]any{{
-		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, "id": "User", "name": "User", "endpoint": "/Users", "schema": scimUserSchema,
-	}}})
+	scimJSON(w, http.StatusOK, map[string]any{"schemas": []string{scimListSchema}, "totalResults": 2, "Resources": []map[string]any{
+		{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, "id": "User", "name": "User", "endpoint": "/Users", "schema": scimUserSchema},
+		{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, "id": "Group", "name": "Group", "endpoint": "/Groups", "schema": scimGroupSchema},
+	}})
 }
 
 func handleSCIMSchemas(w http.ResponseWriter, _ *http.Request) {
 	attr := func(name, kind string, required bool) map[string]any {
 		return map[string]any{"name": name, "type": kind, "multiValued": false, "required": required, "caseExact": false, "mutability": "readWrite", "returned": "default", "uniqueness": "none"}
 	}
-	scimJSON(w, http.StatusOK, map[string]any{"schemas": []string{scimListSchema}, "totalResults": 1, "Resources": []map[string]any{{
-		"id": scimUserSchema, "name": "User", "attributes": []map[string]any{attr("userName", "string", true), attr("displayName", "string", false), attr("active", "boolean", false)},
-	}}})
+	scimJSON(w, http.StatusOK, map[string]any{"schemas": []string{scimListSchema}, "totalResults": 2, "Resources": []map[string]any{
+		{"id": scimUserSchema, "name": "User", "attributes": []map[string]any{attr("userName", "string", true), attr("displayName", "string", false), attr("active", "boolean", false)}},
+		{"id": scimGroupSchema, "name": "Group", "attributes": []map[string]any{attr("displayName", "string", true), attr("externalId", "string", false), attr("members", "complex", false)}},
+	}})
 }
 
 var scimUserFilter = regexp.MustCompile(`(?i)^\s*userName\s+eq\s+"([^"]*)"\s*$`)
