@@ -76,6 +76,17 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 		result.TookMs = int(time.Since(started).Milliseconds())
 		return result
 	}
+	if target.SNMP.Version == snmp.VersionNone {
+		up, rtt := Probe(ctx, target.Host)
+		if !up {
+			result.Status, result.Reason = "down", unreachableReason
+			return finish()
+		}
+		ms := float64(rtt.Microseconds()) / 1000
+		result.Status = "up"
+		result.Data = &DeviceData{LatencyMs: &ms}
+		return finish()
+	}
 	c.mu.Lock()
 	tune := c.tuning[target.ID]
 	c.mu.Unlock()

@@ -37,7 +37,7 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
                     <td className="dim">{d.sys_location || '–'}</td>
                     <td className="num">{count(d.ports_up)} / {count(d.ports_total)}</td>
                     <td className="num">{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</td>
-                    <td className="num nw">{d.status === 'up' ? duration(d.uptime_s) : '–'}</td>
+                    <td className="num nw">{d.status === 'up' && d.snmp_version !== 'none' ? duration(d.uptime_s) : '–'}</td>
                     <td className="num nw">{ago(d.last_polled_at)}</td>
                   </tr>
                 ))}

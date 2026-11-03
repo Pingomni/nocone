@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
@@ -7,7 +7,7 @@ import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
 import { isPhysical, packetRate as pps, portPath, portState as stateOf, PORT_STATE_LABEL as STATE_LABEL } from '../lib/ports'
-import type { Entity, Port, RangeResult } from '../lib/types'
+import type { DeletedPort, Entity, Port, RangeResult } from '../lib/types'
 import { addressType } from './address'
 import { attr, AttrTable, type Column, type Filter } from './AttrTable'
 import { Subnav, useSubsection } from './Subnav'
@@ -119,8 +119,49 @@ export const NEIGHBOUR_COLUMNS: Column[] = [
 ]
 const NEIGHBOUR_FILTERS: Filter[] = [{ label: 'Local port', value: e => attr(e, ['local_port', 'port']) }]
 
-export function PortsTab({ deviceId, ports, entities }: { deviceId: string; ports: Port[]; entities: Entity[] }) {
+function RemovedPorts({ deviceId, list, canWrite }: { deviceId: string; list: DeletedPort[]; canWrite: boolean }) {
+  const queryClient = useQueryClient()
+  const [query, setQuery] = useState('')
+  const forget = useMutation({
+    mutationFn: (id: string) => api.delete(`/devices/${deviceId}/ports/deleted/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['deleted-ports', deviceId] }),
+  })
+  const q = query.trim().toLowerCase()
+  const shown = list.filter(p => !q || [p.name, p.alias, p.mac].some(text => text.toLowerCase().includes(q)))
+  return (
+    <section className="panel">
+      <p className="dim" style={{ marginTop: 0 }}>Ports that have gone from this device. A port that comes back under the same name carries on with its history. They're listed for 90 days, and graphs last as long as the metric store keeps them.</p>
+      {forget.isError && <div className="notice" role="alert">{forget.error.message}</div>}
+      <div className="filter-bar">
+        <input className="input compact filter-search" type="search" aria-label="Search removed ports" placeholder="Name, description or MAC" value={query} onChange={e => setQuery(e.target.value)} />
+        <span className="dim filter-count" role="status">{shown.length === list.length ? count(list.length) : `${count(shown.length)} of ${count(list.length)}`}</span>
+      </div>
+      {shown.length === 0 ? <p className="dim">{list.length ? 'Nothing matches that.' : 'No ports have gone from this device.'}</p> : (
+        <div className="tbl">
+          <table>
+            <thead><tr><th>Port</th><th>Kind</th><th className="num">Speed</th><th>MAC address</th><th>Removed</th>{canWrite && <th />}</tr></thead>
+            <tbody>
+              {shown.slice(0, 500).map(p => (
+                <tr key={p.id}>
+                  <td><Link className="port-name" to={portPath(deviceId, p.id)}>{p.name || `#${p.if_index}`}</Link>{p.alias && <span className="port-alias">{p.alias}</span>}</td>
+                  <td>{isPhysical(p) ? 'Physical' : 'Virtual'}</td>
+                  <td className="num nw">{speed(p.speed_bps)}</td>
+                  <td className="mono nw">{p.mac || '–'}</td>
+                  <td className="nw" title={new Date(p.deleted_at).toLocaleString()}>{ago(p.deleted_at)}</td>
+                  {canWrite && <td className="table-actions"><button type="button" className="btn small" disabled={forget.isPending} onClick={() => forget.mutate(p.id)}>Forget</button></td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function PortsTab({ deviceId, ports, entities, canWrite }: { deviceId: string; ports: Port[]; entities: Entity[]; canWrite: boolean }) {
   const navigate = useNavigate()
+  const removed = useQuery({ queryKey: ['deleted-ports', deviceId], queryFn: () => api.get<DeletedPort[]>(`/devices/${deviceId}/ports/deleted`), refetchInterval: 60_000 })
   const byKind = (kind: string) => entities.filter(e => e.kind === kind)
   const addresses = byKind('ip_address')
   const arp = byKind('arp')
@@ -134,6 +175,7 @@ export function PortsTab({ deviceId, ports, entities }: { deviceId: string; port
     ...(fdb.length ? [{ key: 'fdb', label: `FDB table (${count(fdb.length)})` }] : []),
     ...(neighbours.length ? [{ key: 'neighbours', label: `Neighbours (${count(neighbours.length)})` }] : []),
     { key: 'flows', label: 'Top talkers' },
+    ...(removed.data?.length ? [{ key: 'removed', label: `Removed (${count(removed.data.length)})` }] : []),
   ]
   const [active, open] = useSubsection(items)
   const [filter, setFilter] = useState<PortState>('all')
@@ -196,6 +238,7 @@ export function PortsTab({ deviceId, ports, entities }: { deviceId: string; port
       {active === 'arp' && <section className="panel"><AttrTable items={arp} columns={ARP_COLUMNS} filters={ARP_FILTERS} empty="No entries found." searchLabel="Search addresses or MACs" /></section>}
       {active === 'fdb' && <section className="panel"><AttrTable items={fdb} columns={FDB_COLUMNS} filters={FDB_FILTERS} empty="No entries found." searchLabel="Search MAC addresses" /></section>}
       {active === 'neighbours' && <section className="panel"><AttrTable items={neighbours} columns={NEIGHBOUR_COLUMNS} filters={NEIGHBOUR_FILTERS} empty="No neighbours found." searchLabel="Search neighbours" /></section>}
+      {active === 'removed' && <RemovedPorts deviceId={deviceId} list={removed.data ?? []} canWrite={canWrite} />}
       {active === 'flows' && <div className="grid"><TopTalkersOrEmpty deviceId={deviceId} /></div>}
     </>
   )

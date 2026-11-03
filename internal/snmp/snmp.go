@@ -31,9 +31,13 @@ var privProtos = map[string]gosnmp.SnmpV3PrivProtocol{
 	"AES": gosnmp.AES, "AES256": gosnmp.AES256,
 }
 
+// VersionNone marks a host that's only pinged, for equipment without SNMP.
+const VersionNone = "none"
+
 // Validate reports the first problem with the credentials, in words fit for a form.
 func (c Credentials) Validate() error {
 	switch c.Version {
+	case VersionNone:
 	case "1", "2c":
 		if c.Community == "" {
 			return errors.New("community is required for SNMP v" + c.Version)
@@ -57,7 +61,7 @@ func (c Credentials) Validate() error {
 			}
 		}
 	default:
-		return errors.New("SNMP version must be 1, 2c or 3")
+		return errors.New("SNMP version must be 1, 2c or 3, or none for ping only")
 	}
 	return nil
 }

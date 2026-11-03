@@ -644,3 +644,57 @@ func TestConnectionsAndNotesStayInTenant(t *testing.T) {
 		t.Errorf("a viewer changed notes: %d", status)
 	}
 }
+
+func TestDeletedPortsCanBeListedAndForgotten(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.104","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	var tenant, portID string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO deleted_ports (id, tenant_id, device_id, if_index, name) VALUES (gen_random_uuid(), $1, $2, 5, 'gone1') RETURNING id::text`, tenant, id).Scan(&portID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := base + "/devices/" + id + "/ports/deleted"
+	if status, body := call(t, http.MethodGet, url, "", admin); status != http.StatusOK || !strings.Contains(body, "gone1") {
+		t.Fatalf("list %d %s", status, body)
+	}
+	if err := auth.CreateUser(ctx, pool, "Ports other", "ports-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "ports-other", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, url, "", other); status != http.StatusNotFound {
+		t.Errorf("list across tenants: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, url+"/"+portID, "", other); status != http.StatusNotFound {
+		t.Errorf("forget across tenants: %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/users", `{"username":"ports-viewer","role":"viewer","password":"correct horse battery"}`, admin); status != http.StatusCreated {
+		t.Fatalf("user %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = false WHERE username = 'ports-viewer'`); err != nil {
+		t.Fatal(err)
+	}
+	viewer := signIn(t, srv.URL, "ports-viewer", "correct horse battery")
+	if status, _ := call(t, http.MethodDelete, url+"/"+portID, "", viewer); status != http.StatusForbidden {
+		t.Errorf("a viewer forgot a port: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, url+"/"+portID, "", admin); status != http.StatusNoContent {
+		t.Fatalf("forget: %d", status)
+	}
+	if status, body := call(t, http.MethodGet, url, "", admin); status != http.StatusOK || strings.Contains(body, "gone1") {
+		t.Errorf("after forgetting %d %s", status, body)
+	}
+}

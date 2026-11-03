@@ -24,6 +24,7 @@ import (
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
+	"github.com/Pingomni/nocone/internal/snmp"
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -68,6 +69,8 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/entities", s.handleDeviceEntities)
 		r.Get("/metrics", s.handleDeviceMetrics)
 		r.Get("/ports/graphs", s.handlePortGraphs)
+		r.Get("/ports/deleted", s.handleDeletedPorts)
+		r.With(requirePermission(auth.PermDevicesManage), validParam("portID")).Delete("/ports/deleted/{portID}", s.handleForgetPort)
 		r.With(validParam("portID")).Get("/ports/{portID}/live", s.handlePortLive)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.Get("/notes", s.handleDeviceNotes)
@@ -131,6 +134,13 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, paginate(w, r, devices))
 }
 
+func notAnsweringMessage(host string, port int, version string) string {
+	if version == snmp.VersionNone {
+		return fmt.Sprintf("%s didn't answer ping. Check the address and firewall.", host)
+	}
+	return fmt.Sprintf("%s:%d didn't answer SNMP. Check the address, credentials and firewall.", host, port)
+}
+
 func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		device.NewDevice
@@ -150,7 +160,7 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if _, err := poller.Test(ctx, req.Host, req.Port, req.SNMP); err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":       fmt.Sprintf("%s:%d didn't answer SNMP. Check the address, credentials and firewall.", req.Host, req.Port),
+				"error":       notAnsweringMessage(req.Host, req.Port, req.SNMP.Version),
 				"can_force":   true,
 				"test_detail": err.Error(),
 			})
@@ -202,7 +212,7 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if _, err := poller.Test(ctx, req.Host, req.Port, creds); err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":     fmt.Sprintf("%s:%d didn't answer SNMP. Check the address, credentials and firewall.", req.Host, req.Port),
+				"error":     notAnsweringMessage(req.Host, req.Port, creds.Version),
 				"can_force": true,
 			})
 			return
@@ -623,6 +633,34 @@ func (s *Server) handleConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, connections)
+}
+
+func (s *Server) handleDeletedPorts(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r.Context())
+	id := chi.URLParam(r, "id")
+	if _, err := s.devices.Get(r.Context(), user.TenantID, id); err != nil {
+		s.fail(w, "get device", err)
+		return
+	}
+	ports, err := s.devices.DeletedPorts(r.Context(), user.TenantID, id)
+	if err != nil {
+		s.fail(w, "list deleted ports", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ports)
+}
+
+func (s *Server) handleForgetPort(w http.ResponseWriter, r *http.Request) {
+	err := s.devices.ForgetDeletedPort(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id"), chi.URLParam(r, "portID"))
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That port isn't in the list.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "forget port", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDeviceNotes(w http.ResponseWriter, r *http.Request) {

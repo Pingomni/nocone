@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -168,5 +169,57 @@ func (s *Store) SaveNotes(ctx context.Context, user auth.User, ip, id, notes str
 			return err
 		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.notes", host, ip, nil)
+	})
+}
+
+// DeletedPort is a port that has gone from its device. Its graphs stay until they age out.
+type DeletedPort struct {
+	ID        string    `json:"id"`
+	DeviceID  string    `json:"device_id"`
+	IfIndex   int       `json:"if_index"`
+	Name      string    `json:"name"`
+	Alias     string    `json:"alias"`
+	IfType    int       `json:"if_type"`
+	SpeedBps  int64     `json:"speed_bps"`
+	MAC       string    `json:"mac"`
+	MTU       int       `json:"mtu"`
+	DeletedAt time.Time `json:"deleted_at"`
+}
+
+// DeletedPorts lists what has gone from a device, most recent first.
+func (s *Store) DeletedPorts(ctx context.Context, tenantID, deviceID string) ([]DeletedPort, error) {
+	out := []DeletedPort{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT id::text, device_id::text, if_index, name, alias, if_type, speed_bps, mac, mtu, deleted_at
+			FROM deleted_ports WHERE device_id = $1 ORDER BY deleted_at DESC, name LIMIT 2000`, deviceID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p DeletedPort
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.IfType, &p.SpeedBps, &p.MAC, &p.MTU, &p.DeletedAt); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// ForgetDeletedPort removes a gone port from the list, so that if it returns it starts afresh.
+func (s *Store) ForgetDeletedPort(ctx context.Context, user auth.User, ip, deviceID, id string) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var name string
+		err := tx.QueryRow(ctx, `DELETE FROM deleted_ports WHERE id = $1 AND device_id = $2 RETURNING name`, id, deviceID).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "port.forget", name, ip, map[string]any{"device": deviceID})
 	})
 }

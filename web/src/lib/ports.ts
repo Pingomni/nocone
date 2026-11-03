@@ -5,7 +5,7 @@ import type { Port } from './types'
 // and link aggregates are all built on top of these.
 const PHYSICAL_TYPES = new Set([6, 7, 26, 39, 56, 62, 69, 71, 117, 250])
 
-export const isPhysical = (port: Port) => PHYSICAL_TYPES.has(port.if_type)
+export const isPhysical = (port: Pick<Port, 'if_type'>) => PHYSICAL_TYPES.has(port.if_type)
 
 export function portPath(deviceId: string, portId: string, tab?: string) {
   return `/devices/${deviceId}/ports/${portId}${tab ? `?tab=${tab}` : ''}`

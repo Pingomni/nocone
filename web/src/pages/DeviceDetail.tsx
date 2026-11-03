@@ -34,6 +34,7 @@ const VLAN_COLUMNS = [
 ]
 
 function Facts({ d }: { d: Device }) {
+  const pingOnly = d.snmp_version === 'none'
   const rows: [string, React.ReactNode, boolean?][] = [
     ['Vendor', d.vendor || 'Generic SNMP device'],
     ['Type', d.device_type ? d.device_type.charAt(0).toUpperCase() + d.device_type.slice(1) : '–'],
@@ -41,18 +42,20 @@ function Facts({ d }: { d: Device }) {
     ['System name', d.sys_name || '–'],
     ['Location', d.sys_location || '–'],
     ['Contact', d.sys_contact || '–'],
-    ['Address', `${d.host}:${d.port}`, true],
-    ['Uptime', d.status === 'up' ? duration(d.uptime_s) : '–'],
-    ['Last restart', d.status === 'up' && d.uptime_s > 0 && d.last_polled_at ? new Date(new Date(d.last_polled_at).getTime() - d.uptime_s * 1000).toLocaleString() : '–'],
-    ['Polling', `SNMP v${d.snmp_version}, every ${d.poll_interval_s} s${d.collector_site ? `, from ${d.collector_site}` : ''}`],
+    ['Address', pingOnly ? d.host : `${d.host}:${d.port}`, true],
+    ...(pingOnly ? [] : [['Uptime', d.status === 'up' ? duration(d.uptime_s) : '–']] as [string, React.ReactNode][]),
+    ['Last restart', !pingOnly && d.status === 'up' && d.uptime_s > 0 && d.last_polled_at ? new Date(new Date(d.last_polled_at).getTime() - d.uptime_s * 1000).toLocaleString() : '–'],
+    ['Polling', `${pingOnly ? 'Ping' : `SNMP v${d.snmp_version}`}, every ${d.poll_interval_s} s${d.collector_site ? `, from ${d.collector_site}` : ''}`],
     ['Last polled', d.last_polled_at ? `${ago(d.last_polled_at)}, took ${d.last_poll_ms} ms` : 'Not yet'],
     ['Latency', d.latency_ms == null ? '–' : ms(d.latency_ms)],
   ]
+  // A ping tells us nothing about what the device is, so those rows would only say so.
+  const shown = pingOnly ? rows.filter(([label]) => ['Address', 'Polling', 'Last polled', 'Latency'].includes(label)) : rows
   return (
     <section className="panel">
       <h2 className="panel-title">About this device</h2>
       <dl className="device-facts">
-        {rows.map(([label, value, mono]) => <div key={label}><dt>{label}</dt><dd className={mono ? 'mono' : undefined}>{value}</dd></div>)}
+        {shown.map(([label, value, mono]) => <div key={label}><dt>{label}</dt><dd className={mono ? 'mono' : undefined}>{value}</dd></div>)}
       </dl>
     </section>
   )
@@ -125,7 +128,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     { key: 'overview', label: 'Overview', show: true },
     { key: 'graphs', label: 'Graphs', show: true },
     { key: 'health', label: 'Health', show: has(HEALTH_KINDS) },
-    { key: 'ports', label: `Ports (${count(portList.length)})`, show: true },
+    { key: 'ports', label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' },
     { key: 'vlans', label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
     { key: 'network', label: 'Routing and more', show: hasNetwork },
     { key: 'inventory', label: 'Inventory', show: has(INVENTORY_KINDS) },
@@ -178,7 +181,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
             <MiniGraph title="Latency" data={latency.data} fmt={ms} />
           </div>
           <div className="device-col">
-            <PortsPanel ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />
+            {portList.length > 0 && <PortsPanel ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
             <section className="panel">
               <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
               <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
@@ -196,7 +199,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
 
       {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
-      {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} />}
+      {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} canWrite={canWrite} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}

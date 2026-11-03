@@ -10,7 +10,7 @@ import { PeriodRow } from '../device/PeriodGraphs'
 import { api } from '../lib/api'
 import { ago, bits, speed } from '../lib/format'
 import { isPhysical, mentionsPort, packetRate, portState, PORT_STATE_LABEL, dataSize } from '../lib/ports'
-import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult } from '../lib/types'
+import { deviceName, type Alert, type Device, type DeletedPort, type DeviceEvent, type Entity, type Port, type RangeResult } from '../lib/types'
 import { AlertTable } from './Alerts'
 
 const BASE_TABS = [
@@ -41,11 +41,16 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const history = useQuery({ queryKey: ['device-alert-history', id], queryFn: () => api.get<Alert[]>(`/alerts/history?device=${id}`), refetchInterval: 60_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`/devices/${id}/events`), refetchInterval: 30_000 })
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`/devices/${id}/entities`), refetchInterval: 60_000 })
-  const port = ports.data?.find(p => p.id === portId)
+  const live = ports.data?.find(p => p.id === portId)
+  const removed = useQuery({ queryKey: ['deleted-ports', id], enabled: !!ports.data && !live, queryFn: () => api.get<DeletedPort[]>(`/devices/${id}/ports/deleted`) })
+  const gone = live ? undefined : removed.data?.find(p => p.id === portId)
+  // A port that has gone still has its graphs, so it gets the same page with what's still known.
+  const port: Port | undefined = live ?? (gone && { ...gone, admin_up: false, oper_up: false, in_bps: 0, out_bps: 0, in_errors: 0, out_errors: 0, in_pps: 0, out_pps: 0, last_change_at: gone.deleted_at })
   usePageTitle(port ? port.name : 'Port')
   if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
   if (ports.isError) return <div className="notice" role="alert">{ports.error.message}</div>
   if (!device.data || !ports.data) return <p role="status">Loading…</p>
+  if (!live && removed.isPending) return <p role="status">Loading…</p>
   if (!port) return <div className="card empty"><h2>This port no longer exists</h2><p>It may have been removed from the device.</p><Link className="btn" to={`/devices/${id}?tab=ports`}>Back to the device's ports</Link></div>
   const state = portState(port)
   const mine = (kind: string) => (entities.data ?? []).filter(e => e.kind === kind && onPort(e, port.name))
@@ -54,7 +59,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const fdb = mine('fdb')
   const neighbours = mine('neighbour')
   const TABS = [
-    ...BASE_TABS,
+    ...BASE_TABS.filter(t => !gone || t.key !== 'live'),
     ...(addresses.length ? [{ key: 'addresses', label: 'IP addresses' }] : []),
     ...(arp.length ? [{ key: 'arp', label: 'ARP' }] : []),
     ...(fdb.length ? [{ key: 'fdb', label: 'MAC addresses' }] : []),
@@ -80,7 +85,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
           <h1>{port.name || `#${port.if_index}`}</h1>
           {port.alias && <p>{port.alias}</p>}
           <div className="port-hero-tags">
-            <Status kind={state === 'up' ? 'good' : state === 'down' ? 'critical' : 'off'}>{PORT_STATE_LABEL[state]}</Status>
+            {gone ? <Status kind="off">Removed</Status> : <Status kind={state === 'up' ? 'good' : state === 'down' ? 'critical' : 'off'}>{PORT_STATE_LABEL[state]}</Status>}
             <span className="addr-type">{isPhysical(port) ? 'Physical' : 'Virtual'}</span>
           </div>
         </div>
@@ -94,6 +99,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
           <div><dt>Last change</dt><dd title={port.last_change_at ? new Date(port.last_change_at).toLocaleString() : undefined}>{port.last_change_at ? ago(port.last_change_at) : 'Not recently'}</dd></div>
         </dl>
       </header>
+      {gone && <div className="warn" role="status" style={{ marginBottom: 12 }}>This port went from the device on {new Date(gone.deleted_at).toLocaleString()}. Its history is below, and it carries on if the port returns under the same name.</div>}
       <nav className="device-tabs" aria-label="Port sections">
         {TABS.map(t => {
           const count = t.key === 'alerts' ? openAlerts.length : 0

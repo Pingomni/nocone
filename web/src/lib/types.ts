@@ -56,6 +56,19 @@ export interface Device {
   ports_down: number
 }
 
+export interface DeletedPort {
+  id: string
+  device_id: string
+  if_index: number
+  name: string
+  alias: string
+  if_type: number
+  speed_bps: number
+  mac: string
+  mtu: number
+  deleted_at: string
+}
+
 export interface Port {
   id: string
   device_id: string

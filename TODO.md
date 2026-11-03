@@ -155,6 +155,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Device sections: each measure across 6 hours, a day, a week and a month with now, average and maximum. Ports with basic and detail views, small graphs, state filters and search, plus IP addresses, ARP, FDB, neighbours and VLANs. A year's view needs longer retention than the default 30 days
 - [x] Each port has its own page with traffic, packets and errors over four periods, a real-time view read straight from the device, and its alerts and events. Real-time readings are shared and taken at most about once a second
 - [x] Connections page from port descriptions (customers, transit, peering, core, servers), Locations page, device notes, network stats graphs, and each port's addresses, ARP, MAC addresses and neighbours. The rest of the comparison with Observium is in [docs/observium-gap.md](docs/observium-gap.md)
+- [x] Ports that go from a device are kept for 90 days, with their graphs, and a port returning under its name carries on with its history. Ping-only hosts for equipment without SNMP
 - [~] Vendor logos kept in the app for 17 brands, shown on the device page, device list and device support page. Arista, Aruba, Extreme, HPE, Microsoft and APC have none, so they show an initial. 👤 Needs the lawyer's view before release
 
 ### Alerting

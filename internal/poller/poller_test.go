@@ -798,3 +798,144 @@ func (p *Poller) forgetSpecs(deviceID string) {
 	defer p.collector.mu.Unlock()
 	delete(p.collector.lastRun, deviceID)
 }
+
+func TestGonePortsKeepTheirIdentity(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.93", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	now := time.Now()
+	poll := func(ports ...PortData) {
+		t.Helper()
+		now = now.Add(time.Minute)
+		if err := p.store(ctx, job, DeviceData{SysName: "r", UptimeSec: 1000, Ports: ports}, now, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idOf := func(name string) string {
+		t.Helper()
+		list, err := store.Ports(ctx, user.TenantID, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, port := range list {
+			if port.Name == name {
+				return port.ID
+			}
+		}
+		return ""
+	}
+	removed := func() map[string]string {
+		t.Helper()
+		list, err := store.DeletedPorts(ctx, user.TenantID, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, port := range list {
+			out[port.Name] = port.ID
+		}
+		return out
+	}
+	ether := func(index int, name string) PortData {
+		return PortData{Index: index, Name: name, Type: 6, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: true}
+	}
+	ppp := func(index int, name string) PortData {
+		return PortData{Index: index, Name: name, Type: ifTypePPP, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: true}
+	}
+
+	poll(ether(1, "ether1"), ppp(10, "<pppoe-anna>"))
+	anna := idOf("<pppoe-anna>")
+	if anna == "" || len(removed()) != 0 {
+		t.Fatalf("start: %q %v", anna, removed())
+	}
+
+	// A session ends, so it moves to the list and keeps its ID.
+	poll(ether(1, "ether1"))
+	if idOf("<pppoe-anna>") != "" || removed()["<pppoe-anna>"] != anna {
+		t.Fatalf("after leaving: %v", removed())
+	}
+
+	// It returns on another number, and carries on with its own history.
+	poll(ether(1, "ether1"), ppp(22, "<pppoe-anna>"))
+	if idOf("<pppoe-anna>") != anna || len(removed()) != 0 {
+		t.Fatalf("after returning: %q, want %q, %v", idOf("<pppoe-anna>"), anna, removed())
+	}
+
+	// Someone else connects on that number: they get a new history, and Anna's isn't touched.
+	poll(ether(1, "ether1"), ppp(22, "<pppoe-bea>"))
+	bea := idOf("<pppoe-bea>")
+	if bea == "" || bea == anna || removed()["<pppoe-anna>"] != anna {
+		t.Fatalf("reused number: bea %q, anna %q, %v", bea, anna, removed())
+	}
+
+	// And when they swap, each gets their own back.
+	poll(ether(1, "ether1"), ppp(22, "<pppoe-anna>"))
+	if idOf("<pppoe-anna>") != anna || removed()["<pppoe-bea>"] != bea {
+		t.Fatalf("swap: %q, %v", idOf("<pppoe-anna>"), removed())
+	}
+
+	// Renaming a physical port in place is still the same port.
+	etherID := idOf("ether1")
+	poll(ether(1, "WAN"), ppp(22, "<pppoe-anna>"))
+	if idOf("WAN") != etherID || removed()["ether1"] != "" {
+		t.Fatalf("rename: %q, want %q, %v", idOf("WAN"), etherID, removed())
+	}
+
+	// Two ports swapping numbers stay themselves.
+	poll(ether(1, "WAN"), ether(2, "LAN"), ppp(22, "<pppoe-anna>"))
+	lan := idOf("LAN")
+	poll(ether(2, "WAN"), ether(1, "LAN"), ppp(22, "<pppoe-anna>"))
+	if idOf("WAN") != etherID || idOf("LAN") != lan {
+		t.Fatalf("swapped numbers: %q %q", idOf("WAN"), idOf("LAN"))
+	}
+}
+
+func TestPingOnlyHosts(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	creds := snmp.Credentials{Version: snmp.VersionNone}
+	reachable, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: creds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreachable, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.94", Port: 161, PollInterval: 60, SNMP: creds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &captureWriter{}
+	p := New(pool, box, writer, Options{Timeout: 300 * time.Millisecond, Retries: 0})
+	for _, id := range []string{reachable.ID, unreachable.ID} {
+		job, err := p.LoadJob(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Poll(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	up, err := store.Get(ctx, user.TenantID, reachable.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Status != "up" || up.LatencyMs == nil || up.SNMPVersion != "none" {
+		t.Errorf("reachable: %+v", up)
+	}
+	down, err := store.Get(ctx, user.TenantID, unreachable.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if down.Status != "down" {
+		t.Errorf("unreachable: %s", down.Status)
+	}
+	if _, err := Test(ctx, "127.0.0.1", 161, creds); err != nil {
+		t.Errorf("test of a reachable host: %v", err)
+	}
+	if _, err := Test(ctx, "192.0.2.94", 161, creds); err == nil {
+		t.Error("test of an unreachable host should fail")
+	}
+}

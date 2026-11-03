@@ -18,8 +18,8 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 | Network stats: IP, TCP, UDP, ICMP, SNMP | Yes | |
 | IPv6 traffic per port | No | 1 |
 | Separate unicast, multicast and broadcast graphs | No, added together | 2 |
-| Deleted ports kept with their history | No, removed when they disappear | 1 |
-| Ping-only hosts | No, SNMP is needed | 1 |
+| Deleted ports kept with their history | Yes, for 90 days, and a port that returns carries on | |
+| Ping-only hosts | Yes | |
 | Poller log and per-module timing | Partly, whole poll time only | 2 |
 | Port type page, across devices | No | 3 |
 | MAC accounting | No | 3 |

@@ -20,11 +20,13 @@ type Retention struct {
 	Alerts        time.Duration
 	Notifications time.Duration
 	Discovery     time.Duration
+	// DeletedPorts is how long a port that's gone stays listed, and can return to its history.
+	DeletedPorts time.Duration
 }
 
 // Default keeps a year of history and three months of delivery records.
 func Default() Retention {
-	return Retention{Events: 365 * 24 * time.Hour, Alerts: 365 * 24 * time.Hour, Notifications: 90 * 24 * time.Hour, Discovery: 90 * 24 * time.Hour}
+	return Retention{Events: 365 * 24 * time.Hour, Alerts: 365 * 24 * time.Hour, Notifications: 90 * 24 * time.Hour, Discovery: 90 * 24 * time.Hour, DeletedPorts: 90 * 24 * time.Hour}
 }
 
 // Run cleans up once an hour until ctx is cancelled.
@@ -66,6 +68,7 @@ func Clean(ctx context.Context, pool *pgxpool.Pool, r Retention, now time.Time) 
 			age   time.Duration
 		}{
 			{`DELETE FROM notifications WHERE created_at < $1 AND (sent_at IS NOT NULL OR failed_at IS NOT NULL)`, r.Notifications},
+			{`DELETE FROM deleted_ports WHERE deleted_at < $1`, r.DeletedPorts},
 			{`DELETE FROM discovery_jobs WHERE status <> 'running' AND started_at < $1`, r.Discovery},
 		}
 		for _, step := range steps {

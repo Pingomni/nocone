@@ -541,7 +541,7 @@ func keepPortIdentity(ctx context.Context, tx pgx.Tx, deviceID string, ports []P
 	}
 	// Whatever still holds a target index is a stale row for a port that's gone.
 	for _, m := range moves {
-		if _, err := tx.Exec(ctx, `DELETE FROM ports WHERE device_id = $1 AND if_index = $2`, deviceID, m.target); err != nil {
+		if err := archivePorts(ctx, tx, `device_id = $1 AND if_index = $2`, deviceID, m.target); err != nil {
 			return err
 		}
 	}
@@ -549,6 +549,89 @@ func keepPortIdentity(ctx context.Context, tx pgx.Tx, deviceID string, ports []P
 		if _, err := tx.Exec(ctx, `UPDATE ports SET if_index = $2 WHERE id = $1`, m.id, m.target); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ifTypePPP is a PPP session, which comes and goes, and whose interface number gets reused by others.
+const ifTypePPP = 23
+
+// archivePorts moves ports that have gone into deleted_ports, keeping their IDs and so their graphs.
+// Only poll code calls this, and condition is written here rather than taken from any input.
+func archivePorts(ctx context.Context, tx pgx.Tx, condition string, args ...any) error {
+	_, err := tx.Exec(ctx, `
+		WITH gone AS (DELETE FROM ports WHERE `+condition+` RETURNING id, tenant_id, device_id, if_index, name, alias, if_type, speed_bps, mac, mtu)
+		INSERT INTO deleted_ports (id, tenant_id, device_id, if_index, name, alias, if_type, speed_bps, mac, mtu)
+		SELECT id, tenant_id, device_id, if_index, name, alias, if_type, speed_bps, mac, mtu FROM gone
+		ON CONFLICT (id) DO UPDATE SET if_index = EXCLUDED.if_index, name = EXCLUDED.name, alias = EXCLUDED.alias, deleted_at = now()`, args...)
+	return err
+}
+
+// revivePorts gives a returning port its old ID back before the upsert, so that its history carries
+// on. It also stops a port inheriting another's history through a reused interface number. A number
+// held under another name normally means the port was renamed, which keeps its history, but not if
+// the new name is a port seen before, or a PPP session, as those numbers belong to whoever connects.
+func revivePorts(ctx context.Context, tx pgx.Tx, job Job, ports []PortData, keys map[int]string) error {
+	rows, err := tx.Query(ctx, `SELECT id::text, name FROM (
+		SELECT DISTINCT ON (name) id, name, deleted_at FROM deleted_ports WHERE device_id = $1 ORDER BY name, deleted_at DESC) latest`, job.ID)
+	if err != nil {
+		return err
+	}
+	removed := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		removed[name] = id
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, `SELECT if_index, name FROM ports WHERE device_id = $1`, job.ID)
+	if err != nil {
+		return err
+	}
+	holders := map[int]string{}
+	live := map[string]bool{}
+	for rows.Next() {
+		var index int
+		var name string
+		if err := rows.Scan(&index, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		holders[index] = name
+		live[name] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, port := range ports {
+		if !strings.HasPrefix(keys[port.Index], "name:") || live[port.Name] {
+			continue
+		}
+		oldID, seenBefore := removed[port.Name]
+		if holder, held := holders[port.Index]; held && (seenBefore || port.Type == ifTypePPP) {
+			if err := archivePorts(ctx, tx, `device_id = $1 AND if_index = $2`, job.ID, port.Index); err != nil {
+				return err
+			}
+			delete(live, holder)
+			delete(holders, port.Index)
+		}
+		if !seenBefore {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ports (id, tenant_id, device_id, if_index, name) VALUES ($1, $2, $3, $4, $5)`, oldID, job.TenantID, job.ID, port.Index, port.Name); err != nil {
+			return fmt.Errorf("bring back port %s: %w", port.Name, err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM deleted_ports WHERE id = $1`, oldID); err != nil {
+			return err
+		}
+		live[port.Name] = true
 	}
 	return nil
 }
@@ -674,6 +757,9 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		if err := keepPortIdentity(ctx, tx, job.ID, data.Ports, keys); err != nil {
 			return err
 		}
+		if err := revivePorts(ctx, tx, job, data.Ports, keys); err != nil {
+			return err
+		}
 		batch := &pgx.Batch{}
 		indexes := make([]int32, 0, len(data.Ports))
 		for _, port := range data.Ports {
@@ -703,7 +789,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM ports WHERE device_id = $1 AND NOT (if_index = ANY($2))`, job.ID, indexes); err != nil {
+		if err := archivePorts(ctx, tx, `device_id = $1 AND NOT (if_index = ANY($2))`, job.ID, indexes); err != nil {
 			return err
 		}
 		hours := &pgx.Batch{}
@@ -890,6 +976,12 @@ func (p *Poller) setFailed(ctx context.Context, job Job, status, severity, event
 
 // Test checks that a device answers with the given credentials, before it is saved.
 func Test(ctx context.Context, host string, port int, creds snmp.Credentials) (string, error) {
+	if creds.Version == snmp.VersionNone {
+		if up, _ := Probe(ctx, host); !up {
+			return "", errors.New("no answer to ping")
+		}
+		return "", nil
+	}
 	client, err := snmp.Dial(ctx, host, port, creds, snmp.Options{Timeout: 3 * time.Second, Retries: 1})
 	if err != nil {
 		return "", err

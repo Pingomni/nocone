@@ -17,7 +17,7 @@ function DeviceForm({ existing }: { existing?: Device }) {
   const [parent, setParent] = useState(existing?.parent_id ?? '')
   const [site, setSite] = useState(existing?.collector_site ?? '')
   const candidates = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: !!existing })
-  const [version, setVersion] = useState<'1' | '2c' | '3'>(existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
+  const [version, setVersion] = useState<'1' | '2c' | '3' | 'none'>(existing?.snmp_version === 'none' ? 'none' : existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
   const [community, setCommunity] = useState('')
   const [username, setUsername] = useState('')
   const [authProto, setAuthProto] = useState('SHA256')
@@ -37,7 +37,7 @@ function DeviceForm({ existing }: { existing?: Device }) {
         force,
         collector_site: site,
         parent_id: existing ? parent || null : undefined,
-        snmp: !replaceCreds ? undefined : version !== '3'
+        snmp: !replaceCreds ? undefined : version === 'none' ? { version } : version !== '3'
           ? { version, community }
           : { version, username, auth_proto: authProto, auth_pass: authPass, priv_proto: privProto, priv_pass: privProto ? privPass : '' },
       }
@@ -68,7 +68,7 @@ function DeviceForm({ existing }: { existing?: Device }) {
         {error && <div className="flash" role="alert">{error}</div>}
         <div className="row">
           <label className="field">IP address or hostname<input className="input" required autoFocus spellCheck={false} autoCapitalize="none" placeholder="10.0.0.1" value={host} onChange={e => setHost(e.target.value)} /></label>
-          <label className="field">SNMP port<input className="input" required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)} /></label>
+          <label className="field" hidden={version === 'none'} style={version === 'none' ? { display: 'none' } : undefined}>SNMP port<input className="input" required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)} /></label>
         </div>
         <div className="row">
           <label className="field">Name <span className="hint">Optional. Uses the device's own name if empty.</span><input className="input" maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
@@ -90,14 +90,17 @@ function DeviceForm({ existing }: { existing?: Device }) {
         )}
         {replaceCreds && (
           <>
-            <label className="field">SNMP version
-              <select className="input" value={version} onChange={e => setVersion(e.target.value as '1' | '2c' | '3')}>
-                <option value="2c">v2c</option>
-                <option value="1">v1</option>
-                <option value="3">v3</option>
+            <label className="field">Monitor with
+              <select className="input" value={version} onChange={e => setVersion(e.target.value as '1' | '2c' | '3' | 'none')}>
+                <option value="2c">SNMP v2c</option>
+                <option value="1">SNMP v1</option>
+                <option value="3">SNMP v3</option>
+                <option value="none">Ping only, for equipment without SNMP</option>
               </select>
             </label>
-            {version !== '3' ? (
+            {version === 'none' ? (
+              <p className="dim" style={{ margin: 0 }}>You'll get up or down, availability and latency, but no ports or health data.</p>
+            ) : version !== '3' ? (
               <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>
             ) : (
               <>
