@@ -171,18 +171,31 @@ func (r *Resolver) lookup(ctx context.Context, ip string) (deviceRef, bool) {
 	}
 	table := map[string]deviceRef{}
 	err := db.AsSystem(ctx, r.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT host, tenant_id::text, id::text FROM devices`)
+		rows, err := tx.Query(ctx, `SELECT host, tenant_id::text, id::text FROM devices ORDER BY id`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
+		ambiguous := map[string]bool{}
 		for rows.Next() {
 			var host string
 			var d deviceRef
 			if err := rows.Scan(&host, &d.tenantID, &d.deviceID); err != nil {
 				return err
 			}
+			if existing, seen := table[host]; seen {
+				// Tenants can use overlapping private addresses. A message from such an address
+				// can't be attributed safely, and guessing could show it to the wrong customer.
+				if existing.tenantID != d.tenantID {
+					ambiguous[host] = true
+				}
+				continue
+			}
 			table[host] = d
+		}
+		for host := range ambiguous {
+			delete(table, host)
+			slog.Warn("ignoring syslog and traps from an address used by several tenants", "address", host)
 		}
 		return rows.Err()
 	})

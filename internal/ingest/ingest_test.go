@@ -188,6 +188,36 @@ func TestSyslogDropsUnknownSources(t *testing.T) {
 	}
 }
 
+func TestAddressSharedByTenantsIsNotAttributed(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := auth.CreateUser(ctx, f.pool, "Beta", "beta-admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := auth.NewService(f.pool, f.box, time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, _, err := svc.Login(ctx, "beta-admin", "correct horse battery", auth.Client{IP: "192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSyslog(f.pool, NewResolver(f.pool))
+	s.accept(ctx, "127.0.0.1", []byte("<14>before sharing"), time.Now())
+	if len(s.queue) != 1 {
+		t.Fatalf("a sole owner's message should be accepted, queued %d", len(s.queue))
+	}
+	<-s.queue
+	if _, err := device.NewStore(f.pool, f.box).Add(ctx, beta, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	fresh := NewSyslog(f.pool, NewResolver(f.pool))
+	fresh.accept(ctx, "127.0.0.1", []byte("<14>which tenant is this for?"), time.Now())
+	if len(fresh.queue) != 0 || fresh.Unknown.Load() != 1 {
+		t.Fatalf("a shared address was attributed: queued=%d unknown=%d", len(fresh.queue), fresh.Unknown.Load())
+	}
+}
+
 func TestOldSyslogPartitionsAreDropped(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
