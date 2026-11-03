@@ -126,6 +126,7 @@ export function PortDetail({ canAck, canWrite }: { canAck: boolean; canWrite: bo
             <span className="addr-type">{isPhysical(port) ? 'Physical' : 'Virtual'}</span>
             {port.has_ipv6 && <span className="addr-type">IPv6</span>}
             {port.ignored && <span className="addr-type">Alerts off</span>}
+            {canWrite && live && <Link className="btn small" to={`/bills/new?port=${port.id}&device=${id}`}>Create bill</Link>}
             {canWrite && live && <button type="button" className="btn small" disabled={ignore.isPending} onClick={() => ignore.mutate(!port.ignored)}>{port.ignored ? 'Turn alerts on' : 'Turn alerts off'}</button>}
             {port.promiscuous && <span className="addr-type">Promiscuous</span>}
           </div>

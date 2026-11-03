@@ -16,6 +16,7 @@ import { Discovery, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { CheckerDetail, CheckerEditor } from './pages/AlertCheckers'
+import { BillDetail, BillForm, Bills } from './pages/Bills'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
@@ -81,6 +82,10 @@ export default function App() {
         <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
+        <Route path="/bills" element={<Bills canWrite={canManage} />} />
+        <Route path="/bills/new" element={canManage ? <BillForm /> : <Navigate to="/bills" replace />} />
+        <Route path="/bills/:id/edit" element={canManage ? <BillForm /> : <Navigate to="/bills" replace />} />
+        <Route path="/bills/:id" element={<BillDetail canWrite={canManage} />} />
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/log" element={<AlertLogPage isAdmin={isAdmin} />} />

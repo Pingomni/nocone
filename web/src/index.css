@@ -628,3 +628,16 @@ select.silence{margin-left:6px}
 .alert-actions{display:flex;justify-content:flex-end;align-items:center;gap:4px}
 .icon-button{display:inline-flex;padding:4px;border:0;border-radius:6px;background:transparent;color:var(--ink2);cursor:pointer}
 .icon-button:hover{background:var(--ring);color:var(--ink)}
+
+.bill-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px;margin:0}
+.bill-summary dt{font-size:11px;color:var(--ink2)}
+.bill-summary dd{margin:1px 0 0;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.bill-summary dd small{display:block;font-weight:400;font-size:12px;color:var(--ink2)}
+.bill-chart{height:280px}
+.bill-over{color:var(--danger);font-weight:600}
+.bill-ports{display:grid;gap:6px}
+.bill-port-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bill-port-row .input{width:auto;flex:1 1 200px;max-width:340px}
+.bill-form{display:grid;gap:12px;max-width:860px}
+.bill-used{display:flex;align-items:center;gap:8px;min-width:150px}
+.bill-used .meter{flex:1}

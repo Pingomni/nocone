@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Bell, BellRing, Cable, ChartColumn, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Receipt, Activity, Bell, BellRing, Cable, ChartColumn, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
@@ -98,6 +98,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     { to: '/connections', label: 'Connections', icon: Cable },
     { to: '/locations', label: 'Locations', icon: MapPin },
     { to: '/services', label: 'Services', icon: Globe },
+    { to: '/bills', label: 'Traffic accounting', icon: Receipt },
     ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device', icon: Plus }, { to: '/devices/discover', label: 'Discover devices', icon: Radar }] : []),
   ]
   return (

@@ -385,3 +385,47 @@ export interface ServiceCheck {
 }
 
 export const deviceName = (d: Device) => d.display_name || d.sys_name || d.host
+
+export interface Bill {
+  id: string
+  name: string
+  kind: 'cdr' | 'quota'
+  basis: 'max' | 'sum'
+  commit_bps: number
+  quota_bytes: number
+  billing_day: number
+  customer_id: string
+  reference: string
+  notes: string
+  created_at: string
+  last_sample_at: string | null
+  port_ids: string[]
+  ports?: { id: string; device_id: string; device_name: string; name: string; alias: string; removed: boolean }[]
+  period_start: string
+  period_end: string
+  usage: { in_95_bps: number; out_95_bps: number; rate_95_bps: number; in_bytes: number; out_bytes: number; samples: number }
+  used_percent: number
+  over_bps: number
+  over_bytes: number
+  expected_samples: number
+  expected_so_far: number
+}
+
+export interface BillPeriod {
+  id: string
+  kind: 'cdr' | 'quota'
+  basis: 'max' | 'sum'
+  commit_bps: number
+  quota_bytes: number
+  in_95_bps: number
+  out_95_bps: number
+  rate_95_bps: number
+  in_bytes: number
+  out_bytes: number
+  samples: number
+  period_start: string
+  period_end: string
+  over_bps: number
+  over_bytes: number
+  expected_samples: number
+}

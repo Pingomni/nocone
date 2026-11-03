@@ -62,7 +62,7 @@ Observium's device and port pages, checked against its page files, and where eac
 | Device edit: alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
 | Port: Graphs, Real time, Sensors, ARP, FDB, QoS, Alerts, Alert Log, Eventlog | The same |
 | Port: VLANs, Data | The same |
-| Port: Create Bill | No, bills aren't built |
+| Port: Create Bill | Yes |
 | Port: CoS queues, ADSL, PAgP, MAC Accounting, ATM VPs | No |
 
 ## Logs
@@ -103,7 +103,7 @@ Observium's device and port pages, checked against its page files, and where eac
 | Feature | NOCOne | Priority |
 |---|---|---|
 | 95th percentile report | Yes | |
-| Saved bills with ports, quota and history | No | 1 |
+| Saved bills: 95th percentile or quota, several ports, billing day, history that keeps its terms | Yes. Observium keeps this to its paid edition, so this is built from its form and our own design | |
 | Power billing | No | 3 |
 
 ## Grouping

@@ -157,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 			s.accountRoutes(r)
 			s.deviceRoutes(r)
 			s.alertRoutes(r)
+			s.billRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "Not found.")

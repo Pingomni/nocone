@@ -1276,3 +1276,73 @@ func TestCheckersOverTheAPIStayInTenant(t *testing.T) {
 		t.Errorf("another tenant's ports in a test: %d %s", status, body)
 	}
 }
+
+func TestBillsOverTheAPIStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.108","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	var tenant, port string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM bills`); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name) VALUES ($1, $2, 1, 'bill1') RETURNING id::text`, tenant, id).Scan(&port)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := `{"name":"Acme","kind":"cdr","commit_bps":100000000,"billing_day":1,"customer_id":"C-1","port_ids":["` + port + `"]}`
+	if status, _ := call(t, http.MethodPost, base+"/bills", `{"name":"","kind":"cdr","commit_bps":1,"billing_day":1,"port_ids":["`+port+`"]}`, admin); status != http.StatusBadRequest {
+		t.Errorf("no name: %d", status)
+	}
+	status, body = call(t, http.MethodPost, base+"/bills", input, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("create %d %s", status, body)
+	}
+	bill := body[strings.Index(body, `"id":"`)+6:]
+	bill = bill[:strings.Index(bill, `"`)]
+	if status, body := call(t, http.MethodGet, base+"/bills", "", admin); status != http.StatusOK || !strings.Contains(body, `"Acme"`) || !strings.Contains(body, `"period_start"`) {
+		t.Errorf("list %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodGet, base+"/bills/"+bill, "", admin); status != http.StatusOK || !strings.Contains(body, `"bill1"`) || !strings.Contains(body, `"periods":[]`) {
+		t.Errorf("get %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodGet, base+"/bills/"+bill+"/samples", "", admin); status != http.StatusOK || !strings.Contains(body, `"95th in"`) {
+		t.Errorf("samples %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/bills/"+bill+"/samples?at=nonsense", "", admin); status != http.StatusBadRequest {
+		t.Errorf("bad time: %d", status)
+	}
+	if err := auth.CreateUser(ctx, pool, "Bills other", "bills-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "bills-other", "correct horse battery")
+	if _, body := call(t, http.MethodGet, base+"/bills", "", other); strings.Contains(body, "Acme") {
+		t.Errorf("another tenant's bills: %s", body)
+	}
+	for method, url := range map[string]string{http.MethodGet: base + "/bills/" + bill, http.MethodDelete: base + "/bills/" + bill} {
+		if status, _ := call(t, method, url, "", other); status != http.StatusNotFound {
+			t.Errorf("%s across tenants: %d", method, status)
+		}
+	}
+	if status, _ := call(t, http.MethodPut, base+"/bills/"+bill, input, other); status == http.StatusNoContent {
+		t.Error("changed another tenant's bill")
+	}
+	if status, _ := call(t, http.MethodPost, base+"/bills", input, other); status != http.StatusBadRequest {
+		t.Errorf("put another tenant's port on a bill: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/bills/"+bill, "", admin); status != http.StatusNoContent {
+		t.Errorf("delete: %d", status)
+	}
+}
