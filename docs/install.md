@@ -24,6 +24,10 @@ sudo -u nocone sh -c 'set -a; . /etc/nocone/nocone.env; nocone user create --use
 
 The last command prints a generated password once. **Back up `/etc/nocone/secret.key` separately:** without it, stored device credentials and two-factor secrets can't be read.
 
+## Install behind an existing nginx
+
+`deploy/install-public.sh DOMAIN PACKAGE.deb VICTORIA_METRICS_BINARY`, run as root, does all of the above on one server, using a local PostgreSQL. NOCOne and its metric store listen on loopback, and nginx serves the domain with a Let's Encrypt certificate. The script doesn't change other nginx sites. Syslog, trap and flow listeners stay off until you open them to your network equipment only. Tested on Ubuntu 24.04 on 2026-11-03.
+
 ## Back up and restore
 
 Backups need a database role that bypasses row-level security, because the application's own role can't read tenant rows without a tenant set. A dump made with the application's role fails. Create the role once:

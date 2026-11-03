@@ -160,7 +160,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Templates for notification messages
 
 ### Release
-- [~] `.deb` built and inspected, but never installed, because that needs root. RPM, container and Compose files are written but have never run
+- [~] `.deb` installed and running in production at noc.pingomni.com with `deploy/install-public.sh`, behind nginx with a Let's Encrypt certificate. RPM, container and Compose files are written but have never run
 - [x] Install and upgrade docs
 - [x] Backup and restore, tested by restoring and signing in to the copy. Graph history restore isn't tested
 - [ ] 👤🔌 Pilot on a real network
