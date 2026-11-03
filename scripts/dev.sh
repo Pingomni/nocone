@@ -20,6 +20,7 @@ start() {
       echo "listen_addresses = '127.0.0.1'"
       echo "port = $PG_PORT"
       echo "unix_socket_directories = '$DEV/run'"
+      echo "jit = off" # the optional JIT library isn't part of this minimal install
     } >> "$DEV/pg/postgresql.conf"
     printf 'local all postgres trust\nhost all all 127.0.0.1/32 scram-sha-256\n' > "$DEV/pg/pg_hba.conf"
     NEW_DB=1
@@ -50,6 +51,9 @@ export NOCONE_VM_URL='http://127.0.0.1:$VM_PORT'
 export NOCONE_SECRET_KEY_FILE='$DEV/secret.key'
 export NOCONE_LISTEN='127.0.0.1:8080'
 export NOCONE_COOKIE_SECURE=false
+export NOCONE_SYSLOG_UDP='127.0.0.1:1514'
+export NOCONE_SYSLOG_TCP='127.0.0.1:1514'
+export NOCONE_TRAP_LISTEN='127.0.0.1:1162'
 ENV
   chmod 600 "$DEV/env"
   echo "Dev services running. Load settings with: source .dev/env"
