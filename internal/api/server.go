@@ -24,6 +24,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/buildinfo"
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
 	"github.com/Pingomni/nocone/internal/configbackup"
@@ -151,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/auth/me", s.handleMe)
+			r.Get("/version", s.handleVersion)
 			r.Post("/auth/logout", s.handleLogout)
 			s.accountRoutes(r)
 			s.deviceRoutes(r)
@@ -244,6 +246,11 @@ func (s *Server) finishSignIn(w http.ResponseWriter, user auth.User, token strin
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, userFrom(r.Context()))
+}
+
+// handleVersion is behind sign-in, so that strangers can't match this install against known bugs.
+func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"version": buildinfo.Version})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

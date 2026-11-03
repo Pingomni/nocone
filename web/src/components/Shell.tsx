@@ -74,6 +74,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   const [drawer, setDrawer] = useState(false)
   useEffect(() => { setDrawer(false) }, [location.pathname])
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
+  const version = useQuery({ queryKey: ['version'], queryFn: () => api.get<{ version: string }>('/version'), refetchInterval: 300_000 })
   const firing = alerts.data?.length ?? 0
   const isAdmin = user.role === 'admin'
   async function signOut() {
@@ -103,6 +104,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     <>
       <header className="top">
         <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
+        {version.data && <span className="brand-version" title="NOCOne version">{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
         <button type="button" className="menu-toggle" aria-expanded={drawer} aria-label="Menu" onClick={() => setDrawer(!drawer)}>
           <MenuIcon aria-hidden="true" />
         </button>

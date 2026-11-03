@@ -44,7 +44,7 @@ export function GraphsTab({ deviceId, isAdmin, entities }: { deviceId: string; i
           <PeriodRow title="Latency" path={metric('latency')} fmt={milliseconds} />
         </>
       )}
-      {active === 'traffic' && <PeriodRow title="Traffic, all ports" path={metric('traffic')} fmt={bits} area note="Traffic that crosses two devices counts twice" />}
+      {active === 'traffic' && <PeriodRow title="Traffic, all ports" path={metric('traffic')} fmt={bits} area mirror note="Traffic that crosses two devices counts twice" />}
       {active === 'processor' && <PeriodRow title="Average processor use" path={metric('cpu')} fmt={percent} yMax={100} area />}
       {active === 'netstats' && NETSTAT_GROUPS.map(group => {
         const ids = netstats.filter(e => e.name.startsWith(group.prefix)).map(e => e.id)

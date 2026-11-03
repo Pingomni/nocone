@@ -1110,3 +1110,15 @@ func TestPortFiltersFindTheRightPortsAndStayInTenant(t *testing.T) {
 		t.Errorf("another tenant's ports: %d %s", status, body)
 	}
 }
+
+func TestVersionIsShownOnlyAfterSignIn(t *testing.T) {
+	srv := testServerWith(t, func(_ *Server, _ *pgxpool.Pool) {})
+	base := srv.URL + "/api/v1/version"
+	if status, _ := call(t, http.MethodGet, base, "", nil); status != http.StatusUnauthorized {
+		t.Errorf("signed out: %d", status)
+	}
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if status, body := call(t, http.MethodGet, base, "", admin); status != http.StatusOK || !strings.Contains(body, `"version":"dev"`) {
+		t.Errorf("signed in: %d %s", status, body)
+	}
+}

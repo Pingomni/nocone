@@ -23,6 +23,8 @@ interface Props {
   bare?: boolean
   /** Fit the scale to the values rather than starting at zero, for readings like temperature. */
   fit?: boolean
+  /** Draws each "out" series below zero and fills them all, so in and out never cover each other. */
+  mirror?: boolean
 }
 
 function percentile95(values: (number | null)[]): number {
@@ -47,11 +49,14 @@ const lastKnown = (values: (number | null)[]) => {
   return null
 }
 
-function aligned(data: RangeResult): uPlot.AlignedData {
-  return [data.times, ...data.series.map(s => s.values)] as uPlot.AlignedData
+const isOutbound = (name: string) => /\bout(bound)?$/i.test(name)
+
+// Only the drawing is flipped: the legend, tooltip, table and CSV keep the real values.
+function aligned(data: RangeResult, mirror?: boolean): uPlot.AlignedData {
+  return [data.times, ...data.series.map(s => (mirror && isOutbound(s.name) ? s.values.map(v => (v == null ? v : -v)) : s.values))] as uPlot.AlignedData
 }
 
-export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit, emptyText }: Props) {
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit, emptyText, mirror }: Props) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -90,18 +95,23 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
           const pad = Math.max((max - min) * 0.15, Math.abs(max) * 0.02, 0.5)
           return [Math.max(min - pad, min >= 0 ? 0 : -Infinity), max + pad]
         }
+        if (mirror) {
+          const bottom = min < 0 ? (yMax ? -yMax : min * 1.1) : 0
+          return [bottom, yMax ?? (max > 0 ? max * 1.1 : bottom < 0 ? 0 : 1)]
+        }
         return [0, yMax ?? (max > 0 ? max * 1.1 : 1)]
       } } },
       axes: [
         { ...axis, grid: { show: false }, size: 28, space: 72, incrs: TIME_STEPS, values: (_u, vals, _i, _s, step) => vals.map(v => timeLabel(v, step)) },
-        { ...axis, size: 74, values: (_u, vals) => vals.map(tick ?? fmt) },
+        { ...axis, size: 74, values: (_u, vals) => vals.map(v => (tick ?? fmt)(mirror ? Math.abs(v) : v)) },
       ],
       series: [{}, ...current.series.map((s, i) => ({
         label: s.name,
         stroke: resolved[i],
-        width: 2,
+        width: mirror ? 1.5 : 2,
         spanGaps: false,
-        fill: area && i === 0 ? `${resolved[i]}1a` : undefined,
+        fill: mirror ? `${resolved[i]}55` : area && i === 0 ? `${resolved[i]}1a` : undefined,
+        fillTo: mirror ? () => 0 : undefined,
         points: { show: false },
       }))],
       hooks: {
@@ -124,7 +134,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
         }],
       },
     }
-    const u = new uPlot(opts, aligned(current), el)
+    const u = new uPlot(opts, aligned(current, mirror), el)
     plot.current = u
     const observer = new ResizeObserver(() => {
       if (el.clientWidth && el.clientHeight) u.setSize({ width: el.clientWidth, height: el.clientHeight })
@@ -138,10 +148,10 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
     }
     // Rebuilt for a new theme or series layout; new values go through setData below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, names, hasData, showTable, yMax, fit])
+  }, [theme, names, hasData, showTable, yMax, fit, mirror])
 
   useEffect(() => {
-    if (data && plot.current) plot.current.setData(aligned(data))
+    if (data && plot.current) plot.current.setData(aligned(data, mirror))
     showLatest()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])

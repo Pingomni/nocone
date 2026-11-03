@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/bin" "$STAGE/lib/systemd/system" "$STAGE/etc/nocone" "$ROOT/dist"
-CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w" -o "$STAGE/usr/bin/nocone" ./cmd/nocone
+CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w -X github.com/Pingomni/nocone/internal/buildinfo.Version=$VERSION" -o "$STAGE/usr/bin/nocone" ./cmd/nocone
 CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w" -o "$STAGE/usr/bin/nocone-agent" ./cmd/nocone-agent
 cp "$ROOT/deploy/systemd/nocone.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/systemd/nocone-collector.service" "$STAGE/lib/systemd/system/"

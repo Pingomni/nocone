@@ -115,6 +115,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
           <div className="port-hero-tags">
             {gone ? <Status kind="off">Removed</Status> : <Status kind={state === 'up' ? 'good' : state === 'down' ? 'critical' : 'off'}>{PORT_STATE_LABEL[state]}</Status>}
             <span className="addr-type">{isPhysical(port) ? 'Physical' : 'Virtual'}</span>
+            {port.has_ipv6 && <span className="addr-type">IPv6</span>}
             {port.promiscuous && <span className="addr-type">Promiscuous</span>}
           </div>
         </div>
@@ -140,14 +141,14 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
       </nav>
       {tab === 'graphs' && (
         <>
-          <PeriodRow title="Traffic" path={metric('traffic')} fmt={bits} area totals={dataSize} />
-          {port.has_ipv6 && <PeriodRow title="IPv6 traffic" path={metric('ipv6')} fmt={bits} area totals={dataSize} />}
-          <PeriodRow title="Unicast packets" path={metric('unicast')} fmt={packetRate} />
-          <PeriodRow title="Multicast and broadcast packets" path={metric('nonunicast')} fmt={packetRate} />
-          <PeriodRow title="Packet size" path={metric('pktsize')} fmt={bytesEach} note="Average" />
-          {port.speed_bps > 0 && <PeriodRow title="Use" path={metric('percent')} fmt={percentUse} note="Share of the port's speed" />}
-          <PeriodRow title="Errors" path={metric('errors')} fmt={errorRate} />
-          <PeriodRow title="Discards" path={metric('discards')} fmt={errorRate} />
+          <PeriodRow title="Traffic" path={metric('traffic')} fmt={bits} mirror totals={dataSize} />
+          <PeriodRow title="IPv6 traffic" path={metric('ipv6')} fmt={bits} mirror totals={dataSize} emptyText="No IPv6 traffic recorded." />
+          <PeriodRow title="Unicast packets" path={metric('unicast')} fmt={packetRate} mirror />
+          <PeriodRow title="Multicast and broadcast packets" path={metric('nonunicast')} fmt={packetRate} mirror />
+          <PeriodRow title="Packet size" path={metric('pktsize')} fmt={bytesEach} mirror note="Average" />
+          {port.speed_bps > 0 && <PeriodRow title="Use" path={metric('percent')} fmt={percentUse} mirror note="Share of the port's speed" />}
+          <PeriodRow title="Errors" path={metric('errors')} fmt={errorRate} mirror />
+          <PeriodRow title="Discards" path={metric('discards')} fmt={errorRate} mirror />
           {isPhysical(port) && <PeriodRow title="Ethernet errors" path={metric('ethernet')} fmt={errorRate} note="The types that happened most" emptyText="No Ethernet errors recorded." />}
           {fdb.length > 0 && <PeriodRow title="MAC addresses learned" path={metric('fdb')} fmt={whole} />}
         </>

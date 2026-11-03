@@ -25,6 +25,8 @@ paths:
     post: {summary: "End this session", responses: {'204': {description: Success}}}
   /auth/me:
     get: {summary: "The signed-in user", responses: {'200': {description: Success}}}
+  /version:
+    get: {summary: "The version of NOCOne this server is running", responses: {'200': {description: Success}}}
   /auth/options:
     get: {summary: "Which sign-in methods this server offers. Needs no sign-in", responses: {'200': {description: Success}}}
   /auth/oidc/start:

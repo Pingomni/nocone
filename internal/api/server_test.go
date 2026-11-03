@@ -45,7 +45,7 @@ func testServerWith(t *testing.T, configure func(*Server, *pgxpool.Pool)) *httpt
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, device_groups, collectors, roles, scim_groups CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, device_groups, collectors, roles, scim_groups, notification_channels, report_schedules CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {
