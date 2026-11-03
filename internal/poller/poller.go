@@ -41,6 +41,10 @@ const (
 	snmpDownReason    = "The device is online but didn't answer SNMP. Check its SNMP settings, credentials and any firewall."
 )
 
+// baselineWeight is how much each poll moves a port's running average. At one poll a minute,
+// this remembers roughly the last day.
+const baselineWeight = 0.001
+
 // maxPortSeries is a guard against one device flooding the metric store. Ports beyond it are
 // still listed with their current state, but keep no history.
 const maxPortSeries = 5000
@@ -583,16 +587,19 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		batch := &pgx.Batch{}
 		indexes := make([]int32, 0, len(data.Ports))
 		for _, port := range data.Ports {
-			rate := rates[port.Index]
+			rate, hasRate := rates[port.Index]
 			indexes = append(indexes, int32(port.Index))
 			batch.Queue(`
 				INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, updated_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
 				ON CONFLICT (device_id, if_index) DO UPDATE SET name = $4, alias = $5, if_type = $6, speed_bps = $7, admin_up = $8, oper_up = $9,
-					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, updated_at = now()
+					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, updated_at = now(),
+					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
+					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
+					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END
 				RETURNING id::text`,
 				job.TenantID, job.ID, port.Index, port.Name, port.Alias, port.Type, port.SpeedBps, port.AdminUp, port.OperUp,
-				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr)).
+				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight).
 				QueryRow(func(row pgx.Row) error {
 					var id string
 					if err := row.Scan(&id); err != nil {

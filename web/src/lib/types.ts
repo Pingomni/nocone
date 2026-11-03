@@ -1,3 +1,14 @@
+export interface ReportSchedule {
+  id: string
+  report: string
+  days: number
+  frequency: string
+  channel_id: string
+  next_run_at: string
+  last_run_at: string | null
+  last_error: string
+}
+
 export interface FlowTalker {
   src: string
   dst: string
@@ -143,7 +154,7 @@ export interface Alert {
   acked_by: string
 }
 
-export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed'
+export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed' | 'collector_offline' | 'port_anomaly'
 
 export interface AlertRule {
   id: string

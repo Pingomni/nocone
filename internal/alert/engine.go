@@ -180,6 +180,14 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	case "snmp_down":
 		query = `SELECT d.id::text, d.id::text, ` + deviceLabel + ` || ' is online but not answering SNMP'
 			FROM devices d WHERE d.status = 'snmp_down' AND NOT ` + behindFailure + ` AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "port_anomaly":
+		// Traffic far from this port's own usual level. It needs enough history to know what's usual, and a
+		// change too small to matter is ignored however rare it is. Daily patterns aren't modelled.
+		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' traffic is unusual: ' || round((GREATEST(p.in_bps, p.out_bps) / 1000000)::numeric, 1) || ' Mbps, usually about ' || round((p.baseline_mean / 1000000)::numeric, 1)
+			FROM ports p JOIN devices d ON d.id = p.device_id
+			WHERE d.status = 'up' AND p.baseline_samples >= 500 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			  AND abs(GREATEST(p.in_bps, p.out_bps) - p.baseline_mean) > $1 * sqrt(GREATEST(p.baseline_var, 0))
+			  AND abs(GREATEST(p.in_bps, p.out_bps) - p.baseline_mean) > GREATEST(1000000, p.speed_bps * 0.05)`
 	case "device_cpu":
 		query = `SELECT d.id::text, d.id::text, ` + deviceLabel + ` || ' CPU is at ' || round(d.cpu_percent::numeric, 0) || '%'
 			FROM devices d WHERE d.status = 'up' AND d.cpu_percent > $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`

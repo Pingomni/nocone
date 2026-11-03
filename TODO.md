@@ -74,7 +74,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Add `tenant_id` and row-level security to tenant-owned tables
 - [x] Permission checks and audit log for config changes
 - [x] goose migrations. sqlc was [decided against](docs/decisions/001-storage-and-messaging.md)
-- [~] Config validated at startup, from the environment only. No config file
+- [x] Config validated at startup, from a YAML file and the environment, with unknown settings refused
 - [~] Structured logging and Prometheus self-metrics done. OpenTelemetry tracing isn't
 - [x] Credential encryption with a key outside the database
 - [x] YAML profile schema: match rules, inheritance, metrics, states, provenance
@@ -152,7 +152,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Customisable personal dashboards
 
 ### Alerting
-- [~] State machine done, with 9 fixed rule kinds. Free-form `expr` rules were [decided against for now](docs/decisions/001-storage-and-messaging.md)
+- [~] State machine done, with 11 fixed rule kinds. Free-form `expr` rules were [decided against for now](docs/decisions/001-storage-and-messaging.md)
 - [x] Rule editor with preview
 - [x] Default rule set
 - [x] Maintenance windows, acknowledgements, dependency suppression, escalation
@@ -240,14 +240,14 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] Runbook and proposed service levels written. No LTS or support process, which are 👤 business decisions
 
 ### Security and compliance
-- [ ] External secret stores and KMS
+- [~] The encryption key can come from HashiCorp Vault or OpenBao, read at startup, tested against a stand-in. No cloud KMS, no key rotation without a restart, and device credentials still live in PostgreSQL, encrypted
 - [~] FIPS build documented, but not validated. Argon2id would need replacing for strict compliance
 - [x] Audit log export for SIEMs, as JSON lines that can resume
 - [ ] 👤 SOC 2 and ISO 27001 controls and readiness assessment
 
 ### Product
-- [~] Availability report with CSV and print-to-PDF. No scheduled delivery
-- [~] Capacity forecast report, a simple straight-line estimate. No anomaly alerts
+- [x] Availability, capacity and billing reports with CSV, print-to-PDF and scheduled email
+- [~] Capacity forecast, a straight-line estimate, and alerts on unusual port traffic from a running average. Daily and weekly patterns aren't modelled, so a port with a strong daily cycle needs a higher threshold
 - [~] PagerDuty, Slack, Splunk, ServiceNow, Jira and Kafka. Only Kafka tested against a real protocol (an in-process broker), the others against stand-ins. Jira adds a comment when resolved rather than closing the issue, because workflows differ
 
 **Exit:** not met.

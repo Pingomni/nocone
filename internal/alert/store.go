@@ -65,6 +65,10 @@ func (r *Rule) Validate() error {
 		if r.Pattern == "" || len(r.Pattern) > 200 {
 			return auth.FormError("Enter the text to match, up to 200 characters.")
 		}
+	case "port_anomaly":
+		if r.Threshold == nil || *r.Threshold < 2 || *r.Threshold > 20 {
+			return auth.FormError("Enter a sensitivity between 2 and 20. Lower numbers catch more, and 6 is a good start.")
+		}
 	case "device_cpu", "port_use":
 		if r.Threshold == nil || *r.Threshold <= 0 || *r.Threshold > 100 {
 			return auth.FormError("Enter a threshold between 1 and 100 percent.")

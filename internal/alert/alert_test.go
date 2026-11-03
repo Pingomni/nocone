@@ -3,6 +3,7 @@ package alert
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -950,5 +951,68 @@ func TestNewChannelSettingsAreChecked(t *testing.T) {
 		if err := c.cfg.Validate(c.kind); (err == nil) != c.ok {
 			t.Errorf("%s %+v: %v", c.kind, c.cfg, err)
 		}
+	}
+}
+
+func TestUnusualPortTrafficRaisesAnAlert(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.evaluate(t, start)
+	f.exec(t, `DELETE FROM alert_rules`)
+	f.exec(t, `INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity) VALUES ($1, 'Unusual', 'port_anomaly', 6, 0, 'warning')`, f.user.TenantID)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	insert := `INSERT INTO ports (tenant_id, device_id, if_index, name, speed_bps, admin_up, oper_up, in_bps, baseline_mean, baseline_var, baseline_samples) VALUES ($1, $2, $3, $4, 1000000000, true, true, $5, $6, $7, $8)`
+	mean, deviation := 100e6, 5e6
+	cases := []struct {
+		index   int
+		name    string
+		now     float64
+		samples int
+		fires   bool
+	}{
+		{1, "normal", 105e6, 1000, false},
+		{2, "spike", 400e6, 1000, true},
+		{3, "collapse", 1e6, 1000, true},
+		{4, "new port", 400e6, 10, false},
+	}
+	for _, c := range cases {
+		f.exec(t, insert, f.user.TenantID, f.device.ID, c.index, c.name, c.now, mean, deviation*deviation, c.samples)
+	}
+	// A rare change that's too small to matter: a quiet port going from nearly nothing to not much.
+	f.exec(t, insert, f.user.TenantID, f.device.ID, 5, "tiny", 200000.0, 1000.0, 100.0, 1000)
+	f.evaluate(t, start.Add(time.Second))
+	got := map[string]bool{}
+	for _, a := range f.firing(t) {
+		got[a.Message] = true
+	}
+	joined := fmt.Sprint(got)
+	for _, c := range cases {
+		if strings.Contains(joined, "port "+c.name+" ") != c.fires {
+			t.Errorf("%s: fires should be %v in %s", c.name, c.fires, joined)
+		}
+	}
+	if strings.Contains(joined, "tiny") {
+		t.Errorf("a tiny change raised an alert: %s", joined)
+	}
+	bad := -1.0
+	r := Rule{Name: "x", Kind: "port_anomaly", Threshold: &bad, Severity: "warning"}
+	if err := r.Validate(); err == nil {
+		t.Error("a nonsense sensitivity was accepted")
+	}
+}
+
+func TestSendReportAttachesAFile(t *testing.T) {
+	host, port, got := fakeSMTP(t)
+	cfg := ChannelConfig{SMTPHost: host, SMTPPort: port, From: "noc@example.net", To: "a@example.net"}
+	content := []byte("Device,Availability %\nCore,99.9\n")
+	if err := SendReport(context.Background(), cfg, "Report\r\nBcc: evil@example.net", "Attached.\n", "nocone-x.csv", content); err != nil {
+		t.Fatal(err)
+	}
+	mail := <-got
+	if !strings.Contains(mail, `filename="nocone-x.csv"`) || !strings.Contains(mail, base64.StdEncoding.EncodeToString(content)) {
+		t.Fatalf("mail %s", mail)
+	}
+	if strings.Contains(mail, "\r\nBcc:") {
+		t.Fatalf("a header was injected: %s", mail)
 	}
 }

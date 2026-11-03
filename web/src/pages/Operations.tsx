@@ -8,7 +8,7 @@ import { UPlotChart } from '../charts/UPlotChart'
 import { Card, Confirm, Events, Meter, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
-import type { Alert, Device, DeviceGroup, FleetEntity, LogEntry, Overview, RangeResult, ServiceCheck, TrapEntry } from '../lib/types'
+import type { Alert, Channel, Device, DeviceGroup, FleetEntity, LogEntry, Overview, RangeResult, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
 import { AlertTable } from './Alerts'
 
 const FLEET_TABS = [
@@ -286,7 +286,53 @@ const REPORTS = {
   billing: { label: 'Traffic billing', note: '95th percentile from 5-minute rates, as transit is commonly billed.' },
 } as const
 
-export function Reports() {
+// Mails a report to an email channel on a schedule. Administrators only, since channels are.
+function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: string }) {
+  const queryClient = useQueryClient()
+  const schedules = useQuery({ queryKey: ['report-schedules'], queryFn: () => api.get<ReportSchedule[]>('/report-schedules') })
+  const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<Channel[]>('/channels') })
+  const email = channels.data?.filter(c => c.kind === 'email') ?? []
+  const [frequency, setFrequency] = useState('weekly')
+  const [channel, setChannel] = useState('')
+  const [error, setError] = useState('')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['report-schedules'] })
+  const add = useMutation({
+    mutationFn: () => api.post('/report-schedules', { report: kind, days: Number(days), frequency, channel_id: channel || email[0]?.id }),
+    onSuccess: () => { setError(''); refresh() },
+    onError: e => setError(e.message),
+  })
+  const remove = useMutation({ mutationFn: (s: ReportSchedule) => api.delete(`/report-schedules/${s.id}`), onSuccess: refresh, onError: e => setError(e.message) })
+  return (
+    <Card className="print-hide" title="Send by email" note="Sent as a CSV file to an email notification channel.">
+      {error && <div className="flash" role="alert">{error}</div>}
+      {channels.data && email.length === 0 && <p className="dim">Add an email channel under Alerts first.</p>}
+      {!!schedules.data?.length && (
+        <div className="tbl"><table>
+          <thead><tr><th>Report</th><th>How often</th><th className="num">Period</th><th className="num">Next</th><th>Last result</th><th /></tr></thead>
+          <tbody>{schedules.data.map(s => (
+            <tr key={s.id}>
+              <td>{REPORTS[s.report as keyof typeof REPORTS]?.label ?? s.report}</td>
+              <td>{s.frequency}</td>
+              <td className="num">{s.days} days</td>
+              <td className="num nw">{new Date(s.next_run_at).toLocaleDateString()}</td>
+              <td>{s.last_error ? <Status kind="critical">{s.last_error}</Status> : s.last_run_at ? <Status kind="good">Sent</Status> : <span className="dim">Not yet sent</span>}</td>
+              <td className="table-actions"><button className="btn small" onClick={() => remove.mutate(s)}>Stop</button></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {email.length > 0 && (
+        <form className="row" style={{ marginTop: 12 }} onSubmit={e => { e.preventDefault(); add.mutate() }}>
+          <label className="field">How often<select className="input" value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
+          <label className="field">Send to<select className="input" value={channel} onChange={e => setChannel(e.target.value)}>{email.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <div className="form-actions"><button className="btn" disabled={add.isPending}>Schedule {REPORTS[kind].label.toLowerCase()}</button></div>
+        </form>
+      )}
+    </Card>
+  )
+}
+
+export function Reports({ isAdmin }: { isAdmin: boolean }) {
   usePageTitle('Reports')
   const [kind, setKind] = useState<keyof typeof REPORTS>('availability')
   const [days, setDays] = useState('30')
@@ -315,6 +361,7 @@ export function Reports() {
           </table></div>
         )}
       </section>
+      {isAdmin && <ReportSchedules kind={kind} days={days} />}
     </>
   )
 }

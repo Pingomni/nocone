@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -293,9 +294,42 @@ func sendEmail(ctx context.Context, cfg ChannelConfig, m Message) error {
 		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
 		strings.ReplaceAll(body, "\n", "\r\n")
+	return deliverMail(ctx, addr, auth, cfg.From, recipients, msg)
+}
+
+// SendReport mails a file, encoded so that its content can't break out of the message.
+func SendReport(ctx context.Context, cfg ChannelConfig, subject, body, filename string, content []byte) error {
+	port := cfg.SMTPPort
+	if port == 0 {
+		port = 587
+	}
+	var auth smtp.Auth
+	if cfg.Username != "" {
+		auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.SMTPHost)
+	}
+	recipients := strings.FieldsFunc(cfg.To, func(r rune) bool { return r == ',' || r == ';' || r == ' ' })
+	encoded := base64.StdEncoding.EncodeToString(content)
+	var lines strings.Builder
+	for len(encoded) > 76 {
+		lines.WriteString(encoded[:76] + "\r\n")
+		encoded = encoded[76:]
+	}
+	lines.WriteString(encoded)
+	const boundary = "nocone-report-boundary"
+	msg := "From: " + cfg.From + "\r\nTo: " + strings.Join(recipients, ", ") +
+		"\r\nSubject: " + mime.QEncoding.Encode("utf-8", sanitizeHeader(subject)) +
+		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) +
+		"\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n" +
+		"--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + strings.ReplaceAll(body, "\n", "\r\n") + "\r\n" +
+		"--" + boundary + "\r\nContent-Type: text/csv; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n" +
+		"Content-Disposition: attachment; filename=\"" + sanitizeHeader(filename) + "\"\r\n\r\n" + lines.String() + "\r\n--" + boundary + "--\r\n"
+	return deliverMail(ctx, net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(port)), auth, cfg.From, recipients, msg)
+}
+
+func deliverMail(ctx context.Context, addr string, auth smtp.Auth, from string, recipients []string, msg string) error {
 	// net/smtp has no context support, so cancellation is handled by running it aside.
 	done := make(chan error, 1)
-	go func() { done <- smtp.SendMail(addr, auth, cfg.From, recipients, []byte(msg)) }()
+	go func() { done <- smtp.SendMail(addr, auth, from, recipients, []byte(msg)) }()
 	select {
 	case err := <-done:
 		return err
@@ -439,6 +473,22 @@ func truncateError(s string) string {
 		return s[:300]
 	}
 	return s
+}
+
+// EmailChannel reads an email channel's settings, for sending something other than an alert.
+func (s *Store) EmailChannel(ctx context.Context, tenantID, id string) (ChannelConfig, error) {
+	var kind string
+	var sealed []byte
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT kind, config FROM notification_channels WHERE id = $1`, id).Scan(&kind, &sealed)
+	})
+	if err != nil {
+		return ChannelConfig{}, err
+	}
+	if kind != "email" {
+		return ChannelConfig{}, errors.New("that channel isn't an email channel")
+	}
+	return openChannelConfig(s.box, sealed, id)
 }
 
 func openChannelConfig(box *secret.Box, sealed []byte, channelID string) (ChannelConfig, error) {

@@ -91,6 +91,10 @@ paths:
   /platform/tenants:
     get: {summary: List tenants (platform administrators, browser session only), responses: {'200': {description: OK}}}
     post: {summary: Add a tenant and its first administrator (platform administrators, browser session only), responses: {'201': {description: Created}}}
+  /report-schedules:
+    get: {summary: Scheduled reports (administrators), responses: {'200': {description: OK}}}
+    post: {summary: Mail a report to an email channel on a schedule (administrators), responses: {'201': {description: Created}}}
+  /report-schedules/{scheduleID}: {delete: {summary: Stop a scheduled report (administrators), parameters: [{name: scheduleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Stopped}}}}
   /groups:
     get: {summary: Device groups (administrators), responses: {'200': {description: OK}}}
     post: {summary: Add a group (administrators), responses: {'204': {description: Created}}}

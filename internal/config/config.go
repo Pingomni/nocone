@@ -45,6 +45,9 @@ type Config struct {
 
 // Load reads settings from the environment and reports every problem at once.
 func Load() (Config, error) {
+	if err := applyFile(os.Getenv("NOCONE_CONFIG_FILE")); err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
 		DatabaseURL:     os.Getenv("NOCONE_DATABASE_URL"),
 		Listen:          envOr("NOCONE_LISTEN", "127.0.0.1:8080"),
@@ -159,6 +162,13 @@ func envOr(name, fallback string) string {
 // loadKey reads the 32-byte key that encrypts device credentials. It lives outside the database.
 func loadKey() ([]byte, error) {
 	encoded := os.Getenv("NOCONE_SECRET_KEY")
+	if address := os.Getenv("NOCONE_VAULT_ADDR"); address != "" {
+		value, err := readVaultKey(address, os.Getenv("NOCONE_VAULT_TOKEN_FILE"), os.Getenv("NOCONE_VAULT_KEY_PATH"))
+		if err != nil {
+			return nil, err
+		}
+		encoded = value
+	}
 	if path := os.Getenv("NOCONE_SECRET_KEY_FILE"); path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {

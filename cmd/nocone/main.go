@@ -227,6 +227,7 @@ func runServer(ctx context.Context) error {
 	apiServer.UseDiscovery(finder, library)
 	apiServer.UseChecks(checker)
 	apiServer.UseCollectors(collector.NewStore(pool, box, localPoller))
+	start(cfg.Roles["alerts"], func() { apiServer.RunSchedules(ctx) })
 	if cfg.LDAPURL != "" {
 		directory, err := auth.NewLDAP(authSvc, auth.LDAPConfig{
 			URL: cfg.LDAPURL, StartTLS: cfg.LDAPStartTLS, CAFile: cfg.LDAPCAFile, BindDN: cfg.LDAPBindDN, BindPassword: cfg.LDAPBindPassword,

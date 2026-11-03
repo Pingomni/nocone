@@ -27,6 +27,9 @@ func (s *Server) accountRoutes(r chi.Router) {
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)
+		r.Get("/report-schedules", s.handleListSchedules)
+		r.Post("/report-schedules", s.handleCreateSchedule)
+		r.With(validParam("scheduleID")).Delete("/report-schedules/{scheduleID}", s.handleDeleteSchedule)
 		r.Get("/roles", s.handleListRoles)
 		r.Post("/roles", s.handleCreateRole)
 		r.With(validParam("roleID")).Patch("/roles/{roleID}", s.handleUpdateRole)

@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -11,15 +14,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/device"
 )
 
-func (s *Server) reportScope(w http.ResponseWriter, r *http.Request) ([]device.Device, string, bool) {
-	user := userFrom(r.Context())
-	devices, err := s.devices.List(r.Context(), user.TenantID)
+// reportScope is what a user may see: everything in the tenant, or their device groups.
+func (s *Server) reportScope(ctx context.Context, user auth.User) ([]device.Device, string, error) {
+	devices, err := s.devices.List(ctx, user.TenantID)
 	if err != nil {
-		s.fail(w, "list devices", err)
-		return nil, "", false
+		return nil, "", err
 	}
 	selector := fmt.Sprintf(`tenant="%s"`, user.TenantID)
 	if user.Scoped {
@@ -29,7 +32,7 @@ func (s *Server) reportScope(w http.ResponseWriter, r *http.Request) ([]device.D
 		}
 		selector += fmt.Sprintf(`,device=~"%s"`, strings.Join(ids, "|"))
 	}
-	return devices, selector, true
+	return devices, selector, nil
 }
 
 func reportDays(r *http.Request) int {
@@ -49,20 +52,23 @@ func deviceLabel(d device.Device) string {
 	return d.Host
 }
 
-// writeReport sends rows as JSON, or as CSV with ?format=csv. CSV cells that a spreadsheet would run as a
-// formula are prefixed, because device names and descriptions come from the network.
-func writeReport(w http.ResponseWriter, r *http.Request, name string, columns []string, rows [][]string) {
-	if r.URL.Query().Get("format") != "csv" {
-		writeJSON(w, http.StatusOK, map[string]any{"columns": columns, "rows": rows})
-		return
-	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="nocone-%s-%s.csv"`, name, time.Now().UTC().Format("2006-01-02")))
+// reportTable is a report's content.
+type reportTable struct {
+	columns []string
+	rows    [][]string
+}
+
+// errMetrics means the metric store couldn't answer, as opposed to a problem in the database.
+var errMetrics = errors.New("metrics are unavailable")
+
+// writeCSV writes a report. Cells that a spreadsheet would run as a formula are prefixed, because
+// device names and descriptions come from the network.
+func writeCSV(w io.Writer, table reportTable) error {
 	out := csv.NewWriter(w)
-	if err := out.Write(columns); err != nil {
-		return
+	if err := out.Write(table.columns); err != nil {
+		return err
 	}
-	for _, row := range rows {
+	for _, row := range table.rows {
 		safe := make([]string, len(row))
 		for i, cell := range row {
 			if cell != "" && strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
@@ -73,23 +79,58 @@ func writeReport(w http.ResponseWriter, r *http.Request, name string, columns []
 			safe[i] = cell
 		}
 		if err := out.Write(safe); err != nil {
-			return
+			return err
 		}
 	}
 	out.Flush()
+	return out.Error()
 }
 
-func (s *Server) handleAvailabilityReport(w http.ResponseWriter, r *http.Request) {
-	devices, selector, ok := s.reportScope(w, r)
-	if !ok {
-		return
+// buildReport makes one of the named reports.
+func (s *Server) buildReport(ctx context.Context, user auth.User, name string, days int) (reportTable, error) {
+	switch name {
+	case "availability":
+		return s.availabilityReport(ctx, user, days)
+	case "capacity":
+		return s.capacityReport(ctx, user, days)
+	case "billing":
+		return s.billingReport(ctx, user, days)
 	}
-	days := reportDays(r)
-	values, err := s.metrics.QueryVector(r.Context(), fmt.Sprintf(`avg_over_time(nocone_device_up{%s}[%dd])`, selector, days), "device")
+	return reportTable{}, fmt.Errorf("unknown report %q", name)
+}
+
+func (s *Server) handleReport(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		table, err := s.buildReport(r.Context(), userFrom(r.Context()), name, reportDays(r))
+		if errors.Is(err, errMetrics) {
+			slog.Error("report", "report", name, "error", err)
+			writeError(w, http.StatusBadGateway, "Metrics are unavailable right now.")
+			return
+		}
+		if err != nil {
+			s.fail(w, "build report", err)
+			return
+		}
+		if r.URL.Query().Get("format") != "csv" {
+			writeJSON(w, http.StatusOK, map[string]any{"columns": table.columns, "rows": table.rows})
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="nocone-%s-%s.csv"`, name, time.Now().UTC().Format("2006-01-02")))
+		if err := writeCSV(w, table); err != nil {
+			slog.Debug("write report", "error", err)
+		}
+	}
+}
+
+func (s *Server) availabilityReport(ctx context.Context, user auth.User, days int) (reportTable, error) {
+	devices, selector, err := s.reportScope(ctx, user)
 	if err != nil {
-		slog.Error("availability report", "error", err)
-		writeError(w, http.StatusBadGateway, "Metrics are unavailable right now.")
-		return
+		return reportTable{}, err
+	}
+	values, err := s.metrics.QueryVector(ctx, fmt.Sprintf(`avg_over_time(nocone_device_up{%s}[%dd])`, selector, days), "device")
+	if err != nil {
+		return reportTable{}, fmt.Errorf("%w: %v", errMetrics, err)
 	}
 	rows := make([][]string, 0, len(devices))
 	sort.Slice(devices, func(a, b int) bool { return values[devices[a].ID] < values[devices[b].ID] })
@@ -102,12 +143,12 @@ func (s *Server) handleAvailabilityReport(w http.ResponseWriter, r *http.Request
 		}
 		rows = append(rows, []string{deviceLabel(d), d.Host, availability, downtime})
 	}
-	writeReport(w, r, "availability", []string{"Device", "Address", "Availability %", "Estimated downtime (min)"}, rows)
+	return reportTable{[]string{"Device", "Address", "Availability %", "Estimated downtime (min)"}, rows}, nil
 }
 
-// portRows lists ports over the visible devices, keyed by ID.
-func (s *Server) portsByID(r *http.Request) (map[string]device.Port, error) {
-	ports, err := s.devices.AllPorts(r.Context(), userFrom(r.Context()).TenantID, device.PortFilter{Limit: 100000})
+// portsByID lists ports over the visible devices, keyed by ID.
+func (s *Server) portsByID(ctx context.Context, tenantID string) (map[string]device.Port, error) {
+	ports, err := s.devices.AllPorts(ctx, tenantID, device.PortFilter{Limit: 100000})
 	if err != nil {
 		return nil, err
 	}
@@ -118,32 +159,26 @@ func (s *Server) portsByID(r *http.Request) (map[string]device.Port, error) {
 	return out, nil
 }
 
-func (s *Server) handleCapacityReport(w http.ResponseWriter, r *http.Request) {
-	_, selector, ok := s.reportScope(w, r)
-	if !ok {
-		return
-	}
-	ports, err := s.portsByID(r)
+func (s *Server) capacityReport(ctx context.Context, user auth.User, days int) (reportTable, error) {
+	_, selector, err := s.reportScope(ctx, user)
 	if err != nil {
-		s.fail(w, "list ports", err)
-		return
+		return reportTable{}, err
 	}
-	days := reportDays(r)
+	ports, err := s.portsByID(ctx, user.TenantID)
+	if err != nil {
+		return reportTable{}, err
+	}
 	// A straight line through hourly peaks, projected ahead. A simple estimate, so it's labelled as one.
 	query := func(metric string) string {
 		return fmt.Sprintf(`predict_linear(max_over_time(rate(%s{%s}[5m])[1h:5m])[14d:1h], %d) * 8`, metric, selector, days*86400)
 	}
-	in, err := s.metrics.QueryVector(r.Context(), query("nocone_port_in_octets_total"), "port")
+	in, err := s.metrics.QueryVector(ctx, query("nocone_port_in_octets_total"), "port")
 	if err != nil {
-		slog.Error("capacity report", "error", err)
-		writeError(w, http.StatusBadGateway, "Metrics are unavailable right now.")
-		return
+		return reportTable{}, fmt.Errorf("%w: %v", errMetrics, err)
 	}
-	out, err := s.metrics.QueryVector(r.Context(), query("nocone_port_out_octets_total"), "port")
+	out, err := s.metrics.QueryVector(ctx, query("nocone_port_out_octets_total"), "port")
 	if err != nil {
-		slog.Error("capacity report", "error", err)
-		writeError(w, http.StatusBadGateway, "Metrics are unavailable right now.")
-		return
+		return reportTable{}, fmt.Errorf("%w: %v", errMetrics, err)
 	}
 	type row struct {
 		port      device.Port
@@ -162,20 +197,18 @@ func (s *Server) handleCapacityReport(w http.ResponseWriter, r *http.Request) {
 		now := max(item.port.InBps, item.port.OutBps) / float64(item.port.SpeedBps) * 100
 		rows = append(rows, []string{item.port.DeviceName, item.port.Name, item.port.Alias, fmt.Sprintf("%.1f", now), fmt.Sprintf("%.1f", item.predicted)})
 	}
-	writeReport(w, r, "capacity", []string{"Device", "Port", "Description", "Use now %", fmt.Sprintf("Forecast use in %d days %%", days)}, rows)
+	return reportTable{[]string{"Device", "Port", "Description", "Use now %", fmt.Sprintf("Forecast use in %d days %%", days)}, rows}, nil
 }
 
-func (s *Server) handleBillingReport(w http.ResponseWriter, r *http.Request) {
-	_, selector, ok := s.reportScope(w, r)
-	if !ok {
-		return
-	}
-	ports, err := s.portsByID(r)
+func (s *Server) billingReport(ctx context.Context, user auth.User, days int) (reportTable, error) {
+	_, selector, err := s.reportScope(ctx, user)
 	if err != nil {
-		s.fail(w, "list ports", err)
-		return
+		return reportTable{}, err
 	}
-	days := reportDays(r)
+	ports, err := s.portsByID(ctx, user.TenantID)
+	if err != nil {
+		return reportTable{}, err
+	}
 	percentile := func(metric string) string {
 		return fmt.Sprintf(`quantile_over_time(0.95, rate(%s{%s}[5m])[%dd:5m]) * 8`, metric, selector, days)
 	}
@@ -184,10 +217,8 @@ func (s *Server) handleBillingReport(w http.ResponseWriter, r *http.Request) {
 	}
 	results := make([]map[string]float64, 4)
 	for i, q := range []string{percentile("nocone_port_in_octets_total"), percentile("nocone_port_out_octets_total"), total("nocone_port_in_octets_total"), total("nocone_port_out_octets_total")} {
-		if results[i], err = s.metrics.QueryVector(r.Context(), q, "port"); err != nil {
-			slog.Error("billing report", "error", err)
-			writeError(w, http.StatusBadGateway, "Metrics are unavailable right now.")
-			return
+		if results[i], err = s.metrics.QueryVector(ctx, q, "port"); err != nil {
+			return reportTable{}, fmt.Errorf("%w: %v", errMetrics, err)
 		}
 	}
 	rows := [][]string{}
@@ -201,7 +232,7 @@ func (s *Server) handleBillingReport(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("%.2f", results[2][id]/1e9), fmt.Sprintf("%.2f", results[3][id]/1e9)})
 	}
 	sort.Slice(rows, func(a, b int) bool { return rows[a][0]+rows[a][1] < rows[b][0]+rows[b][1] })
-	writeReport(w, r, "billing", []string{"Device", "Port", "Description", "95th in (Mbps)", "95th out (Mbps)", "Billable 95th (Mbps)", "Received (GB)", "Sent (GB)"}, rows)
+	return reportTable{[]string{"Device", "Port", "Description", "95th in (Mbps)", "95th out (Mbps)", "Billable 95th (Mbps)", "Received (GB)", "Sent (GB)"}, rows}, nil
 }
 
 // handleAuditExport streams the audit log as JSON lines, oldest first, for shipping to a SIEM.

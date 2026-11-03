@@ -467,3 +467,30 @@ func TestCiscoRecording(t *testing.T) {
 		t.Fatalf("neighbour %+v", n)
 	}
 }
+
+func TestPollsBuildAPortBaseline(t *testing.T) {
+	d, _, p, _ := pollOnce(t, simulator.Config{Name: "base", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
+	ctx := context.Background()
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		time.Sleep(50 * time.Millisecond)
+		if err := p.Poll(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var samples int
+	var mean float64
+	err = db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT baseline_samples, baseline_mean FROM ports WHERE if_index = 1 AND device_id = $1`, d.ID).Scan(&samples, &mean)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first poll has no rate yet, so it adds nothing.
+	if samples != 2 || mean <= 0 {
+		t.Fatalf("%d samples, mean %f", samples, mean)
+	}
+}

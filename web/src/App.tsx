@@ -135,7 +135,7 @@ export default function App() {
         <Route path="/dashboard" element={<MyDashboard />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
         <Route path="/events" element={<EventLog />} />
-        <Route path="/reports" element={<Reports />} />
+        <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />
         <Route path="/search" element={<Search />} />
         <Route path="/profiles" element={<Profiles />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />

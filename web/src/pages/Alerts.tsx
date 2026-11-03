@@ -17,9 +17,11 @@ const KIND: Record<RuleKind, string> = {
   device_cpu: 'Device CPU is above',
   port_down: 'A described port is down',
   port_use: 'Port use is above',
+  collector_offline: 'A remote collector stops reporting',
+  port_anomaly: 'Port traffic is unusual, by standard deviations',
 }
 const usesPattern = (kind: RuleKind) => kind === 'syslog_match' || kind === 'trap_match'
-const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use'
+const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use' || kind === 'port_anomaly'
 
 function waitText(seconds: number) {
   if (seconds === 0) return 'Immediately'
