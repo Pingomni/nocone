@@ -29,6 +29,9 @@ type Config struct {
 	// Listen addresses for receiving from devices. Empty leaves a listener off.
 	SyslogUDP, SyslogTCP, SyslogTLS, TrapListen string
 	FlowListen                                  string
+	// MetricSpool keeps samples on disk while the metric store is down, up to this many megabytes.
+	MetricSpool   string
+	MetricSpoolMB int64
 	// Roles chooses what this instance runs, so that busy parts can run on their own servers.
 	Roles map[string]bool
 	// LDAP is set when directory sign-in is configured.
@@ -61,6 +64,16 @@ func Load() (Config, error) {
 	cfg.SyslogTLS = os.Getenv("NOCONE_SYSLOG_TLS")
 	cfg.TrapListen = os.Getenv("NOCONE_TRAP_LISTEN")
 	cfg.FlowListen = os.Getenv("NOCONE_FLOW_LISTEN")
+	cfg.MetricSpool = os.Getenv("NOCONE_METRIC_SPOOL")
+	cfg.MetricSpoolMB = 1024
+	if text := os.Getenv("NOCONE_METRIC_SPOOL_MB"); text != "" {
+		n, err := strconv.ParseInt(text, 10, 64)
+		if err != nil || n < 1 {
+			errs = append(errs, errors.New("NOCONE_METRIC_SPOOL_MB must be a positive number"))
+		} else {
+			cfg.MetricSpoolMB = n
+		}
+	}
 	if cfg.SyslogTLS != "" && cfg.TLSCert == "" {
 		errs = append(errs, errors.New("NOCONE_SYSLOG_TLS needs NOCONE_TLS_CERT and NOCONE_TLS_KEY"))
 	}

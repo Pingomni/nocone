@@ -41,6 +41,10 @@ const (
 	snmpDownReason    = "The device is online but didn't answer SNMP. Check its SNMP settings, credentials and any firewall."
 )
 
+// maxPortSeries is a guard against one device flooding the metric store. Ports beyond it are
+// still listed with their current state, but keep no history.
+const maxPortSeries = 5000
+
 // Writer stores samples.
 type Writer interface {
 	Write(ctx context.Context, samples []metrics.Sample) error
@@ -639,7 +643,11 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 	if data.CPU != nil {
 		samples = append(samples, metrics.Sample{Name: "nocone_device_cpu_percent", Labels: device, Value: *data.CPU, At: at})
 	}
-	for _, port := range data.Ports {
+	for i, port := range data.Ports {
+		if i >= maxPortSeries {
+			slog.Warn("device has more ports than get graphs", "device", job.ID, "ports", len(data.Ports), "limit", maxPortSeries)
+			break
+		}
 		id, ok := portIDs[port.Index]
 		if !ok {
 			continue

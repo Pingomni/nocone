@@ -79,7 +79,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Credential encryption with a key outside the database
 - [x] YAML profile schema: match rules, inheritance, metrics, states, provenance
 - [x] `nocone profile lint` command
-- [~] Metric naming rules, and a per-device limit on entity series. No limit on port series
+- [x] Metric naming rules, and per-device limits on entity and port series
 - [x] Graceful shutdown. River was [decided against](docs/decisions/001-storage-and-messaging.md)
 
 **Exit:** met.
@@ -91,7 +91,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Adaptive per-device settings: bulk size is learned and remembered
 - [x] Scheduler: per-data-set intervals, worker limits, and a late-poll metric
 - [x] Reachability: ICMP where permitted, TCP otherwise, telling "SNMP failed" from "device down". 🔌 ICMP itself can't run on this machine
-- [~] Batched writes to VictoriaMetrics, one batch per device, without retries or a disk buffer
+- [x] Batched writes to VictoriaMetrics, one batch per device, with retries and a size-limited disk buffer through outages
 - [x] Interface collector (IF-MIB, 64-bit counters, rates)
 - [x] System collector (uptime, reboot detection)
 - [x] Record-and-replay test harness (`testdata/snmprec`)
@@ -248,7 +248,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 ### Product
 - [~] Availability report with CSV and print-to-PDF. No scheduled delivery
 - [~] Capacity forecast report, a simple straight-line estimate. No anomaly alerts
-- [~] PagerDuty and Slack done. ServiceNow, Jira, Splunk and Kafka aren't
+- [~] PagerDuty, Slack, Splunk, ServiceNow, Jira and Kafka. Only Kafka tested against a real protocol (an in-process broker), the others against stand-ins. Jira adds a comment when resolved rather than closing the issue, because workflows differ
 
 **Exit:** not met.
 

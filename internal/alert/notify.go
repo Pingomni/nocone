@@ -43,6 +43,15 @@ type ChannelConfig struct {
 	To       string `json:"to,omitempty"`
 	// RoutingKey is a PagerDuty Events API v2 integration key.
 	RoutingKey string `json:"routing_key,omitempty"`
+	// Project and IssueType say where Jira issues go.
+	Project   string `json:"project,omitempty"`
+	IssueType string `json:"issue_type,omitempty"`
+	// Token is a Splunk HTTP Event Collector token.
+	Token string `json:"token,omitempty"`
+	// Brokers (host:port, comma-separated), Topic and UseTLS set up Kafka. SASL PLAIN uses Username and Password.
+	Brokers string `json:"brokers,omitempty"`
+	Topic   string `json:"topic,omitempty"`
+	UseTLS  bool   `json:"use_tls,omitempty"`
 	// Template replaces the default notification text, using Go text/template syntax.
 	Template string `json:"template,omitempty"`
 }
@@ -62,10 +71,25 @@ func (c ChannelConfig) Validate(kind string) error {
 		if c.RoutingKey == "" {
 			return errors.New("enter the PagerDuty routing key")
 		}
-	case "webhook", "slack", "ntfy":
+	case "webhook", "slack", "ntfy", "servicenow", "jira", "splunk":
 		u, err := url.Parse(c.URL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return errors.New("enter a full URL starting with https://")
+		}
+		switch {
+		case kind == "splunk" && c.Token == "":
+			return errors.New("enter the HTTP Event Collector token")
+		case (kind == "servicenow" || kind == "jira") && (c.Username == "" || c.Password == ""):
+			return errors.New("enter the username and password or API token")
+		case kind == "jira" && c.Project == "":
+			return errors.New("enter the project key")
+		}
+	case "kafka":
+		if c.Brokers == "" || c.Topic == "" {
+			return errors.New("enter the brokers and topic")
+		}
+		if c.Username != "" && !c.UseTLS {
+			return errors.New("Kafka passwords need TLS turned on")
 		}
 	case "telegram":
 		if c.BotToken == "" || c.ChatID == "" {
@@ -92,10 +116,12 @@ func (c ChannelConfig) Target(kind string) string {
 	switch kind {
 	case "pagerduty":
 		return "PagerDuty service"
-	case "webhook", "slack", "ntfy":
+	case "webhook", "slack", "ntfy", "servicenow", "jira", "splunk":
 		if u, err := url.Parse(c.URL); err == nil {
 			return u.Host
 		}
+	case "kafka":
+		return c.Topic
 	case "telegram":
 		return "Chat " + c.ChatID
 	case "email":
@@ -213,6 +239,14 @@ func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Mes
 		return s.post(ctx, s.PagerDutyAPI+"/v2/enqueue", body, nil)
 	case "email":
 		return sendEmail(ctx, cfg, m)
+	case "servicenow":
+		return s.sendServiceNow(ctx, cfg, m)
+	case "jira":
+		return s.sendJira(ctx, cfg, m)
+	case "splunk":
+		return s.sendSplunk(ctx, cfg, m)
+	case "kafka":
+		return sendKafka(ctx, cfg, m)
 	}
 	return fmt.Errorf("unknown channel type %q", kind)
 }

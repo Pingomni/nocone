@@ -18,6 +18,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
@@ -770,6 +772,183 @@ func TestEmailDelivery(t *testing.T) {
 	for _, line := range strings.Split(head, "\r\n") {
 		if strings.HasPrefix(line, "Bcc:") {
 			t.Fatalf("header injected: %q", line)
+		}
+	}
+}
+
+func TestServiceNowOpensOneIncidentAndClosesIt(t *testing.T) {
+	type call struct{ method, path, body, auth string }
+	var calls []call
+	open := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, call{r.Method, r.URL.Path, string(body), r.Header.Get("Authorization")})
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			if open[r.URL.Query().Get("sysparm_query")] {
+				fmt.Fprint(w, `{"result":[{"sys_id":"abc123"}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"result":[]}`)
+		case http.MethodPost:
+			open["correlation_id=nocone-a1"] = true
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{"result":{"sys_id":"abc123"}}`)
+		default:
+			fmt.Fprint(w, `{"result":{}}`)
+		}
+	}))
+	defer srv.Close()
+	s := NewSender()
+	cfg := ChannelConfig{URL: srv.URL, Username: "svc", Password: "pw"}
+	m := Message{AlertID: "a1", Event: "firing", Severity: "critical", Device: "Core", Rule: "Device down", Text: "Core is down", StartedAt: time.Now()}
+	ctx := context.Background()
+	for range 2 { // a retry must not open a second one
+		if err := s.Send(ctx, "servicenow", cfg, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Event = "resolved"
+	if err := s.Send(ctx, "servicenow", cfg, m); err != nil {
+		t.Fatal(err)
+	}
+	posts, closed := 0, false
+	for _, c := range calls {
+		if c.auth == "" {
+			t.Errorf("%s without credentials", c.method)
+		}
+		if c.method == http.MethodPost {
+			posts++
+			if !strings.Contains(c.body, `"urgency":"1"`) || !strings.Contains(c.body, `"correlation_id":"nocone-a1"`) {
+				t.Errorf("create %s", c.body)
+			}
+		}
+		if c.method == http.MethodPatch && strings.Contains(c.body, `"state":"6"`) && strings.HasSuffix(c.path, "/abc123") {
+			closed = true
+		}
+	}
+	if posts != 1 || !closed {
+		t.Fatalf("%d created, closed %v: %+v", posts, closed, calls)
+	}
+}
+
+func TestJiraOpensOneIssueAndComments(t *testing.T) {
+	var created, commented int
+	exists := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/search"):
+			if !strings.Contains(r.URL.Query().Get("jql"), "nocone-j1") {
+				t.Errorf("jql %s", r.URL.Query().Get("jql"))
+			}
+			if exists {
+				fmt.Fprint(w, `{"issues":[{"id":"10"}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"issues":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/issue"):
+			created++
+			exists = true
+			body, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(body), `"key":"NOC"`) || !strings.Contains(string(body), `"name":"Incident"`) {
+				t.Errorf("create %s", body)
+			}
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/issue/10/comment"):
+			commented++
+			fmt.Fprint(w, `{}`)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	s := NewSender()
+	cfg := ChannelConfig{URL: srv.URL, Username: "svc", Password: "pw", Project: "NOC", IssueType: "Incident"}
+	m := Message{AlertID: "j1", Event: "firing", Severity: "warning", Device: "Core", Text: "x", StartedAt: time.Now()}
+	ctx := context.Background()
+	if err := s.Send(ctx, "jira", cfg, m); err != nil {
+		t.Fatal(err)
+	}
+	m.Event = "resolved"
+	if err := s.Send(ctx, "jira", cfg, m); err != nil {
+		t.Fatal(err)
+	}
+	if created != 1 || commented != 1 {
+		t.Fatalf("%d created, %d commented", created, commented)
+	}
+}
+
+func TestSplunkAndErrorsHideSecrets(t *testing.T) {
+	var auth, body string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		data, _ := io.ReadAll(r.Body)
+		body = string(data)
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	s := NewSender()
+	cfg := ChannelConfig{URL: srv.URL, Token: "hec-secret-token"}
+	m := Message{AlertID: "s1", Event: "firing", Severity: "warning", Device: "Core", Text: "x", StartedAt: time.Now()}
+	if err := s.Send(context.Background(), "splunk", cfg, m); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Splunk hec-secret-token" || !strings.Contains(body, `"sourcetype":"nocone:alert"`) || !strings.Contains(body, `"alert_id":"s1"`) {
+		t.Fatalf("%s %s", auth, body)
+	}
+	status = http.StatusForbidden
+	err := s.Send(context.Background(), "splunk", cfg, m)
+	if err == nil || strings.Contains(err.Error(), "hec-secret") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestKafkaDelivery(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "noc-alerts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	brokers := strings.Join(cluster.ListenAddrs(), ",")
+	m := Message{AlertID: "k1", Event: "firing", Severity: "critical", Device: "Core", Text: "x", StartedAt: time.Now()}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := NewSender().Send(ctx, "kafka", ChannelConfig{Brokers: brokers, Topic: "noc-alerts"}, m); err != nil {
+		t.Fatal(err)
+	}
+	consumer, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(brokers, ",")...), kgo.ConsumeTopics("noc-alerts"), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer consumer.Close()
+	fetches := consumer.PollFetches(ctx)
+	records := fetches.Records()
+	if len(records) != 1 || string(records[0].Key) != "k1" || !strings.Contains(string(records[0].Value), `"device":"Core"`) {
+		t.Fatalf("got %+v, errors %v", records, fetches.Errors())
+	}
+}
+
+func TestNewChannelSettingsAreChecked(t *testing.T) {
+	cases := []struct {
+		kind string
+		cfg  ChannelConfig
+		ok   bool
+	}{
+		{"servicenow", ChannelConfig{URL: "https://x.example.com", Username: "u", Password: "p"}, true},
+		{"servicenow", ChannelConfig{URL: "https://x.example.com"}, false},
+		{"jira", ChannelConfig{URL: "https://x.example.com", Username: "u", Password: "p"}, false},
+		{"splunk", ChannelConfig{URL: "https://x.example.com"}, false},
+		{"splunk", ChannelConfig{URL: "ftp://x", Token: "t"}, false},
+		{"kafka", ChannelConfig{Brokers: "b:9092", Topic: "t"}, true},
+		{"kafka", ChannelConfig{Brokers: "b:9092", Topic: "t", Username: "u", Password: "p"}, false},
+	}
+	for _, c := range cases {
+		if err := c.cfg.Validate(c.kind); (err == nil) != c.ok {
+			t.Errorf("%s %+v: %v", c.kind, c.cfg, err)
 		}
 	}
 }

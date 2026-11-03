@@ -190,7 +190,16 @@ func runServer(ctx context.Context) error {
 	}
 	sender := alert.NewSender()
 	checker := checks.NewService(pool)
-	localPoller := poller.New(pool, box, metricsClient, poller.Options{Library: library})
+	var writer poller.Writer = metricsClient
+	if cfg.MetricSpool != "" {
+		durable, err := metrics.NewDurable(metricsClient, cfg.MetricSpool, cfg.MetricSpoolMB<<20)
+		if err != nil {
+			return err
+		}
+		writer = durable
+		start(true, func() { durable.Run(ctx) })
+	}
+	localPoller := poller.New(pool, box, writer, poller.Options{Library: library})
 	start(cfg.Roles["poller"], func() { localPoller.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewEngine(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })

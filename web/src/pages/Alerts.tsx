@@ -248,7 +248,14 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
   )
 }
 
-const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram', ntfy: 'ntfy', pagerduty: 'PagerDuty' } as const
+const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram', ntfy: 'ntfy', pagerduty: 'PagerDuty', servicenow: 'ServiceNow', jira: 'Jira', splunk: 'Splunk', kafka: 'Kafka' } as const
+// Each of these has several settings, entered together as JSON.
+const JSON_SETTINGS: Record<string, string> = {
+  servicenow: 'JSON with url, username and password.',
+  jira: 'JSON with url, username, password (an API token), project and issue_type.',
+  splunk: 'JSON with url and token, the HTTP Event Collector token.',
+  kafka: 'JSON with brokers (host:port, separated by commas), topic and use_tls, and username and password for SASL PLAIN.',
+}
 
 function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -261,13 +268,13 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   useEffect(() => { ref.current?.showModal() }, [])
   const save = useMutation({
     mutationFn: () => {
-      const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
+      const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' || JSON_SETTINGS[channel.kind] ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
       return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, config })
     },
     onSuccess: onClose,
-    onError: e => setError(e instanceof SyntaxError ? "Those mail settings aren't valid JSON." : e.message),
+    onError: e => setError(e instanceof SyntaxError ? "Those settings aren't valid JSON." : e.message),
   })
-  const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : channel.kind === 'pagerduty' ? 'The routing key.' : 'The full address.'
+  const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : channel.kind === 'pagerduty' ? 'The routing key.' : JSON_SETTINGS[channel.kind] ?? 'The full address.'
   return (
     <dialog ref={ref} onCancel={onClose}>
       <h2>Edit {channel.name}</h2>
@@ -316,9 +323,10 @@ export function Channels() {
   const [deleting, setDeleting] = useState<Channel | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['channels'] })
 
+  const [jsonSettings, setJsonSettings] = useState('')
   const create = useMutation({
     mutationFn: () => {
-      const config = kind === 'email'
+      const config = JSON_SETTINGS[kind] ? JSON.parse(jsonSettings) : kind === 'email'
         ? { smtp_host: smtpHost, smtp_port: Number(smtpPort), username, password, from, to }
         : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
         : kind === 'pagerduty' ? { routing_key: botToken }
@@ -326,10 +334,10 @@ export function Channels() {
       return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, config: { ...config, template } })
     },
     onSuccess: () => {
-      setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setError('')
+      setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setJsonSettings(''); setError('')
       refresh()
     },
-    onError: e => setError(e.message),
+    onError: e => setError(e instanceof SyntaxError ? "Those settings aren't valid JSON." : e.message),
   })
   const test = useMutation({
     mutationFn: (c: Channel) => api.post(`/channels/${c.id}/test`),
@@ -403,6 +411,7 @@ export function Channels() {
                 </div>
               </>
             )}
+            {JSON_SETTINGS[kind] && <label className="field">Settings <span className="hint">{JSON_SETTINGS[kind]}</span><textarea className="input" required rows={4} spellCheck={false} autoComplete="off" value={jsonSettings} onChange={e => setJsonSettings(e.target.value)} /></label>}
             {kind === 'pagerduty' && <label className="field">Routing key<input className="input" required type="password" autoComplete="off" value={botToken} onChange={e => setBotToken(e.target.value)} /></label>}
             {(kind === 'webhook' || kind === 'slack' || kind === 'ntfy') && <label className="field">Webhook URL<input className="input" required type="url" spellCheck={false} placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} /></label>}
             {kind === 'webhook' && <label className="field">Signing secret <span className="hint">Optional. Signs each request in the X-NOCOne-Signature header.</span><input className="input" type="password" autoComplete="new-password" value={signing} onChange={e => setSigning(e.target.value)} /></label>}
