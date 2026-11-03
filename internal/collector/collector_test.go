@@ -347,6 +347,16 @@ func waitFor(t *testing.T, limit time.Duration, what string, check func() bool) 
 func TestSilentCollectorRaisesAnAlert(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
+	// Other packages share this database, so start from the rules a new tenant gets.
+	if _, err := e.pool.Exec(ctx, `TRUNCATE alert_rules CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE tenants SET alert_rules_seeded = false`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	engine := alert.NewEngine(e.pool)
 	if _, err := e.store.Create(ctx, e.user, "", "branch-1", "branch"); err != nil {
 		t.Fatal(err)

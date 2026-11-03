@@ -31,6 +31,9 @@ type Config struct {
 	FlowListen                                  string
 	// OTLPEndpoint receives traces, and OxidizedURL holds device configuration backups.
 	OTLPEndpoint, OxidizedURL string
+	// GNMICAFile checks devices' gNMI certificates, unless GNMISkipVerify says not to.
+	GNMICAFile     string
+	GNMISkipVerify bool
 	// MetricSpool keeps samples on disk while the metric store is down, up to this many megabytes.
 	MetricSpool   string
 	MetricSpoolMB int64
@@ -70,6 +73,8 @@ func Load() (Config, error) {
 	cfg.TrapListen = os.Getenv("NOCONE_TRAP_LISTEN")
 	cfg.FlowListen = os.Getenv("NOCONE_FLOW_LISTEN")
 	cfg.OTLPEndpoint = os.Getenv("NOCONE_OTLP_ENDPOINT")
+	cfg.GNMICAFile = os.Getenv("NOCONE_GNMI_CA_FILE")
+	cfg.GNMISkipVerify = os.Getenv("NOCONE_GNMI_SKIP_VERIFY") == "true"
 	cfg.OxidizedURL = os.Getenv("NOCONE_OXIDIZED_URL")
 	cfg.MetricSpool = os.Getenv("NOCONE_METRIC_SPOOL")
 	cfg.MetricSpoolMB = 1024

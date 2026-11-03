@@ -29,6 +29,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/tracing"
@@ -54,6 +55,7 @@ type Server struct {
 	oidc         *auth.OIDC
 	saml         *auth.SAML
 	oxidized     string
+	gnmi         *gnmi.Store
 	sites        *collector.Store
 	profiles     *profile.Library
 	cookieSecure bool

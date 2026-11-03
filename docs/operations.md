@@ -18,6 +18,19 @@ Set `NOCONE_FLOW_LISTEN=:2055` and send NetFlow v5 or v9, or IPFIX, from a devic
 - Each device keeps its top 100 conversations per minute, with the rest added up, for 7 days. That's at most about 1 million rows per device, so plan database space if many devices export.
 - Flow packets aren't authenticated, so anyone who can reach the port can pretend to be a known device. Allow it only from your network equipment.
 
+## Streaming telemetry (gNMI)
+
+Set up one device at a time, as an administrator:
+
+```bash
+curl -X PUT https://nocone.example.com/api/v1/devices/DEVICE_ID/gnmi -H "Authorization: Bearer $TOKEN" \
+  -d '{"address":"router1:9339","username":"telemetry","password":"...","paths":["/interfaces/interface/state/counters"]}'
+```
+
+Values are stored as `nocone_gnmi_value{device,path}`, up to 5,000 per device, for use in Grafana. Only numbers are kept. `GET` the same address to see whether it's streaming.
+
+Devices' certificates are checked against `NOCONE_GNMI_CA_FILE`. If a device has a self-signed certificate that you can't check, `NOCONE_GNMI_SKIP_VERIFY=true` encrypts the link without proving who's at the other end, so its password could be taken by someone able to intercept it.
+
 ## Remote collectors
 
 Use one at a site the server can't reach directly. It needs an outbound HTTPS connection to the server, and SNMP access to its devices. It doesn't need the database.

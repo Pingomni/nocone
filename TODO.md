@@ -199,7 +199,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] Service checks: HTTP, TCP, DNS and TLS expiry. No Nagios plugins, because running local commands needs a security design first
 - [ ] 🔌 IPMI and Windows monitoring
 - [x] Traffic billing report (95th percentile)
-- [ ] 🔌 gNMI streaming
+- [~] 🔌 gNMI streaming: subscriptions over real gRPC against a stand-in target, with failover between servers by database lock. Numbers go to the metric store, for Grafana. Set up through the API only, with no page or graphs in the app, and never tried on a real device
 - [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with per-device top talkers kept for 7 days. 🔌 Not tried with a router's exporter. No fleet-wide report, ASNs or application names, and no sampling option reporting by anything other than field 34
 - [~] Prometheus endpoint, and a bundled Grafana dashboard whose queries were checked against VictoriaMetrics. The dashboard has never been loaded into Grafana itself
 - [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Tested against a stand-in. No diffs or version history
@@ -234,7 +234,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 ### Reliability and operations
 - [~] Failure tests: instance killed, database lost and restarted, metric store lost, site link lost for a collector, all on one machine. No real network partition or failover to a database replica
 - [~] Rolling upgrade tested across one version step, with no polling gap. No load balancer was in the test, so a request to the instance being replaced still fails
-- [~] Helm chart written, but never deployed. No air-gapped bundle
+- [~] Helm chart written, but never deployed. An air-gapped bundle is built by `scripts/build-airgap.sh`, without its own copies of PostgreSQL and VictoriaMetrics
 - [~] Restore drill done once. No disaster recovery drill
 - [ ] ClickHouse pipeline. Syslog is in PostgreSQL partitions, which is the plan for smaller sites
 - [~] Runbook and proposed service levels written. No LTS or support process, which are 👤 business decisions

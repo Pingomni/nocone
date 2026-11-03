@@ -31,6 +31,7 @@ import (
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/flow"
+	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/housekeeping"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
@@ -244,6 +245,12 @@ func runServer(ctx context.Context) error {
 	apiServer.UseChecks(checker)
 	apiServer.UseCollectors(collector.NewStore(pool, box, localPoller))
 	apiServer.UseOxidized(cfg.OxidizedURL)
+	apiServer.UseGNMI(gnmi.NewStore(pool, box))
+	streams, err := gnmi.NewCollector(pool, box, writer, cfg.GNMICAFile, cfg.GNMISkipVerify)
+	if err != nil {
+		return err
+	}
+	start(cfg.Roles["poller"], func() { streams.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { apiServer.RunSchedules(ctx) })
 	if cfg.LDAPURL != "" {
 		directory, err := auth.NewLDAP(authSvc, auth.LDAPConfig{
