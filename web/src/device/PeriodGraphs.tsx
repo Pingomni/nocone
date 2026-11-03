@@ -11,12 +11,21 @@ const PERIODS = [
   { range: '30d', label: 'Month' },
 ]
 
+const SHORT_NAMES: Record<string, string> = { Inbound: 'In', Outbound: 'Out' }
+
 const COLORS = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5']
 
 function summary(values: (number | null)[]) {
   const known = values.filter((v): v is number => v != null)
   if (known.length === 0) return null
-  return { now: known[known.length - 1], avg: known.reduce((sum, v) => sum + v, 0) / known.length, max: Math.max(...known) }
+  const sorted = [...known].sort((a, b) => a - b)
+  return {
+    now: known[known.length - 1],
+    avg: known.reduce((sum, v) => sum + v, 0) / known.length,
+    max: sorted[sorted.length - 1],
+    p95: sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)],
+    sum: known.reduce((sum, v) => sum + v, 0),
+  }
 }
 
 interface RowProps {
@@ -28,9 +37,11 @@ interface RowProps {
   fit?: boolean
   area?: boolean
   note?: string
+  /** For traffic in bits per second: shows the 95th percentile and how much data moved, in this format. */
+  totals?: (bytes: number) => string
 }
 
-function Cell({ period, path, fmt, yMax, fit, area, title }: RowProps & { period: (typeof PERIODS)[number] }) {
+function Cell({ period, path, fmt, yMax, fit, area, title, totals }: RowProps & { period: (typeof PERIODS)[number] }) {
   const separator = path.includes('?') ? '&' : '?'
   const graph = useQuery({
     queryKey: ['period-graph', path, period.range],
@@ -39,6 +50,9 @@ function Cell({ period, path, fmt, yMax, fit, area, title }: RowProps & { period
     placeholderData: previous => previous,
   })
   const series = graph.data?.series ?? []
+  const times = graph.data?.times ?? []
+  const stepSeconds = times.length > 1 ? times[1] - times[0] : 0
+  const moved = totals && stepSeconds ? series.map(s => ({ name: s.name, bytes: (summary(s.values)?.sum ?? 0) * stepSeconds / 8 })) : []
   return (
     <div className="period-cell">
       <h3>{period.label}</h3>
@@ -46,22 +60,24 @@ function Cell({ period, path, fmt, yMax, fit, area, title }: RowProps & { period
       {graph.isError && <p className="dim">Couldn't load this graph.</p>}
       {series.length > 0 && (
         <table className="period-stats">
-          <thead><tr><th><span className="sr-only">Series</span></th><th className="num">Now</th><th className="num">Avg</th><th className="num">Max</th></tr></thead>
+          <thead><tr><th><span className="sr-only">Series</span></th><th className="num">Now</th><th className="num">Avg</th><th className="num">Max</th>{totals && <th className="num">95th</th>}</tr></thead>
           <tbody>
             {series.map((s, i) => {
               const stats = summary(s.values)
               return (
                 <tr key={s.name}>
-                  <th scope="row"><i style={{ background: `var(${COLORS[i] ?? COLORS[0]})` }} /><span title={s.name}>{s.name}</span></th>
+                  <th scope="row"><i style={{ background: `var(${COLORS[i] ?? COLORS[0]})` }} /><span title={s.name}>{SHORT_NAMES[s.name] ?? s.name}</span></th>
                   <td className="num">{stats ? fmt(stats.now) : '–'}</td>
                   <td className="num">{stats ? fmt(stats.avg) : '–'}</td>
                   <td className="num">{stats ? fmt(stats.max) : '–'}</td>
+                  {totals && <td className="num">{stats ? fmt(stats.p95) : '–'}</td>}
                 </tr>
               )
             })}
           </tbody>
         </table>
       )}
+      {moved.length > 0 && totals && <p className="period-total">Total {totals(moved.reduce((sum, m) => sum + m.bytes, 0))} <span>({moved.map(m => `${m.name.toLowerCase()} ${totals(m.bytes)}`).join(', ')})</span></p>}
     </div>
   )
 }

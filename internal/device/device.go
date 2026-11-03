@@ -69,6 +69,7 @@ type Port struct {
 	IfIndex    int     `json:"if_index"`
 	Name       string  `json:"name"`
 	Alias      string  `json:"alias"`
+	IfType     int     `json:"if_type"`
 	SpeedBps   int64   `json:"speed_bps"`
 	AdminUp    bool    `json:"admin_up"`
 	OperUp     bool    `json:"oper_up"`
@@ -429,7 +430,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 	out := []Port{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id::text, device_id::text, if_index, name, alias, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, in_pps, out_pps, last_change_at
+			SELECT id::text, device_id::text, if_index, name, alias, COALESCE(if_type, 0), speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, in_pps, out_pps, last_change_at
 			FROM ports WHERE device_id = $1 ORDER BY if_index`, deviceID)
 		if err != nil {
 			return err
@@ -437,7 +438,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 		defer rows.Close()
 		for rows.Next() {
 			var p Port
-			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors, &p.MAC, &p.MTU, &p.InPps, &p.OutPps, &p.LastChangeAt); err != nil {
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.IfType, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors, &p.MAC, &p.MTU, &p.InPps, &p.OutPps, &p.LastChangeAt); err != nil {
 				return err
 			}
 			out = append(out, p)

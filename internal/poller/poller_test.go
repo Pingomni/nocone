@@ -688,3 +688,30 @@ func TestPollCollectsPortDetails(t *testing.T) {
 		t.Errorf("last change is in the future: %v", changed)
 	}
 }
+
+func TestReadPortFromASimulator(t *testing.T) {
+	d, ports, p, _ := pollOnce(t, simulator.Config{Name: "live", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
+	ctx := context.Background()
+	if len(ports) == 0 {
+		t.Fatal("no ports")
+	}
+	first, err := p.ReadPort(ctx, d.ID, ports[0].IfIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.AdminUp || !first.OperUp {
+		t.Errorf("state: %+v", first)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	second, err := p.ReadPort(ctx, d.ID, ports[0].IfIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.InOctets <= first.InOctets || second.InPkts <= first.InPkts {
+		t.Errorf("counters should grow: %+v then %+v", first, second)
+	}
+	// A port the device doesn't have gives empty values, not a failure.
+	if missing, err := p.ReadPort(ctx, d.ID, 9999); err == nil && (missing.InOctets != 0 || missing.OperUp) {
+		t.Errorf("a missing port read as %+v", missing)
+	}
+}

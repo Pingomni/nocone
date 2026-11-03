@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	neturl "net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/secret"
 )
 
@@ -329,6 +332,10 @@ func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
 			metrics.Sample{Name: "nocone_entity_value", Labels: labels("entity", first), Value: 40, At: at},
 			metrics.Sample{Name: "nocone_entity_value", Labels: labels("entity", second), Value: 50, At: at},
 			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 1000, At: at},
+			metrics.Sample{Name: "nocone_port_in_packets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 100, At: at},
+			metrics.Sample{Name: "nocone_port_out_packets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 40, At: at},
+			metrics.Sample{Name: "nocone_port_in_errors_total", Labels: labels("port", port1), Value: float64(i) * 60 * 2, At: at},
+			metrics.Sample{Name: "nocone_port_out_errors_total", Labels: labels("port", port2), Value: float64(i) * 60 * 9, At: at},
 			metrics.Sample{Name: "nocone_port_out_octets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 2000, At: at},
 			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels("port", port2), Value: float64(i) * 60 * 500, At: at},
 			metrics.Sample{Name: "nocone_port_out_octets_total", Labels: labels("port", port2), Value: float64(i) * 60 * 500, At: at},
@@ -390,6 +397,22 @@ func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
 		}
 	}
 
+	// 100 and 40 packets a second, and 2 errors a second on this port. The 9 belong to the other port.
+	near := func(want float64) func(float64) bool {
+		return func(v float64) bool { return v > want*0.9 && v < want*1.1 }
+	}
+	wait("/metrics?kind=packets&range=1h&port="+port1, 0, near(100))
+	wait("/metrics?kind=packets&range=1h&port="+port1, 1, near(40))
+	wait("/metrics?kind=errors&range=1h&port="+port1, 0, near(2))
+	if _, body := call(t, http.MethodGet, url+"/metrics?kind=errors&range=1h&port="+port1, "", admin); lastValue(body, 1) != -1 && lastValue(body, 1) > 0 {
+		t.Errorf("another port's errors showed up: %s", body)
+	}
+	for _, bad := range []string{"", "not-a-port", neturl.QueryEscape(`x"} or vector(1)`)} {
+		if status, _ := call(t, http.MethodGet, url+"/metrics?kind=packets&range=1h&port="+bad, "", admin); status != http.StatusBadRequest {
+			t.Errorf("port %q: %d", bad, status)
+		}
+	}
+
 	var graphs PortGraphs
 	for range 80 {
 		status, body := call(t, http.MethodGet, url+"/ports/graphs?range=1h", "", admin)
@@ -431,5 +454,114 @@ func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
 	other := signIn(t, srv.URL, "graph-other", "correct horse battery")
 	if status, _ := call(t, http.MethodGet, url+"/ports/graphs?range=1h", "", other); status != http.StatusNotFound {
 		t.Errorf("across tenants: %d", status)
+	}
+}
+
+type countingReader struct {
+	mu    sync.Mutex
+	reads int
+	fail  bool
+	block chan struct{}
+}
+
+func (c *countingReader) ReadPort(_ context.Context, _ string, ifIndex int) (poller.PortCounters, error) {
+	if c.block != nil {
+		<-c.block
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	if c.fail {
+		return poller.PortCounters{}, errors.New("no answer")
+	}
+	return poller.PortCounters{InOctets: uint64(1000 * c.reads), OutOctets: uint64(ifIndex), OperUp: true, AdminUp: true}, nil
+}
+
+func TestLivePortReadsAreSharedAndStayOnTheDevice(t *testing.T) {
+	var pool *pgxpool.Pool
+	reader := &countingReader{}
+	srv := testServerWith(t, func(s *Server, p *pgxpool.Pool) {
+		pool = p
+		s.UsePortReader(reader)
+	})
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	add := func(host string, port int) (string, string) {
+		t.Helper()
+		status, body := call(t, http.MethodPost, base+"/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+		if status != http.StatusCreated {
+			t.Fatalf("device %d %s", status, body)
+		}
+		id := body[strings.Index(body, `"id":"`)+6:]
+		id = id[:strings.Index(id, `"`)]
+		var tenant, portID string
+		if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+			t.Fatal(err)
+		}
+		err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up) VALUES ($1, $2, $3, 'ether1', '', 6, 1000000000, true, true) RETURNING id::text`, tenant, id, port).Scan(&portID)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, portID
+	}
+	device, port := add("192.0.2.101", 7)
+	otherDevice, otherPort := add("192.0.2.102", 9)
+	url := base + "/devices/" + device + "/ports/" + port + "/live"
+
+	status, body := call(t, http.MethodGet, url, "", admin)
+	if status != http.StatusOK || !strings.Contains(body, `"out_octets":7`) {
+		t.Fatalf("live %d %s", status, body)
+	}
+	// Asking again straight away, as a second viewer would, doesn't reach the device.
+	for range 5 {
+		if status, _ := call(t, http.MethodGet, url, "", admin); status != http.StatusOK {
+			t.Fatalf("again: %d", status)
+		}
+	}
+	if reader.reads != 1 {
+		t.Errorf("the device was asked %d times", reader.reads)
+	}
+	time.Sleep(liveMinInterval + 50*time.Millisecond)
+	if status, _ := call(t, http.MethodGet, url, "", admin); status != http.StatusOK || reader.reads != 2 {
+		t.Errorf("after the interval: %d, %d reads", status, reader.reads)
+	}
+
+	// A port of another device, another tenant, and a device polled from a remote site are all refused.
+	if status, _ := call(t, http.MethodGet, base+"/devices/"+device+"/ports/"+otherPort+"/live", "", admin); status != http.StatusNotFound {
+		t.Errorf("another device's port: %d", status)
+	}
+	if err := auth.CreateUser(ctx, pool, "Live other", "live-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "live-other", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, url, "", other); status != http.StatusNotFound {
+		t.Errorf("across tenants: %d", status)
+	}
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE devices SET collector_site = 'branch' WHERE id = $1`, otherDevice)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/devices/"+otherDevice+"/ports/"+otherPort+"/live", "", admin); status != http.StatusConflict {
+		t.Errorf("remote site: %d", status)
+	}
+
+	// A device that stops answering is reported, and isn't asked again any faster.
+	reader.mu.Lock()
+	reader.fail = true
+	before := reader.reads
+	reader.mu.Unlock()
+	time.Sleep(liveMinInterval + 50*time.Millisecond)
+	for range 3 {
+		if status, _ := call(t, http.MethodGet, url, "", admin); status != http.StatusBadGateway {
+			t.Errorf("no answer: %d", status)
+		}
+	}
+	if got := reader.reads - before; got != 1 {
+		t.Errorf("a silent device was asked %d times", got)
 	}
 }

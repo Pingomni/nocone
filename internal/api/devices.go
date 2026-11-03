@@ -67,6 +67,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/entities", s.handleDeviceEntities)
 		r.Get("/metrics", s.handleDeviceMetrics)
 		r.Get("/ports/graphs", s.handlePortGraphs)
+		r.With(validParam("portID")).Get("/ports/{portID}/live", s.handlePortLive)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.With(requirePermission(auth.PermDevicesManage)).Patch("/", s.handleUpdateDevice)
 		r.With(requirePermission(auth.PermDevicesPoll)).Post("/poll", s.handlePollNow)
@@ -440,6 +441,19 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 		window := max(rate, 11*time.Minute)
 		query := fmt.Sprintf(`avg_over_time(nocone_entity_value{%s,entity="%s"}[%ds])`, selector, entity, int(window.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Value", Query: query}}, start, end, step)
+	case "packets", "errors":
+		port := r.URL.Query().Get("port")
+		if !uuidPattern.MatchString(port) {
+			writeError(w, http.StatusBadRequest, "Unknown port.")
+			return
+		}
+		metric := r.URL.Query().Get("kind") // one of the two above, so safe to place in a query
+		portSelector := fmt.Sprintf(`%s,port="%s"`, selector, port)
+		seconds := int(rate.Seconds())
+		s.writeRange(w, r, []metrics.NamedQuery{
+			{Name: "In", Query: fmt.Sprintf(`sum(rate(nocone_port_in_%s_total{%s}[%ds]))`, metric, portSelector, seconds)},
+			{Name: "Out", Query: fmt.Sprintf(`sum(rate(nocone_port_out_%s_total{%s}[%ds]))`, metric, portSelector, seconds)},
+		}, start, end, step)
 	case "availability":
 		// The share of polls answered, so one missed poll shows as a dip rather than a gap.
 		query := fmt.Sprintf(`avg_over_time(nocone_device_up{%s}[%ds]) * 100`, selector, int(max(rate, 11*time.Minute).Seconds()))

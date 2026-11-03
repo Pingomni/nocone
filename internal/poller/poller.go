@@ -775,6 +775,10 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 		labels := map[string]string{"tenant": job.TenantID, "device": job.ID, "port": id}
 		samples = append(samples,
 			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels, Value: float64(port.InOct), At: at},
+			metrics.Sample{Name: "nocone_port_in_packets_total", Labels: labels, Value: float64(port.InPkts), At: at},
+			metrics.Sample{Name: "nocone_port_out_packets_total", Labels: labels, Value: float64(port.OutPkts), At: at},
+			metrics.Sample{Name: "nocone_port_in_errors_total", Labels: labels, Value: float64(port.InErrors), At: at},
+			metrics.Sample{Name: "nocone_port_out_errors_total", Labels: labels, Value: float64(port.OutErr), At: at},
 			metrics.Sample{Name: "nocone_port_out_octets_total", Labels: labels, Value: float64(port.OutOct), At: at},
 		)
 	}
@@ -896,4 +900,67 @@ func Test(ctx context.Context, host string, port int, creds snmp.Credentials) (s
 		return "", err
 	}
 	return res[oidSysName].String(), nil
+}
+
+// PortCounters is one reading of a port, taken on demand.
+type PortCounters struct {
+	InOctets  uint64 `json:"in_octets"`
+	OutOctets uint64 `json:"out_octets"`
+	InPkts    uint64 `json:"in_packets"`
+	OutPkts   uint64 `json:"out_packets"`
+	AdminUp   bool   `json:"admin_up"`
+	OperUp    bool   `json:"oper_up"`
+}
+
+// ReadPort reads one port's counters straight from the device, for watching it live. It asks for
+// this port only, so that it adds almost nothing to the device's load. SNMPv1 can't carry 64-bit
+// values and fails the whole request if asked, so it's only asked for the older counters.
+func (p *Poller) ReadPort(ctx context.Context, deviceID string, ifIndex int) (PortCounters, error) {
+	job, err := p.LoadJob(ctx, deviceID)
+	if err != nil {
+		return PortCounters{}, err
+	}
+	plain, err := p.box.Open(job.Sealed, job.ID)
+	if err != nil {
+		return PortCounters{}, err
+	}
+	var creds snmp.Credentials
+	if err := json.Unmarshal(plain, &creds); err != nil {
+		return PortCounters{}, err
+	}
+	client, err := snmp.Dial(ctx, job.Host, job.Port, creds, snmp.Options{Timeout: 2 * time.Second, Retries: 0})
+	if err != nil {
+		return PortCounters{}, err
+	}
+	defer client.Close()
+	oid := func(table string, column int) string { return fmt.Sprintf("%s.%d.%d", table, column, ifIndex) }
+	narrow := []string{oid(oidIfTable, 7), oid(oidIfTable, 8), oid(oidIfTable, 10), oid(oidIfTable, 11), oid(oidIfTable, 12), oid(oidIfTable, 16), oid(oidIfTable, 17), oid(oidIfTable, 18)}
+	res, err := client.Get(narrow...)
+	if err != nil {
+		return PortCounters{}, err
+	}
+	out := PortCounters{
+		AdminUp:   res[narrow[0]].Uint64() == 1,
+		OperUp:    res[narrow[1]].Uint64() == 1,
+		InOctets:  res[narrow[2]].Uint64(),
+		InPkts:    res[narrow[3]].Uint64() + res[narrow[4]].Uint64(),
+		OutOctets: res[narrow[5]].Uint64(),
+		OutPkts:   res[narrow[6]].Uint64() + res[narrow[7]].Uint64(),
+	}
+	if creds.Version == "1" {
+		return out, nil
+	}
+	wide := []string{oid(oidIfXTable, 6), oid(oidIfXTable, 7), oid(oidIfXTable, 8), oid(oidIfXTable, 9), oid(oidIfXTable, 10), oid(oidIfXTable, 11), oid(oidIfXTable, 12), oid(oidIfXTable, 13)}
+	x, err := client.Get(wide...)
+	if err != nil || !x[wide[0]].Exists() || x[wide[0]].Value == nil {
+		// An agent without the newer table still gave a good reading above.
+		return out, nil
+	}
+	out.InOctets = x[wide[0]].Uint64()
+	out.OutOctets = x[wide[4]].Uint64()
+	if x[wide[1]].Exists() && x[wide[1]].Value != nil {
+		out.InPkts = x[wide[1]].Uint64() + x[wide[2]].Uint64() + x[wide[3]].Uint64()
+		out.OutPkts = x[wide[5]].Uint64() + x[wide[6]].Uint64() + x[wide[7]].Uint64()
+	}
+	return out, nil
 }

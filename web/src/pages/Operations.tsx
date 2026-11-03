@@ -397,7 +397,7 @@ function Widget({ type, range }: { type: string; range: Range }) {
       <div className="bars">
         {overview.data?.busiest_ports.map(p => {
           const percent = (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100
-          return <div className="bar-row" key={p.id}><Link to={`/devices/${p.device_id}`}>{p.device_name} {p.name}</Link><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, percent)}%` }} /></div><span className="val">{percent.toFixed(0)}%</span></div>
+          return <div className="bar-row" key={p.id}><Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.device_name} {p.name}</Link><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, percent)}%` }} /></div><span className="val">{percent.toFixed(0)}%</span></div>
         })}
       </div>
     )

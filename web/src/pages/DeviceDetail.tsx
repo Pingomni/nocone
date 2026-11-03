@@ -15,6 +15,7 @@ import { PortsPanel } from '../device/PortsPanel'
 import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
 import { ago, bits, count, duration } from '../lib/format'
+import { portPath } from '../lib/ports'
 import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult } from '../lib/types'
 import { AlertTable } from './Alerts'
 import { EntityTabs } from './Entities'
@@ -74,7 +75,6 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const openTab = (next: string, sub?: string) => setParams(next === 'overview' ? {} : sub ? { tab: next, sub } : { tab: next })
   const [range] = useState<Range>('24h')
   const [confirming, setConfirming] = useState(false)
-  const [selectedPort, setSelectedPort] = useState<string | null>(null)
   const base = `/devices/${id}`
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: 10_000 })
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
@@ -132,7 +132,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     { key: 'alerts', label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },
   ].filter(t => t.show)
   const active = tabs.some(t => t.key === tab) ? tab : 'overview'
-  const openPort = (portId: string) => { setSelectedPort(portId); openTab('ports') }
+  const openPort = (portId: string) => navigate(portPath(id, portId))
 
   return (
     <>
@@ -194,7 +194,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
 
       {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
-      {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} selected={selectedPort} onSelect={setSelectedPort} />}
+      {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}

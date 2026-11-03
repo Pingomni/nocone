@@ -63,6 +63,7 @@ export interface Port {
   if_index: number
   name: string
   alias: string
+  if_type: number
   speed_bps: number
   admin_up: boolean
   oper_up: boolean

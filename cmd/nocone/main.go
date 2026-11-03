@@ -241,6 +241,7 @@ func runServer(ctx context.Context) error {
 	apiServer := api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui)
 	apiServer.TrustProxies(cfg.TrustedProxies)
 	apiServer.UseSettings(settingsFrom(cfg))
+	apiServer.UsePortReader(localPoller)
 	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
 	finder := discovery.New(ctx, pool, devices, poller.Test)
 	defer finder.Wait()

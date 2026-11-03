@@ -15,6 +15,7 @@ import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Ope
 import { Discovery, EventLog, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
+import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
 
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="/devices" element={<Devices canWrite={canManage} />} />
         <Route path="/devices/new" element={canManage ? <AddDevice /> : <Navigate to="/devices" replace />} />
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} />} />
+<Route path="/devices/:id/ports/:portId" element={<PortDetail canAck={can('alerts.ack')} />} />
         <Route path="/devices/:id/edit" element={canManage ? <EditDevice /> : <Navigate to="/devices" replace />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />

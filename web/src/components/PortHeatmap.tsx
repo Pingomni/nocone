@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { EChart } from '../charts/LazyEChart'
 import { Card } from './ui'
 import { bits } from '../lib/format'
+import { isPhysical } from '../lib/ports'
 import type { Port } from '../lib/types'
 import type { token } from '../theme'
 
@@ -24,7 +25,9 @@ function useColumns() {
 // One hue from pale to dark, because this shows how much rather than what kind.
 export function PortHeatmap({ ports, onSelect }: { ports: Port[]; onSelect: (id: string) => void }) {
   const columns = useColumns()
-  const ordered = [...ports].sort((a, b) => a.if_index - b.if_index)
+  // Only hardware: VLANs, PPP sessions and the like run over these, and would count the same traffic again.
+  const physical = ports.filter(isPhysical)
+  const ordered = [...(physical.length ? physical : ports)].sort((a, b) => a.if_index - b.if_index)
   const rows = Math.ceil(ordered.length / columns)
   const option = useCallback((t: typeof token) => ({
     grid: { left: 0, right: 0, top: 0, bottom: 34 },
@@ -61,13 +64,13 @@ export function PortHeatmap({ ports, onSelect }: { ports: Port[]; onSelect: (id:
       emphasis: { itemStyle: { borderColor: t('--ink'), borderWidth: 2 } },
     }],
   }), [ordered.map(p => `${p.id}:${p.in_bps}:${p.out_bps}`).join(), columns, rows]) // eslint-disable-line
-  if (ports.length < 2) return null
+  if (ordered.length < 2) return null
   return (
-    <Card className="s12" title="Port use" note="Select a port for its graph">
+    <Card className="s12" title="Port use" note={physical.length ? `${ordered.length} physical ports` : `${ordered.length} ports`}>
       <EChart
         option={option}
         height={rows * ROW_HEIGHT + 34}
-        label={`Use of ${ports.length} ports. The Ports table below has the same numbers.`}
+        label={`Use of ${ordered.length} ports. The Ports table below has the same numbers.`}
         onSelect={index => onSelect(ordered[index].id)}
       />
     </Card>

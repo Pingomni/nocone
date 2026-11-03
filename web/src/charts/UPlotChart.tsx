@@ -28,6 +28,9 @@ function percentile95(values: (number | null)[]): number {
   return known.length ? known[Math.min(known.length - 1, Math.ceil(known.length * 0.95) - 1)] : 0
 }
 
+// Whole seconds at the finest, so that a graph of a few seconds doesn't repeat the same label.
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000]
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function timeLabel(ts: number, step: number): string {
@@ -88,8 +91,8 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
         return [0, yMax ?? (max > 0 ? max * 1.1 : 1)]
       } } },
       axes: [
-        { ...axis, grid: { show: false }, size: 28, values: (_u, vals, _i, _s, step) => vals.map(v => timeLabel(v, step)) },
-        { ...axis, size: bare ? 56 : 74, values: (_u, vals) => vals.map(tick ?? fmt) },
+        { ...axis, grid: { show: false }, size: 28, space: 72, incrs: TIME_STEPS, values: (_u, vals, _i, _s, step) => vals.map(v => timeLabel(v, step)) },
+        { ...axis, size: 74, values: (_u, vals) => vals.map(tick ?? fmt) },
       ],
       series: [{}, ...current.series.map((s, i) => ({
         label: s.name,

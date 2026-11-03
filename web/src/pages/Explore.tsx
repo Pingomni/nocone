@@ -39,7 +39,7 @@ export function Ports() {
                 {ports.data.map(p => (
                   <tr key={p.id}>
                     <td className="nw"><Link to={`/devices/${p.device_id}`}>{p.device_name}</Link></td>
-                    <td className="mono nw">{p.name || `#${p.if_index}`}</td>
+                    <td className="mono nw"><Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.name || `#${p.if_index}`}</Link></td>
                     <td className="dim">{p.alias || '–'}</td>
                     <td><PortStatus port={p} /></td>
                     <td className="num">{speed(p.speed_bps)}</td>

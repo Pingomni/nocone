@@ -59,7 +59,7 @@ export function Overview({ canWrite }: { canWrite: boolean }) {
                 const percent = (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100
                 return (
                   <div className="bar-row" key={p.id}>
-                    <Link to={`/devices/${p.device_id}`} title={`${p.device_name} ${p.name}`}>{p.device_name} {p.name}</Link>
+                    <Link to={`/devices/${p.device_id}/ports/${p.id}`} title={`${p.device_name} ${p.name}`}>{p.device_name} {p.name}</Link>
                     <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, percent)}%` }} /></div>
                     <span className="val">{percent.toFixed(0)}%</span>
                   </div>

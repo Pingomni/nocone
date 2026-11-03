@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { PortHeatmap } from '../components/PortHeatmap'
 import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
+import { isPhysical, packetRate as pps, portPath, portState as stateOf, PORT_STATE_LABEL as STATE_LABEL } from '../lib/ports'
 import type { Entity, Port, RangeResult } from '../lib/types'
 import { addressType } from './address'
 import { attr, AttrTable, type Column, type Filter } from './AttrTable'
-import { PeriodRow } from './PeriodGraphs'
 import { Subnav, useSubsection } from './Subnav'
 
 type PortState = 'all' | 'up' | 'down' | 'off'
@@ -19,30 +20,22 @@ interface PortGraphs {
 }
 
 const PAGE = 100
-const stateOf = (p: Port): Exclude<PortState, 'all'> => (!p.admin_up ? 'off' : p.oper_up ? 'up' : 'down')
-const STATE_LABEL = { up: 'Up', down: 'Down', off: 'Disabled' }
 const share = (rate: number, p: Port) => (p.speed_bps > 0 ? `${((rate / p.speed_bps) * 100).toFixed(rate / p.speed_bps >= 0.1 ? 0 : 1)}%` : '–')
-
-function pps(value: number) {
-  if (value >= 1e6) return `${(value / 1e6).toFixed(1)} Mpps`
-  if (value >= 1e3) return `${(value / 1e3).toFixed(1)} kpps`
-  return `${value.toFixed(value >= 10 || value === 0 ? 0 : 1)} pps`
-}
 
 function Arrow({ dir }: { dir: 'in' | 'out' }) {
   return <i className={`dir ${dir}`} role="img" aria-label={dir === 'in' ? 'In' : 'Out'}>{dir === 'in' ? '↓' : '↑'}</i>
 }
 
-function PortName({ port, selected, onSelect }: { port: Port; selected: boolean; onSelect: (id: string) => void }) {
+function PortName({ deviceId, port }: { deviceId: string; port: Port }) {
   return (
     <>
-      <button type="button" className="link port-name" aria-pressed={selected} onClick={() => onSelect(port.id)}>{port.name || `#${port.if_index}`}</button>
+      <Link className="link port-name" to={portPath(deviceId, port.id)}>{port.name || `#${port.if_index}`}</Link>
       {port.alias && <span className="port-alias">{port.alias}</span>}
     </>
   )
 }
 
-function BasicTable({ ports, selected, onSelect }: { ports: Port[]; selected: string | null; onSelect: (id: string) => void }) {
+function BasicTable({ deviceId, ports }: { deviceId: string; ports: Port[] }) {
   return (
     <div className="tbl">
       <table className="ports-table">
@@ -50,7 +43,7 @@ function BasicTable({ ports, selected, onSelect }: { ports: Port[]; selected: st
         <tbody>
           {ports.map(p => (
             <tr key={p.id} className={`port-row ${stateOf(p)}`}>
-              <td><PortName port={p} selected={selected === p.id} onSelect={onSelect} /><span className="sr-only">{STATE_LABEL[stateOf(p)]}</span></td>
+              <td><PortName deviceId={deviceId} port={p} /><span className="sr-only">{STATE_LABEL[stateOf(p)]}</span></td>
               <td className="num nw"><div><Arrow dir="in" />{bits(p.in_bps)}</div><div><Arrow dir="out" />{bits(p.out_bps)}</div></td>
               <td className="num nw"><div>{share(p.in_bps, p)}</div><div>{share(p.out_bps, p)}</div></td>
               <td className="num nw"><div>{pps(p.in_pps)}</div><div>{pps(p.out_pps)}</div></td>
@@ -66,7 +59,7 @@ function BasicTable({ ports, selected, onSelect }: { ports: Port[]; selected: st
   )
 }
 
-function DetailRows({ deviceId, ports, selected, onSelect, duplex }: { deviceId: string; ports: Port[]; selected: string | null; onSelect: (id: string) => void; duplex: Map<string, string> }) {
+function DetailRows({ deviceId, ports, duplex }: { deviceId: string; ports: Port[]; duplex: Map<string, string> }) {
   // One request covers every port's small graph.
   const graphs = useQuery({ queryKey: ['port-graphs', deviceId], queryFn: () => api.get<PortGraphs>(`/devices/${deviceId}/ports/graphs?range=24h`), refetchInterval: 120_000 })
   return (
@@ -77,7 +70,7 @@ function DetailRows({ deviceId, ports, selected, onSelect, duplex }: { deviceId:
         const mode = duplex.get(p.name)
         return (
           <article key={p.id} className={`port-card ${stateOf(p)}`}>
-            <div className="port-card-name"><PortName port={p} selected={selected === p.id} onSelect={onSelect} /><span className={`port-state ${stateOf(p)}`}>{STATE_LABEL[stateOf(p)]}</span></div>
+            <div className="port-card-name"><PortName deviceId={deviceId} port={p} /><span className={`port-state ${stateOf(p)}`}>{STATE_LABEL[stateOf(p)]}</span></div>
             <div className="port-card-graph">{data ? <Sparkline data={data} className="port-spark" label={`Traffic on ${p.name}, last 24 hours`} /> : <span className="dim">No graph yet</span>}</div>
             <dl className="port-card-rates">
               <div><dt><Arrow dir="in" /></dt><dd>{bits(p.in_bps)}</dd><dd className="dim">{pps(p.in_pps)}</dd></div>
@@ -126,7 +119,8 @@ const NEIGHBOUR_COLUMNS: Column[] = [
 ]
 const NEIGHBOUR_FILTERS: Filter[] = [{ label: 'Local port', value: e => attr(e, ['local_port', 'port']) }]
 
-export function PortsTab({ deviceId, ports, entities, selected, onSelect }: { deviceId: string; ports: Port[]; entities: Entity[]; selected: string | null; onSelect: (id: string | null) => void }) {
+export function PortsTab({ deviceId, ports, entities }: { deviceId: string; ports: Port[]; entities: Entity[] }) {
+  const navigate = useNavigate()
   const byKind = (kind: string) => entities.filter(e => e.kind === kind)
   const addresses = byKind('ip_address')
   const arp = byKind('arp')
@@ -143,6 +137,7 @@ export function PortsTab({ deviceId, ports, entities, selected, onSelect }: { de
   ]
   const [active, open] = useSubsection(items)
   const [filter, setFilter] = useState<PortState>('all')
+  const [kind, setKind] = useState<'all' | 'physical' | 'virtual'>('all')
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const counts = useMemo(() => ({
@@ -156,8 +151,9 @@ export function PortsTab({ deviceId, ports, entities, selected, onSelect }: { de
     return [...ports]
       .sort((a, b) => a.if_index - b.if_index)
       .filter(p => filter === 'all' || stateOf(p) === filter)
+      .filter(p => kind === 'all' || isPhysical(p) === (kind === 'physical'))
       .filter(p => !q || [p.name, p.alias, p.mac].some(text => text?.toLowerCase().includes(q)))
-  }, [ports, filter, query])
+  }, [ports, filter, kind, query])
   const duplex = useMemo(() => {
     const out = new Map<string, string>()
     for (const e of byKind('port_duplex')) {
@@ -168,21 +164,13 @@ export function PortsTab({ deviceId, ports, entities, selected, onSelect }: { de
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entities])
-  const selectedPort = ports.find(p => p.id === selected)
-  const choose = (id: string) => onSelect(selected === id ? null : id)
   const isPorts = active === 'basic' || active === 'details'
   return (
     <>
       <Subnav label="Port sections" items={items} active={active} onOpen={open} />
-      {selectedPort && isPorts && (
-        <section className="period-row port-detail">
-          <button type="button" className="btn small port-detail-close" onClick={() => onSelect(null)}>Close</button>
-          <PeriodRow title={`Port ${selectedPort.name || `#${selectedPort.if_index}`}`} path={`/devices/${deviceId}/metrics?kind=traffic&port=${selectedPort.id}`} fmt={bits} area note={selectedPort.alias} />
-        </section>
-      )}
       {isPorts && (
         <>
-          {active === 'basic' && <div className="grid" style={{ marginBottom: 14 }}><PortHeatmap ports={ports} onSelect={onSelect} /></div>}
+          {active === 'basic' && <div className="grid" style={{ marginBottom: 14 }}><PortHeatmap ports={ports} onSelect={id => navigate(portPath(deviceId, id))} /></div>}
           <section className="panel">
             <div className="filter-bar">
               <div className="segmented" role="group" aria-label="Show ports">
@@ -190,13 +178,16 @@ export function PortsTab({ deviceId, ports, entities, selected, onSelect }: { de
                   <button type="button" key={state} aria-pressed={filter === state} onClick={() => { setFilter(state); setLimit(PAGE) }}>{state === 'all' ? 'All' : STATE_LABEL[state]} <span>{count(counts[state])}</span></button>
                 ))}
               </div>
+              <div className="segmented" role="group" aria-label="Kind of port">
+                {(['all', 'physical', 'virtual'] as const).map(k => <button type="button" key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setLimit(PAGE) }}>{k === 'all' ? 'Any' : k === 'physical' ? 'Physical' : 'Virtual'}</button>)}
+              </div>
               <input className="input compact filter-search" type="search" aria-label="Search by name, description or MAC address" placeholder="Name, description or MAC" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE) }} />
             </div>
             {shown.length === 0
               ? <p className="dim">{ports.length ? 'No ports match that.' : 'No ports found yet.'}</p>
               : active === 'basic'
-                ? <BasicTable ports={shown.slice(0, limit)} selected={selected} onSelect={choose} />
-                : <DetailRows deviceId={deviceId} ports={shown.slice(0, limit)} selected={selected} onSelect={choose} duplex={duplex} />}
+                ? <BasicTable deviceId={deviceId} ports={shown.slice(0, limit)} />
+                : <DetailRows deviceId={deviceId} ports={shown.slice(0, limit)} duplex={duplex} />}
             {shown.length > limit && <button type="button" className="btn small" style={{ marginTop: 10 }} onClick={() => setLimit(limit + PAGE)}>Show more</button>}
           </section>
         </>

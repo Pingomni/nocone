@@ -57,6 +57,8 @@ type Server struct {
 	saml         *auth.SAML
 	configs      *configbackup.Store
 	settings     ServerSettings
+	portReader   PortReader
+	live         *liveCache
 	gnmi         *gnmi.Store
 	sites        *collector.Store
 	profiles     *profile.Library
@@ -121,7 +123,7 @@ func (s *Server) trusted(host string) bool {
 
 // New builds a Server. ui is the built web app, or nil to serve only the API.
 func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Client, alerts *alert.Store, cookieSecure bool, ui fs.FS) *Server {
-	return &Server{limits: newRateLimiter(50, 200), auth: authSvc, devices: devices, metrics: metricsClient, alerts: alerts, cookieSecure: cookieSecure, ui: ui}
+	return &Server{live: newLiveCache(), limits: newRateLimiter(50, 200), auth: authSvc, devices: devices, metrics: metricsClient, alerts: alerts, cookieSecure: cookieSecure, ui: ui}
 }
 
 // Handler returns the full route tree.

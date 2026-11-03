@@ -1,5 +1,6 @@
 import { UPlotChart } from '../charts/UPlotChart'
 import { bits, count } from '../lib/format'
+import { isPhysical } from '../lib/ports'
 import type { Port, RangeResult } from '../lib/types'
 
 const MAX_CHIPS = 48
@@ -15,9 +16,10 @@ export function PortsPanel({ ports, traffic, onOpenPorts, onSelect }: { ports: P
   const up = ports.filter(p => p.admin_up && p.oper_up).length
   const down = ports.filter(p => p.admin_up && !p.oper_up).length
   const off = ports.filter(p => !p.admin_up).length
-  // Down ports come first, because they're what someone opens this page to find, then the busiest.
+  // Hardware first, then down ports, because they're what someone opens this page to find, then the busiest.
   const rank = (p: Port) => (stateOf(p) === 'down' ? 0 : stateOf(p) === 'up' ? 1 : 2)
-  const chips = [...ports].sort((a, b) => rank(a) - rank(b) || use(b) - use(a) || a.if_index - b.if_index)
+  const hardware = (p: Port) => (isPhysical(p) ? 0 : 1)
+  const chips = [...ports].sort((a, b) => hardware(a) - hardware(b) || rank(a) - rank(b) || use(b) - use(a) || a.if_index - b.if_index)
   return (
     <section className="panel">
       <h2 className="panel-title">Ports<button type="button" className="btn small" onClick={onOpenPorts}>All {count(ports.length)} ports</button></h2>

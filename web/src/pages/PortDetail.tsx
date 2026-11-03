@@ -1,0 +1,98 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Sparkline } from '../charts/Sparkline'
+import { Status, usePageTitle } from '../components/ui'
+import { AlertLog, EventLog } from '../device/ActivityLog'
+import { LivePort } from '../device/LivePort'
+import { PeriodRow } from '../device/PeriodGraphs'
+import { api } from '../lib/api'
+import { ago, bits, speed } from '../lib/format'
+import { isPhysical, mentionsPort, packetRate, portState, PORT_STATE_LABEL, dataSize } from '../lib/ports'
+import { deviceName, type Alert, type Device, type DeviceEvent, type Port, type RangeResult } from '../lib/types'
+import { AlertTable } from './Alerts'
+
+const TABS = [
+  { key: 'graphs', label: 'Graphs' },
+  { key: 'live', label: 'Real time' },
+  { key: 'alerts', label: 'Alerts' },
+  { key: 'alert-log', label: 'Alert log' },
+  { key: 'events', label: 'Events' },
+]
+
+interface PortGraphs {
+  times: number[]
+  ports: Record<string, { in: (number | null)[]; out: (number | null)[] }>
+}
+
+const errorRate = (v: number) => `${v.toFixed(v >= 10 || v === 0 ? 0 : 2)}/s`
+
+export function PortDetail({ canAck }: { canAck: boolean }) {
+  const { id = '', portId = '' } = useParams()
+  const [params, setParams] = useSearchParams()
+  const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(`/devices/${id}`), refetchInterval: 30_000 })
+  const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`/devices/${id}/ports`), refetchInterval: 15_000 })
+  const graphs = useQuery({ queryKey: ['port-graphs', id], queryFn: () => api.get<PortGraphs>(`/devices/${id}/ports/graphs?range=24h`), refetchInterval: 120_000 })
+  const alerts = useQuery({ queryKey: ['device-alerts', id], queryFn: () => api.get<Alert[]>(`/alerts?device=${id}`), refetchInterval: 15_000 })
+  const history = useQuery({ queryKey: ['device-alert-history', id], queryFn: () => api.get<Alert[]>(`/alerts/history?device=${id}`), refetchInterval: 60_000 })
+  const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`/devices/${id}/events`), refetchInterval: 30_000 })
+  const port = ports.data?.find(p => p.id === portId)
+  usePageTitle(port ? port.name : 'Port')
+  if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
+  if (ports.isError) return <div className="notice" role="alert">{ports.error.message}</div>
+  if (!device.data || !ports.data) return <p role="status">Loading…</p>
+  if (!port) return <div className="card empty"><h2>This port no longer exists</h2><p>It may have been removed from the device.</p><Link className="btn" to={`/devices/${id}?tab=ports`}>Back to the device's ports</Link></div>
+  const state = portState(port)
+  const tab = TABS.some(t => t.key === params.get('tab')) ? (params.get('tab') as string) : 'graphs'
+  const metric = (kind: string) => `/devices/${id}/metrics?kind=${kind}&port=${port.id}`
+  const series = graphs.data?.ports[port.id]
+  const spark: RangeResult | undefined = series && graphs.data ? { times: graphs.data.times, series: [{ name: 'In', values: series.in }, { name: 'Out', values: series.out }] } : undefined
+  const about = (text: string) => mentionsPort(text, port.name)
+  const openAlerts = (alerts.data ?? []).filter(a => about(a.message))
+  const pastAlerts = (history.data ?? []).filter(a => about(a.message))
+  const portEvents = (events.data ?? []).filter(e => about(e.message))
+  return (
+    <>
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to="/devices">Devices</Link><span aria-hidden="true">/</span>
+        <Link to={`/devices/${id}`}>{deviceName(device.data)}</Link><span aria-hidden="true">/</span>
+        <Link to={`/devices/${id}?tab=ports`}>Ports</Link>
+      </nav>
+      <header className={`port-hero ${state}`}>
+        <div className="port-hero-name">
+          <h1>{port.name || `#${port.if_index}`}</h1>
+          {port.alias && <p>{port.alias}</p>}
+          <div className="port-hero-tags">
+            <Status kind={state === 'up' ? 'good' : state === 'down' ? 'critical' : 'off'}>{PORT_STATE_LABEL[state]}</Status>
+            <span className="addr-type">{isPhysical(port) ? 'Physical' : 'Virtual'}</span>
+          </div>
+        </div>
+        <div className="port-hero-graph">{spark ? <Sparkline data={spark} className="port-spark" label={`Traffic on ${port.name}, last 24 hours`} /> : <span className="dim">No graph yet</span>}</div>
+        <dl className="port-hero-facts">
+          <div><dt>In</dt><dd>{bits(port.in_bps)} <small>{packetRate(port.in_pps)}</small></dd></div>
+          <div><dt>Out</dt><dd>{bits(port.out_bps)} <small>{packetRate(port.out_pps)}</small></dd></div>
+          <div><dt>Speed</dt><dd>{speed(port.speed_bps)}</dd></div>
+          <div><dt>MTU</dt><dd>{port.mtu || '–'}</dd></div>
+          <div><dt>MAC address</dt><dd className="mono">{port.mac || '–'}</dd></div>
+          <div><dt>Last change</dt><dd title={port.last_change_at ? new Date(port.last_change_at).toLocaleString() : undefined}>{port.last_change_at ? ago(port.last_change_at) : 'Not recently'}</dd></div>
+        </dl>
+      </header>
+      <nav className="device-tabs" aria-label="Port sections">
+        {TABS.map(t => {
+          const count = t.key === 'alerts' ? openAlerts.length : 0
+          return <button type="button" key={t.key} aria-current={t.key === tab ? 'page' : undefined} onClick={() => setParams({ tab: t.key })}>{t.label}{count > 0 ? ` (${count})` : ''}</button>
+        })}
+      </nav>
+      {tab === 'graphs' && (
+        <>
+          <PeriodRow title="Traffic" path={metric('traffic')} fmt={bits} area totals={dataSize} />
+          <PeriodRow title="Packets" path={metric('packets')} fmt={packetRate} note="Unicast, multicast and broadcast together. Starts when this version is installed" />
+          <PeriodRow title="Errors" path={metric('errors')} fmt={errorRate} note="Starts when this version is installed" />
+        </>
+      )}
+      {tab === 'live' && <LivePort deviceId={id} port={port} />}
+      {tab === 'alerts' && <section className="panel"><h2 className="panel-title">Active alerts on this port</h2>{openAlerts.length ? <AlertTable alerts={openAlerts} canAck={canAck} hideDevice /> : <p className="dim">Nothing needs attention on this port.</p>}</section>}
+      {tab === 'alert-log' && <section className="panel"><h2 className="panel-title">Alert log</h2><AlertLog active={openAlerts} resolved={pastAlerts} /></section>}
+      {tab === 'events' && <section className="panel"><h2 className="panel-title">Events</h2><EventLog events={portEvents} /></section>}
+    </>
+  )
+}
