@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -28,6 +29,7 @@ type Traps struct {
 	pool     *pgxpool.Pool
 	box      *secret.Box
 	resolver *Resolver
+	replay   replayGuard
 }
 
 // NewTraps creates a trap receiver.
@@ -81,6 +83,15 @@ func (t *Traps) Handle(ctx context.Context, packet *gosnmp.SnmpPacket, sourceIP 
 	}
 	if !allowed {
 		return nil
+	}
+	if packet.Version == gosnmp.Version3 {
+		fresh, err := t.replay.fresh(ctx, t.pool, ref, packet)
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			return nil
+		}
 	}
 	trapOID := ""
 	vars := map[string]string{}
@@ -157,7 +168,7 @@ func (t *Traps) refreshV3Users(ctx context.Context, params *gosnmp.GoSNMP) {
 
 // senderAllowed checks that a trap carries the source device's own credentials. An SNMPv3 trap
 // has already passed its signature check by now, but with any device's credentials, so they're
-// compared here. SNMPv3 replay isn't detected, because the library doesn't check engine time for traps.
+// compared here. Replays are caught afterwards, by replayGuard.
 func (t *Traps) senderAllowed(ctx context.Context, ref deviceRef, packet *gosnmp.SnmpPacket) (bool, error) {
 	var sealed []byte
 	err := db.InTenant(ctx, t.pool, ref.tenantID, func(tx pgx.Tx) error {
@@ -180,4 +191,115 @@ func (t *Traps) senderAllowed(ctx context.Context, ref deviceRef, packet *gosnmp
 			usm.UserName == creds.Username && usm.AuthenticationPassphrase == creds.AuthPass, nil
 	}
 	return creds.Community != "" && creds.Community == packet.Community, nil
+}
+
+// replayWindow is how far behind the newest signed time a trap may be, from RFC 3414 section 3.2.
+const replayWindow = 150
+
+// maxEngineValue is the highest engine boots or time allowed by RFC 3414. A sender at it is stuck.
+const maxEngineValue = 2147483647
+
+// replayWarningEvery limits device events, because an attacker could otherwise fill the event log.
+const replayWarningEvery = time.Hour
+
+// replayGuard refuses SNMPv3 traps that were already seen or are too old. A sender is authoritative
+// for its own clock, so its newest signed boots and time are kept for each device and engine. The
+// exact-copy check is held per process, so with several trap listeners, a copy sent to another
+// listener within the window isn't caught.
+type replayGuard struct {
+	mu       sync.Mutex
+	seen     map[string]time.Time
+	warnings map[string]time.Time
+}
+
+func (g *replayGuard) fresh(ctx context.Context, pool *pgxpool.Pool, ref deviceRef, packet *gosnmp.SnmpPacket) (bool, error) {
+	usm, ok := packet.SecurityParameters.(*gosnmp.UsmSecurityParameters)
+	if !ok {
+		return false, nil
+	}
+	engine := []byte(usm.AuthoritativeEngineID)
+	boots, engineTime := int64(usm.AuthoritativeEngineBoots), int64(usm.AuthoritativeEngineTime)
+	if len(engine) == 0 || boots >= maxEngineValue || engineTime >= maxEngineValue {
+		return false, nil
+	}
+	fresh := false
+	err := db.InTenant(ctx, pool, ref.tenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO trap_engines (device_id, tenant_id, engine_id, boots, engine_time) VALUES ($1, $2, $3, -1, -1)
+			ON CONFLICT DO NOTHING`, ref.deviceID, ref.tenantID, engine); err != nil {
+			return err
+		}
+		var lastBoots, lastTime int64
+		if err := tx.QueryRow(ctx, `SELECT boots, engine_time FROM trap_engines WHERE device_id = $1 AND engine_id = $2 FOR UPDATE`, ref.deviceID, engine).
+			Scan(&lastBoots, &lastTime); err != nil {
+			return err
+		}
+		fresh = boots > lastBoots || (boots == lastBoots && engineTime >= lastTime-replayWindow)
+		if !fresh {
+			return nil
+		}
+		if boots > lastBoots || engineTime > lastTime {
+			_, err := tx.Exec(ctx, `UPDATE trap_engines SET boots = $3, engine_time = $4, updated_at = now() WHERE device_id = $1 AND engine_id = $2`, ref.deviceID, engine, boots, engineTime)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if fresh && g.alreadySeen(ref.deviceID, engine, usm.AuthenticationParameters) {
+		fresh = false
+	}
+	if !fresh {
+		slog.Warn("refused a replayed or out-of-date SNMPv3 trap", "device", ref.deviceID)
+		g.warn(ctx, pool, ref)
+	}
+	return fresh, nil
+}
+
+// alreadySeen remembers each signature for as long as a copy could pass the time check. A signature
+// covers the whole message, so a repeat is the same message, sent again.
+func (g *replayGuard) alreadySeen(deviceID string, engine []byte, signature string) bool {
+	key := deviceID + "\x00" + string(engine) + "\x00" + signature
+	now := time.Now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.seen == nil {
+		g.seen = map[string]time.Time{}
+	}
+	if at, ok := g.seen[key]; ok && now.Sub(at) < 2*replayWindow*time.Second {
+		return true
+	}
+	if len(g.seen) > 100_000 {
+		for k, at := range g.seen {
+			if now.Sub(at) >= 2*replayWindow*time.Second {
+				delete(g.seen, k)
+			}
+		}
+	}
+	g.seen[key] = now
+	return false
+}
+
+func (g *replayGuard) warn(ctx context.Context, pool *pgxpool.Pool, ref deviceRef) {
+	now := time.Now()
+	g.mu.Lock()
+	if g.warnings == nil {
+		g.warnings = map[string]time.Time{}
+	}
+	last, warned := g.warnings[ref.deviceID]
+	if warned && now.Sub(last) < replayWarningEvery {
+		g.mu.Unlock()
+		return
+	}
+	g.warnings[ref.deviceID] = now
+	g.mu.Unlock()
+	err := db.InTenant(ctx, pool, ref.tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO device_events (tenant_id, device_id, severity, message) VALUES ($1, $2, 'warning', $3)`, ref.tenantID, ref.deviceID,
+			"Refused an SNMPv3 trap as a replay or out of date. If this device was reset, save its credentials again to clear this")
+		return err
+	})
+	if err != nil {
+		slog.Warn("record refused trap", "device", ref.deviceID, "error", err)
+	}
 }

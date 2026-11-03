@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
@@ -394,5 +397,145 @@ func TestListenerAcceptsV1AndV2cTraps(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Fatalf("stored %+v", got)
+	}
+}
+
+func TestSNMPv3TrapReplaysAreRefused(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := f.pool.Exec(ctx, `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	creds := snmp.Credentials{Version: "3", Username: "trapper", AuthProto: "SHA256", AuthPass: "auth-secret-1", PrivProto: "AES", PrivPass: "priv-secret-1"}
+	store := device.NewStore(f.pool, f.box)
+	d, err := store.Add(ctx, f.user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: creds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := freeUDPPort(t)
+	traps := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	go func() {
+		if err := traps.Serve(ctx, fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	// Real signed messages are captured here, then sent on as often as an attacker would like.
+	capture, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer capture.Close()
+	signed := func(boots, engineTime uint32, marker string) []byte {
+		t.Helper()
+		usm, flags := creds.USM()
+		usm.AuthoritativeEngineID = "\x80\x00\x1f\x88\x04nocone-test"
+		usm.AuthoritativeEngineBoots = boots
+		usm.AuthoritativeEngineTime = engineTime
+		client := &gosnmp.GoSNMP{Target: "127.0.0.1", Port: uint16(capture.LocalAddr().(*net.UDPAddr).Port), Version: gosnmp.Version3, SecurityModel: gosnmp.UserSecurityModel, MsgFlags: flags, SecurityParameters: usm, Timeout: time.Second}
+		if err := client.Connect(); err != nil {
+			t.Fatal(err)
+		}
+		defer client.Conn.Close()
+		if _, err := client.SendTrap(gosnmp.SnmpTrap{Variables: []gosnmp.SnmpPDU{
+			{Name: ".1.3.6.1.2.1.1.3.0", Type: gosnmp.TimeTicks, Value: uint32(5)},
+			{Name: "." + snmpTrapOID, Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.6.3.1.1.5.3"},
+			{Name: ".1.3.6.1.2.1.1.5.0", Type: gosnmp.OctetString, Value: []byte(marker)},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		buffer := make([]byte, 4096)
+		if err := capture.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		n, _, err := capture.ReadFromUDP(buffer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return buffer[:n]
+	}
+	out, err := net.Dial("udp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	deliver := func(message []byte) {
+		t.Helper()
+		if _, err := out.Write(message); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	stored := func() []string {
+		t.Helper()
+		list, err := ListTraps(ctx, f.pool, f.user.TenantID, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		markers := []string{}
+		for _, trap := range list {
+			markers = append(markers, trap.Vars["1.3.6.1.2.1.1.5.0"])
+		}
+		sort.Strings(markers)
+		return markers
+	}
+	expect := func(step string, want ...string) {
+		t.Helper()
+		if got := stored(); !slices.Equal(got, want) {
+			t.Fatalf("%s: stored %v, want %v", step, got, want)
+		}
+	}
+
+	first := signed(5, 1000, "first")
+	deliver(first)
+	expect("first delivery", "first")
+	deliver(first)
+	expect("exact copy", "first")
+
+	// Traps sent close together can arrive out of order, so a small step back is still accepted.
+	deliver(signed(5, 900, "slightly older"))
+	expect("inside the window", "first", "slightly older")
+	deliver(signed(5, 800, "too old"))
+	expect("outside the window", "first", "slightly older")
+	deliver(signed(4, 5000, "before a reboot"))
+	expect("earlier boot", "first", "slightly older")
+
+	// A reboot resets the time and raises boots, and then older boots are out of date.
+	deliver(signed(6, 3, "after a reboot"))
+	expect("new boot", "after a reboot", "first", "slightly older")
+	deliver(signed(5, 2000, "old boot"))
+	expect("old boot", "after a reboot", "first", "slightly older")
+
+	// The newest time outlives a restart, so a new listener refuses the same old message.
+	restarted := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	old := &gosnmp.SnmpPacket{Version: gosnmp.Version3, MsgFlags: gosnmp.AuthPriv, SecurityParameters: &gosnmp.UsmSecurityParameters{
+		UserName: creds.Username, AuthenticationPassphrase: creds.AuthPass, AuthoritativeEngineID: "\x80\x00\x1f\x88\x04nocone-test", AuthoritativeEngineBoots: 5, AuthoritativeEngineTime: 1000, AuthenticationParameters: "new-signature",
+	}}
+	if err := restarted.Handle(ctx, old, "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	expect("after a restart", "after a reboot", "first", "slightly older")
+
+	// Saving credentials clears this, for a device that really was reset.
+	if _, err := store.Update(ctx, f.user, "", d.ID, device.DeviceUpdate{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: &creds}); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.Handle(ctx, old, "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(); len(got) != 4 {
+		t.Fatalf("after saving credentials: %v", got)
+	}
+	var warnings int
+	if err := db.InTenant(ctx, f.pool, f.user.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM device_events WHERE device_id = $1 AND message LIKE 'Refused an SNMPv3 trap%'`, d.ID).Scan(&warnings)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// One from each listener, however many were refused.
+	if warnings != 2 {
+		t.Errorf("warnings: %d", warnings)
 	}
 }

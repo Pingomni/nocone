@@ -315,6 +315,10 @@ func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u Dev
 			if err != nil {
 				return err
 			}
+			// A reset device starts its signed clock again, and this is how an administrator says so.
+			if _, err := tx.Exec(ctx, `DELETE FROM trap_engines WHERE device_id = $1`, id); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE devices SET snmp_version = $2, snmp_secret = $3 WHERE id = $1`, id, u.SNMP.Version, sealed); err != nil {
 				return err
 			}

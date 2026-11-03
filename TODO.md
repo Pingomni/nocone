@@ -193,7 +193,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 - [x] Syslog listener: UDP, TCP and TLS, RFC 3164 and 5424. TLS listening is written, but only plain TCP was exercised
 - [x] Syslog storage with daily partitions and retention, search UI, rules and alerts
-- [~] SNMP traps: v1, v2c and v3, with alerts, only from known devices using their own credentials, with 1,320 names from published MIBs. No uploading of other MIBs, and v3 replays aren't detected
+- [~] SNMP traps: v1, v2c and v3, with alerts, only from known devices using their own credentials, with 1,320 names from published MIBs. v3 replays are refused, tested by resending captured signed messages. No uploading of other MIBs
 - [~] Go agent, using a token over HTTPS rather than mTLS. Run for real on Linux. FreeBSD and Windows builds compile, and their parsers are tested on sample output, but they've never run on those systems
 - [~] Agent modules: memory, load, disks, services and package counts. A failed service raises an alert. No per-package list or application checks
 - [~] Service checks: HTTP, TCP, DNS and TLS expiry. No Nagios plugins, because running local commands needs a security design first
