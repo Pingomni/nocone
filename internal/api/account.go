@@ -22,6 +22,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.With(validParam("tokenID")).Delete("/account/tokens/{tokenID}", s.handleRevokeToken)
 	r.Group(func(r chi.Router) {
 		r.Use(requirePlatformAdmin)
+		r.Get("/platform/settings", s.handleSettings)
 		r.Get("/platform/tenants", s.handleListTenants)
 		r.Post("/platform/tenants", s.handleCreateTenant)
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/suspend", s.handleSuspendTenant(true))

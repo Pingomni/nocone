@@ -56,6 +56,7 @@ type Server struct {
 	oidc         *auth.OIDC
 	saml         *auth.SAML
 	configs      *configbackup.Store
+	settings     ServerSettings
 	gnmi         *gnmi.Store
 	sites        *collector.Store
 	profiles     *profile.Library

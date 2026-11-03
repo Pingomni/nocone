@@ -393,3 +393,23 @@ func TestSuspendedTenantIsLockedOutAndCanBeDeleted(t *testing.T) {
 		t.Errorf("audit %d %s", status, body)
 	}
 }
+
+func TestSettingsAreForPlatformAdminsAndHoldNoSecrets(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(s *Server, p *pgxpool.Pool) {
+		pool = p
+		s.UseSettings(ServerSettings{Roles: []string{"api"}, Listeners: []Toggle{{Name: "SNMP traps", On: true}}})
+	})
+	url := srv.URL + "/api/v1/platform/settings"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, url, "", admin); status != http.StatusForbidden {
+		t.Fatalf("a tenant's administrator reached this: %d", status)
+	}
+	if err := auth.SetPlatformAdmin(context.Background(), pool, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+	status, body := call(t, http.MethodGet, url, "", admin)
+	if status != http.StatusOK || !strings.Contains(body, `"SNMP traps"`) {
+		t.Fatalf("%d %s", status, body)
+	}
+}

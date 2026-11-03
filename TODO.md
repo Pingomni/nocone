@@ -148,7 +148,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Health pages, across devices and per device
 - [x] Graphing: uPlot, time ranges, comparison, 95th percentile, CSV export
 - [x] Inventory and event log pages
-- [~] Device add, edit and delete. No general settings page: settings are in the environment
+- [~] Device add, edit and delete. A settings page shows how the installation is set up, for platform administrators. It's read-only: changes go in the configuration file
 - [x] Customisable personal dashboards
 
 ### Alerting

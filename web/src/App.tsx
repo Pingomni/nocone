@@ -1,3 +1,4 @@
+import { Settings } from './pages/Settings'
 import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -73,6 +74,7 @@ function Shell({ user, children }: { user: User; children: React.ReactNode }) {
           {user.role === 'admin' && <NavLink to="/collectors">Collectors</NavLink>}
           {user.role === 'admin' && <NavLink to="/roles">Roles</NavLink>}
           {user.platform_admin && <NavLink to="/tenants">Tenants</NavLink>}
+          {user.platform_admin && <NavLink to="/settings">Settings</NavLink>}
           {user.role === 'admin' && <NavLink to="/audit">Audit log</NavLink>}
         </nav>
         <SearchBox />
@@ -146,6 +148,7 @@ export default function App() {
         <Route path="/collectors" element={isAdmin ? <Collectors /> : <Navigate to="/" replace />} />
         <Route path="/roles" element={isAdmin ? <Roles /> : <Navigate to="/" replace />} />
         <Route path="/tenants" element={me.data.platform_admin ? <Tenants /> : <Navigate to="/" replace />} />
+        <Route path="/settings" element={me.data.platform_admin ? <Settings /> : <Navigate to="/" replace />} />
         <Route path="/users" element={isAdmin ? <Users me={me.data} /> : <Navigate to="/" replace />} />
         <Route path="/audit" element={isAdmin ? <Audit /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

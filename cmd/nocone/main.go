@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -239,6 +240,7 @@ func runServer(ctx context.Context) error {
 	}
 	apiServer := api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui)
 	apiServer.TrustProxies(cfg.TrustedProxies)
+	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
 	finder := discovery.New(ctx, pool, devices, poller.Test)
 	defer finder.Wait()
@@ -402,5 +404,42 @@ func cleanupLoop(ctx context.Context, svc *auth.Service) {
 				slog.Error("session cleanup", "error", err)
 			}
 		}
+	}
+}
+
+// settingsFrom picks what the settings page may show. Secrets and addresses stay out.
+func settingsFrom(cfg config.Config) api.ServerSettings {
+	roles := make([]string, 0, len(cfg.Roles))
+	for role, on := range cfg.Roles {
+		if on {
+			roles = append(roles, role)
+		}
+	}
+	sort.Strings(roles)
+	return api.ServerSettings{
+		Roles:              roles,
+		SessionIdleHours:   int(cfg.SessionIdle.Hours()),
+		SessionMaxHours:    int(cfg.SessionAbsolute.Hours()),
+		SecureCookies:      cfg.CookieSecure,
+		BuiltInTLS:         cfg.TLSCert != "",
+		TrustedProxies:     len(cfg.TrustedProxies),
+		MetricSpool:        cfg.MetricSpool != "",
+		PrometheusEndpoint: cfg.MetricsToken != "",
+		Tracing:            cfg.OTLPEndpoint != "",
+		Listeners: []api.Toggle{
+			{Name: "Syslog over UDP", On: cfg.SyslogUDP != ""},
+			{Name: "Syslog over TCP", On: cfg.SyslogTCP != ""},
+			{Name: "Syslog over TLS", On: cfg.SyslogTLS != ""},
+			{Name: "SNMP traps", On: cfg.TrapListen != ""},
+			{Name: "NetFlow and IPFIX", On: cfg.FlowListen != ""},
+		},
+		SignIn: []api.Toggle{
+			{Name: "LDAP or Active Directory", On: cfg.LDAPURL != ""},
+			{Name: "SAML", On: cfg.SAMLMetadataURL != "" || cfg.SAMLMetadataFile != ""},
+			{Name: "OpenID Connect", On: cfg.OIDCIssuer != ""},
+		},
+		Integrations: []api.Toggle{
+			{Name: "Configuration backup with Oxidized", On: cfg.OxidizedURL != ""},
+		},
 	}
 }
