@@ -3,107 +3,135 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/configbackup"
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 )
 
-const maxConfigBytes = 16 << 20
-
-// UseOxidized links to an Oxidized server, which keeps device configuration backups. NOCOne only
-// reads from it, so it never holds a device's login.
-func (s *Server) UseOxidized(address string) { s.oxidized = strings.TrimRight(address, "/") }
+// UseConfigBackup attaches an Oxidized server, which keeps device configuration backups. A nil store
+// leaves the feature off.
+func (s *Server) UseConfigBackup(store *configbackup.Store) { s.configs = store }
 
 func (s *Server) handleIntegrations(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"config_backup": s.oxidized != ""})
+	writeJSON(w, http.StatusOK, map[string]bool{"config_backup": s.configs != nil})
 }
 
-// handleDeviceConfig shows a device's backed-up configuration. It's limited to administrators and
-// recorded, because configurations hold passwords, even for users who can see the device.
-func (s *Server) handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
-	if s.oxidized == "" {
+// configDevice checks that the feature is on and the device can be seen.
+func (s *Server) configDevice(w http.ResponseWriter, r *http.Request) (device.Device, bool) {
+	if s.configs == nil {
 		writeError(w, http.StatusNotFound, "Configuration backup isn't set up.")
-		return
+		return device.Device{}, false
 	}
-	user := userFrom(r.Context())
-	d, err := s.devices.Get(r.Context(), user.TenantID, chi.URLParam(r, "id"))
+	d, err := s.devices.Get(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Device not found.")
-		return
+		return device.Device{}, false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	// Oxidized knows a device by the name in its own list, so try the likely ones.
-	var config []byte
-	found := false
-	for _, name := range []string{d.DisplayName, d.SysName, d.Host} {
-		if name == "" {
-			continue
-		}
-		config, err = s.fetchConfig(ctx, name)
-		if err == nil {
-			found = true
-			break
-		}
-		if !errors.Is(err, errNoConfig) {
-			slog.Warn("read configuration backup", "device", d.ID, "error", err)
-			writeError(w, http.StatusBadGateway, "The configuration backup server isn't answering.")
-			return
-		}
-	}
-	if !found {
-		writeError(w, http.StatusNotFound, "The backup server has no configuration for this device.")
-		return
-	}
-	err = db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
+	return d, true
+}
+
+// auditConfigView records that someone read a configuration, and must succeed before it's shown.
+func (s *Server) auditConfigView(w http.ResponseWriter, r *http.Request, d device.Device) bool {
+	user := userFrom(r.Context())
+	err := db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
 		return auth.Audit(r.Context(), tx, user.TenantID, user.ID, user.Username, "device.config_view", deviceLabel(d), clientOf(r).IP, nil)
 	})
 	if err != nil {
 		s.fail(w, "record configuration view", err)
-		return
+		return false
 	}
-	// Plain text and no sniffing: a configuration is data, and must never run as a page.
+	return true
+}
+
+// writeConfigText sends plain text with no sniffing: a configuration is data, and must never run as a page.
+func writeConfigText(w http.ResponseWriter, text []byte) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if _, err := w.Write(config); err != nil {
+	if _, err := w.Write(text); err != nil {
 		slog.Debug("write configuration", "error", err)
 	}
 }
 
-var errNoConfig = errors.New("no configuration")
+// handleDeviceConfig shows a device's backed-up configuration, and keeps it if it's new. It's limited
+// to administrators and recorded, because configurations hold passwords, even for users who can see the device.
+func (s *Server) handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.configDevice(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	config, err := s.configs.Fetch(ctx, d.DisplayName, d.SysName, d.Host)
+	if errors.Is(err, configbackup.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "The backup server has no configuration for this device.")
+		return
+	}
+	if err != nil {
+		slog.Warn("read configuration backup", "device", d.ID, "error", err)
+		writeError(w, http.StatusBadGateway, "The configuration backup server isn't answering.")
+		return
+	}
+	if !s.auditConfigView(w, r, d) {
+		return
+	}
+	if _, err := s.configs.Record(r.Context(), userFrom(r.Context()).TenantID, d.ID, config); err != nil {
+		slog.Error("store configuration", "device", d.ID, "error", err)
+	}
+	writeConfigText(w, config)
+}
 
-func (s *Server) fetchConfig(ctx context.Context, name string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.oxidized+"/node/fetch/"+url.PathEscape(name), nil)
+// handleConfigVersions lists when a device's configuration changed, which holds no secrets, but it stays
+// with the rest of this feature.
+func (s *Server) handleConfigVersions(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.configDevice(w, r)
+	if !ok {
+		return
+	}
+	versions, err := s.configs.Versions(r.Context(), userFrom(r.Context()).TenantID, d.ID)
 	if err != nil {
-		return nil, err
+		s.fail(w, "list configuration versions", err)
+		return
 	}
-	res, err := http.DefaultClient.Do(req)
+	writeJSON(w, http.StatusOK, versions)
+}
+
+func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.configDevice(w, r)
+	if !ok {
+		return
+	}
+	current, previous, hasPrevious, err := s.configs.Text(r.Context(), userFrom(r.Context()).TenantID, d.ID, chi.URLParam(r, "versionID"))
+	if errors.Is(err, configbackup.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That version no longer exists.")
+		return
+	}
 	if err != nil {
-		return nil, err
+		s.fail(w, "read configuration version", err)
+		return
 	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusInternalServerError {
-		return nil, errNoConfig // Oxidized answers 500 for a node it doesn't know
+	if !s.auditConfigView(w, r, d) {
+		return
 	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %d", res.StatusCode)
+	if r.URL.Query().Get("view") != "diff" {
+		writeConfigText(w, []byte(current))
+		return
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxConfigBytes))
-	if err != nil {
-		return nil, err
+	if !hasPrevious {
+		writeError(w, http.StatusNotFound, "This is the first version, so there's nothing to compare it with.")
+		return
 	}
-	if len(data) == 0 || strings.HasPrefix(string(data), "node not found") {
-		return nil, errNoConfig
+	text, _, _, comparable := configbackup.Diff(previous, current)
+	if !comparable {
+		writeError(w, http.StatusUnprocessableEntity, "These versions are too different to compare.")
+		return
 	}
-	return data, nil
+	writeConfigText(w, []byte(text))
 }

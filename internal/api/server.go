@@ -26,6 +26,7 @@ import (
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
+	"github.com/Pingomni/nocone/internal/configbackup"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
@@ -54,7 +55,7 @@ type Server struct {
 	checks       *checks.Service
 	oidc         *auth.OIDC
 	saml         *auth.SAML
-	oxidized     string
+	configs      *configbackup.Store
 	gnmi         *gnmi.Store
 	sites        *collector.Store
 	profiles     *profile.Library

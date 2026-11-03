@@ -27,6 +27,7 @@ import (
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
 	"github.com/Pingomni/nocone/internal/config"
+	"github.com/Pingomni/nocone/internal/configbackup"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
@@ -244,7 +245,10 @@ func runServer(ctx context.Context) error {
 	apiServer.UseDiscovery(finder, library)
 	apiServer.UseChecks(checker)
 	apiServer.UseCollectors(collector.NewStore(pool, box, localPoller))
-	apiServer.UseOxidized(cfg.OxidizedURL)
+	if configs := configbackup.NewStore(pool, box, cfg.OxidizedURL); configs != nil {
+		apiServer.UseConfigBackup(configs)
+		start(cfg.Roles["alerts"], func() { configs.Run(ctx) })
+	}
 	apiServer.UseGNMI(gnmi.NewStore(pool, box))
 	streams, err := gnmi.NewCollector(pool, box, writer, cfg.GNMICAFile, cfg.GNMISkipVerify)
 	if err != nil {

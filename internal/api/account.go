@@ -35,6 +35,8 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validParam("scheduleID")).Delete("/report-schedules/{scheduleID}", s.handleDeleteSchedule)
 		r.Get("/integrations", s.handleIntegrations)
 		r.With(validDeviceID).Get("/devices/{id}/config", s.handleDeviceConfig)
+		r.With(validDeviceID).Get("/devices/{id}/config/versions", s.handleConfigVersions)
+		r.With(validDeviceID, validParam("versionID")).Get("/devices/{id}/config/versions/{versionID}", s.handleConfigVersion)
 		r.With(validDeviceID).Get("/devices/{id}/gnmi", s.handleGetGNMI)
 		r.With(validDeviceID).Put("/devices/{id}/gnmi", s.handleSaveGNMI)
 		r.With(validDeviceID).Delete("/devices/{id}/gnmi", s.handleDeleteGNMI)

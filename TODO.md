@@ -202,7 +202,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] 🔌 gNMI streaming: subscriptions over real gRPC against a stand-in target, with failover between servers by database lock. Set up, status, latest values and graphs are on the device page, checked in a browser. Never tried on a real router
 - [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with top talkers per device and across all devices kept for 7 days. 🔌 Not tried with a router's exporter. No ASNs or application names, and no sampling option report
 - [~] Prometheus endpoint, and a bundled Grafana dashboard whose queries were checked against VictoriaMetrics. The dashboard has never been loaded into Grafana itself
-- [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Tested against a stand-in. No diffs or version history
+- [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Every distinct version is checked hourly and kept encrypted, the last 50 per device, with line-by-line changes and a device event on each change. Tested against a stand-in, never a real Oxidized
 - [~] Outgoing webhooks, and `nocone netbox sync` adds active NetBox devices, tested against a stand-in. It's one-way, adds only, and uses one SNMP community for everything it adds
 
 **Exit:** not met.
