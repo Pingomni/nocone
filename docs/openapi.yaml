@@ -17,6 +17,78 @@ components:
     offset: {name: offset, in: query, schema: {type: integer}}
     range: {name: range, in: query, schema: {type: string, enum: ['1h', '6h', '24h', '7d', '30d']}}
 paths:
+  /auth/login:
+    post: {summary: "Sign in with a username and password. Starts a session, or asks for a two-factor code", responses: {'200': {description: Success}}}
+  /auth/login/verify:
+    post: {summary: "Finish signing in with a two-factor or recovery code", responses: {'200': {description: Success}}}
+  /auth/logout:
+    post: {summary: "End this session", responses: {'204': {description: Success}}}
+  /auth/me:
+    get: {summary: "The signed-in user", responses: {'200': {description: Success}}}
+  /auth/options:
+    get: {summary: "Which sign-in methods this server offers. Needs no sign-in", responses: {'200': {description: Success}}}
+  /auth/oidc/start:
+    get: {summary: "Start OpenID Connect sign-in", responses: {'302': {description: Success}}}
+  /auth/oidc/callback:
+    get: {summary: "The provider's answer, from the browser", responses: {'302': {description: Success}}}
+  /account/password:
+    post: {summary: "Change your own password", responses: {'204': {description: Success}}}
+  /account/2fa/setup:
+    post: {summary: "Start setting up two-factor sign-in", responses: {'200': {description: Success}}}
+  /account/2fa/enable:
+    post: {summary: "Turn on two-factor sign-in with a code, and get recovery codes", responses: {'200': {description: Success}}}
+  /account/2fa/disable:
+    post: {summary: "Turn off your two-factor sign-in", responses: {'204': {description: Success}}}
+  /account/tokens:
+    get: {summary: "Your API tokens, without their values", responses: {'200': {description: Success}}}
+    post: {summary: "Create an API token. Its value is shown once", responses: {'201': {description: Success}}}
+  /account/tokens/{tokenID}:
+    parameters: [{name: tokenID, in: path, required: true, schema: {type: string, format: uuid}}]
+    delete: {summary: "Revoke one of your API tokens", responses: {'204': {description: Success}}}
+  /account/dashboard:
+    get: {summary: "Your dashboard layout", responses: {'200': {description: Success}}}
+    put: {summary: "Save your dashboard layout", responses: {'204': {description: Success}}}
+  /alert-rules/{ruleID}:
+    parameters: [{name: ruleID, in: path, required: true, schema: {type: string, format: uuid}}]
+    patch: {summary: "Change an alert rule", responses: {'204': {description: Success}}}
+    delete: {summary: "Delete an alert rule", responses: {'204': {description: Success}}}
+  /channels/{channelID}:
+    parameters: [{name: channelID, in: path, required: true, schema: {type: string, format: uuid}}]
+    patch: {summary: "Change a notification channel (administrators)", responses: {'204': {description: Success}}}
+    delete: {summary: "Delete a notification channel (administrators)", responses: {'204': {description: Success}}}
+  /channels/{channelID}/test:
+    parameters: [{name: channelID, in: path, required: true, schema: {type: string, format: uuid}}]
+    post: {summary: "Send a test notification (administrators)", responses: {'204': {description: Success}}}
+  /checks/{checkID}:
+    parameters: [{name: checkID, in: path, required: true, schema: {type: string, format: uuid}}]
+    delete: {summary: "Delete a service check", responses: {'204': {description: Success}}}
+  /groups/{groupID}:
+    parameters: [{name: groupID, in: path, required: true, schema: {type: string, format: uuid}}]
+    put: {summary: "Change a device group (administrators)", responses: {'204': {description: Success}}}
+    delete: {summary: "Delete a device group (administrators)", responses: {'204': {description: Success}}}
+  /users/{userID}:
+    parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}]
+    patch: {summary: "Change a user (administrators)", responses: {'204': {description: Success}}}
+  /users/{userID}/password:
+    parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}]
+    post: {summary: "Reset a user's password (administrators)", responses: {'200': {description: Success}}}
+  /users/{userID}/scope:
+    parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}]
+    put: {summary: "Limit a user to certain device groups (administrators)", responses: {'204': {description: Success}}}
+  /users/{userID}/2fa:
+    parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}]
+    delete: {summary: "Reset a user's two-factor sign-in (administrators)", responses: {'204': {description: Success}}}
+  /devices/{id}/agent:
+    parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+    post: {summary: "An agent's report for its device. Needs a token allowed to report", responses: {'204': {description: Success}}}
+  /audit/export:
+    get: {summary: "Download the audit log (administrators)", responses: {'200': {description: Success}}}
+  /reports/availability:
+    get: {summary: "Availability report. Use format=csv for a file", responses: {'200': {description: Success}}}
+  /reports/capacity:
+    get: {summary: "Capacity forecast report. Use format=csv for a file", responses: {'200': {description: Success}}}
+  /reports/billing:
+    get: {summary: "95th percentile billing report. Use format=csv for a file", responses: {'200': {description: Success}}}
   /overview: {get: {summary: Network summary, responses: {'200': {description: OK}}}}
   /overview/traffic: {get: {summary: Total traffic over time, parameters: [{$ref: '#/components/parameters/range'}], responses: {'200': {description: 'Times and series'}}}}
   /devices:
@@ -100,6 +172,7 @@ paths:
   /platform/tenants/{tenantID}/suspend: {post: {summary: "Stop a tenant: no sign-in, polling, alerts or notifications. Keeps its data (platform administrators)", parameters: [{name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Suspended}}}}
   /platform/tenants/{tenantID}/resume: {post: {summary: Restart a suspended tenant (platform administrators), parameters: [{name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Resumed}}}}
   /platform/tenants/{tenantID}/delete: {post: {summary: "Permanently delete a suspended tenant. The body's name must match (platform administrators)", parameters: [{name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Deleted}}}}
+  /flows: {get: {summary: "Top talkers across every device you can see, up to 7 days. A flow crossing several exporters counts once for each", parameters: [{name: hours, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}}
   /devices/{id}/telemetry: {get: {summary: "The latest number for each path a device streamed in the last 15 minutes. Graph one with /devices/{id}/metrics?kind=gnmi&path=", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}}}}
   /devices/{id}/gnmi:
     parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]

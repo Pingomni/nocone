@@ -103,7 +103,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 
 - [x] Device identification from sysObjectID and sysDescr
 - [x] Add by IP, range scan, and neighbour-driven discovery. LLDP neighbours don't report an address yet, so that path uses CDP only
-- [~] Lifecycle: new and removed hardware, and state changes, are recorded. There's no history of other changes
+- [x] Lifecycle: new and removed hardware, state changes, and changes to a device's name, location, contact, software description and port speeds are recorded as events
 - [x] Stable port IDs across reboots and ifIndex changes
 - [x] Generic standard-MIB profile, with column numbers for the less common MIBs checked against the RFCs
 - [x] Neighbours: LLDP and CDP
@@ -133,7 +133,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 ## Phase 5: Web UI, API and alerting (MVP)
 
 ### API and access
-- [~] OpenAPI spec written by hand. The server isn't generated from it, so they can drift
+- [x] OpenAPI spec written by hand, with a test that fails if a route and the spec disagree
 - [x] API tokens, rate limits, pagination
 - [x] Local login, sessions, Argon2id, CSRF, CSP, two-factor sign-in
 - [x] Roles and device groups enforced in the database, plus audit log
@@ -200,7 +200,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [ ] 🔌 IPMI and Windows monitoring
 - [x] Traffic billing report (95th percentile)
 - [~] 🔌 gNMI streaming: subscriptions over real gRPC against a stand-in target, with failover between servers by database lock. Set up, status, latest values and graphs are on the device page, checked in a browser. Never tried on a real router
-- [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with per-device top talkers kept for 7 days. 🔌 Not tried with a router's exporter. No fleet-wide report, ASNs or application names, and no sampling option reporting by anything other than field 34
+- [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with top talkers per device and across all devices kept for 7 days. 🔌 Not tried with a router's exporter. No ASNs or application names, and no sampling option report
 - [~] Prometheus endpoint, and a bundled Grafana dashboard whose queries were checked against VictoriaMetrics. The dashboard has never been loaded into Grafana itself
 - [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Tested against a stand-in. No diffs or version history
 - [~] Outgoing webhooks, and `nocone netbox sync` adds active NetBox devices, tested against a stand-in. It's one-way, adds only, and uses one SNMP community for everything it adds

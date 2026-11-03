@@ -12,10 +12,10 @@ web:
 build: web
 	go build -o bin/nocone ./cmd/nocone
 
-# Integration tests run against the local test database; source .dev/env first.
+# Integration tests share the local test database, so packages run one at a time; source .dev/env first.
 test:
 	go vet ./...
-	go test -race ./...
+	go test -p 1 -race ./...
 
 lint:
 	cd web && npm run lint

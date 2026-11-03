@@ -516,3 +516,23 @@ func TestSuspendedTenantIsNotPolled(t *testing.T) {
 		t.Fatalf("after resuming: %d %v", len(jobs), err)
 	}
 }
+
+func TestDeviceChangesAreDescribed(t *testing.T) {
+	old := DeviceData{SysName: "core-1", SysDescr: "IOS 15.1", SysLocation: "Rack 1", SysContact: "noc@example.com"}
+	if got := deviceChanges(old, old); len(got) != 0 {
+		t.Errorf("nothing changed: %v", got)
+	}
+	// A first answer, or one that left a field out, isn't a change.
+	if got := deviceChanges(DeviceData{}, old); len(got) != 0 {
+		t.Errorf("first poll: %v", got)
+	}
+	if got := deviceChanges(old, DeviceData{}); len(got) != 0 {
+		t.Errorf("partial answer: %v", got)
+	}
+	now := old
+	now.SysName, now.SysDescr = "core-2", "IOS 15.2"
+	got := deviceChanges(old, now)
+	if len(got) != 2 || !strings.Contains(got[0], `"core-1" to "core-2"`) || !strings.Contains(got[1], "IOS 15.2") {
+		t.Errorf("changes: %v", got)
+	}
+}

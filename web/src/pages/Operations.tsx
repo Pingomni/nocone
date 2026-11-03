@@ -1,3 +1,4 @@
+import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from 'react-grid-layout'
@@ -362,6 +363,7 @@ export function Reports({ isAdmin }: { isAdmin: boolean }) {
         )}
       </section>
       {isAdmin && <ReportSchedules kind={kind} days={days} />}
+      <div className="grid" style={{ marginTop: 14 }}><TopTalkers /></div>
     </>
   )
 }

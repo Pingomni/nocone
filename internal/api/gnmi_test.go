@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/secret"
@@ -143,5 +145,65 @@ func TestTelemetryShowsStreamedValuesAndStaysInTenant(t *testing.T) {
 	other := signIn(t, srv.URL, "other-admin", "correct horse battery")
 	if status, _ := call(t, http.MethodGet, listURL, "", other); status != http.StatusNotFound {
 		t.Errorf("list across tenants: %d", status)
+	}
+}
+
+func TestFleetFlowsAddUpDevicesAndStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if err := auth.CreateUser(ctx, pool, "Other", "flow-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "flow-other", "correct horse battery")
+	add := func(session *http.Cookie, host string) (id, tenant string) {
+		status, body := call(t, http.MethodPost, base+"/devices", `{"host":"`+host+`","force":true,"snmp":{"version":"2c","community":"c"}}`, session)
+		if status != http.StatusCreated {
+			t.Fatalf("device %d %s", status, body)
+		}
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(body), &d); err != nil {
+			t.Fatal(err)
+		}
+		_, me := call(t, http.MethodGet, base+"/auth/me", "", session)
+		var u struct {
+			TenantID string `json:"tenant_id"`
+		}
+		if err := json.Unmarshal([]byte(me), &u); err != nil {
+			t.Fatal(err)
+		}
+		return d.ID, u.TenantID
+	}
+	first, tenant := add(admin, "192.0.2.70")
+	second, _ := add(admin, "192.0.2.71")
+	foreign, foreignTenant := add(other, "192.0.2.72")
+	insert := func(tenantID, device string, bytes int64) {
+		err := db.InTenant(ctx, pool, tenantID, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO flow_minutes (tenant_id, device_id, minute, src, dst, protocol, dst_port, bytes, packets) VALUES ($1, $2, date_trunc('minute', now()), '10.0.0.1', '10.0.0.2', 6, 443, $3, 1)`, tenantID, device, bytes)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(tenant, first, 100)
+	insert(tenant, second, 50)
+	insert(foreignTenant, foreign, 7000)
+	status, body := call(t, http.MethodGet, base+"/flows?hours=1", "", admin)
+	if status != http.StatusOK {
+		t.Fatalf("flows %d %s", status, body)
+	}
+	var rows []struct {
+		Bytes int64 `json:"bytes"`
+	}
+	if err := json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Bytes != 150 {
+		t.Fatalf("expected one row of 150 bytes, without the other tenant's: %s", body)
 	}
 }

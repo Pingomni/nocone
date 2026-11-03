@@ -37,6 +37,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
 	r.Get("/search", s.handleSearch)
+	r.Get("/flows", s.handleFleetFlows)
 	r.Get("/reports/availability", s.handleReport("availability"))
 	r.Get("/reports/capacity", s.handleReport("capacity"))
 	r.Get("/reports/billing", s.handleReport("billing"))
@@ -441,6 +442,21 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, logs)
+}
+
+// handleFleetFlows adds up every device the user may see. A flow crossing several exporters counts
+// once for each, as there's no reliable way to tell they're the same traffic.
+func (s *Server) handleFleetFlows(w http.ResponseWriter, r *http.Request) {
+	hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+	if err != nil || hours < 1 || hours > 168 {
+		hours = 24
+	}
+	talkers, err := flow.TopTalkers(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, "", time.Now().Add(-time.Duration(hours)*time.Hour), 50)
+	if err != nil {
+		s.fail(w, "read flows", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, talkers)
 }
 
 func (s *Server) handleDeviceFlows(w http.ResponseWriter, r *http.Request) {

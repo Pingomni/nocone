@@ -565,7 +565,17 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 	portIDs := map[int]string{}
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
 		var oldStatus string
-		if err := tx.QueryRow(ctx, `SELECT status FROM devices WHERE id = $1`, job.ID).Scan(&oldStatus); err != nil {
+		var old DeviceData
+		if err := tx.QueryRow(ctx, `SELECT status, sys_name, sys_descr, sys_location, sys_contact FROM devices WHERE id = $1`, job.ID).
+			Scan(&oldStatus, &old.SysName, &old.SysDescr, &old.SysLocation, &old.SysContact); err != nil {
+			return err
+		}
+		for _, message := range deviceChanges(old, data) {
+			if err := addEvent(ctx, tx, job, "warning", message); err != nil {
+				return err
+			}
+		}
+		if err := recordPortSpeedChanges(ctx, tx, job, data.Ports); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
@@ -670,6 +680,68 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 		)
 	}
 	return samples
+}
+
+// deviceChanges describes what differs since the last poll. A value seen for the first time isn't a
+// change, and neither is a device that stopped reporting one, which usually means a partial answer.
+func deviceChanges(old, now DeviceData) []string {
+	var out []string
+	for _, field := range []struct{ label, was, is string }{
+		{"Name", old.SysName, now.SysName},
+		{"Location", old.SysLocation, now.SysLocation},
+		{"Contact", old.SysContact, now.SysContact},
+	} {
+		was, is := cleanText(field.was), cleanText(field.is)
+		if was != "" && is != "" && was != is {
+			out = append(out, fmt.Sprintf("%s changed from %q to %q", field.label, was, is))
+		}
+	}
+	// The description usually holds the software version, and can run to several lines.
+	if was, is := cleanText(old.SysDescr), cleanText(now.SysDescr); was != "" && is != "" && was != is {
+		out = append(out, "Software or description changed to: "+shorten(is, 200))
+	}
+	return out
+}
+
+func shorten(s string, limit int) string {
+	if runes := []rune(s); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return s
+}
+
+// recordPortSpeedChanges notes a port renegotiating, which often points to a cable or a far-end fault.
+func recordPortSpeedChanges(ctx context.Context, tx pgx.Tx, job Job, ports []PortData) error {
+	rows, err := tx.Query(ctx, `SELECT if_index, speed_bps FROM ports WHERE device_id = $1`, job.ID)
+	if err != nil {
+		return err
+	}
+	speeds := map[int]int64{}
+	for rows.Next() {
+		var index int
+		var speed int64
+		if err := rows.Scan(&index, &speed); err != nil {
+			rows.Close()
+			return err
+		}
+		speeds[index] = speed
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, port := range ports {
+		was, seen := speeds[port.Index]
+		is := port.SpeedBps
+		if !seen || was == is || was == 0 || is == 0 {
+			continue
+		}
+		message := fmt.Sprintf("Port %s speed changed from %d Mb/s to %d Mb/s", cleanText(port.Name), was/1_000_000, is/1_000_000)
+		if err := addEvent(ctx, tx, job, "warning", message); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func addEvent(ctx context.Context, tx pgx.Tx, job Job, severity, message string) error {

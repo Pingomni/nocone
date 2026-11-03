@@ -242,7 +242,7 @@ func TopTalkers(ctx context.Context, pool *pgxpool.Pool, tenantID, deviceID stri
 	err := db.InTenant(ctx, pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT src, dst, protocol, dst_port, LEAST(sum(bytes), 9000000000000000000)::bigint, LEAST(sum(packets), 9000000000000000000)::bigint
-			FROM flow_minutes WHERE device_id = $1 AND minute >= $2
+			FROM flow_minutes WHERE ($1 = '' OR device_id::text = $1) AND minute >= $2
 			GROUP BY src, dst, protocol, dst_port ORDER BY 5 DESC LIMIT $3`, deviceID, since, limit)
 		if err != nil {
 			return err

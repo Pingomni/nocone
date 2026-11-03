@@ -21,12 +21,12 @@ function size(bytes: number): string {
 }
 
 // Stays out of the way on devices that aren't sending flows.
-export function TopTalkers({ deviceId }: { deviceId: string }) {
+export function TopTalkers({ deviceId }: { deviceId?: string }) {
   const [hours, setHours] = useState<number>(DEFAULT_HOURS)
-  const flows = useQuery({ queryKey: ['flows', deviceId, hours], queryFn: () => api.get<FlowTalker[]>(`/devices/${deviceId}/flows?hours=${hours}`), refetchInterval: 60_000 })
+  const flows = useQuery({ queryKey: ['flows', deviceId, hours], queryFn: () => api.get<FlowTalker[]>(`${deviceId ? `/devices/${deviceId}` : ''}/flows?hours=${hours}`), refetchInterval: 60_000 })
   if (hours === DEFAULT_HOURS && !flows.data?.length && !flows.isError) return null
   return (
-    <Card className="s12" title="Top talkers" action={
+    <Card className="s12" title={deviceId ? 'Top talkers' : 'Top talkers across all devices'} note={deviceId ? undefined : 'A flow crossing several devices counts once for each.'} action={
       <select className="input compact" aria-label="Time range" value={hours} onChange={e => setHours(Number(e.target.value))}>
         {RANGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
