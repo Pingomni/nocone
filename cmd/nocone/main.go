@@ -37,6 +37,7 @@ import (
 	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/tracing"
 	"github.com/Pingomni/nocone/web"
 )
 
@@ -64,6 +65,8 @@ func main() {
 		err = runCapture(ctx, os.Args[2:])
 	case "collector":
 		err = runCollector(ctx, os.Args[2:])
+	case "netbox":
+		err = runNetBox(ctx, os.Args[2:])
 	case "device":
 		err = runDevice(ctx, os.Args[2:])
 	default:
@@ -84,6 +87,7 @@ func usage() {
   nocone device add --username ADMIN --host ADDRESS [--port 161] [--name NAME] [--version 2c]
   nocone profile lint [DIRECTORY]
   nocone cert generate --host NAME --cert FILE --key FILE
+  nocone netbox sync --url URL --username ADMIN [--dry-run]    reads NOCONE_NETBOX_TOKEN, and the community from NOCONE_NETBOX_COMMUNITY_FILE
   nocone collector --server URL [--spool DIR]    reads the token from NOCONE_COLLECTOR_TOKEN
   nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]`)
 }
@@ -180,6 +184,18 @@ func runServer(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load device profiles: %w", err)
 	}
+	stopTracing, err := tracing.Setup(ctx, cfg.OTLPEndpoint)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// The server context has ended by now, but the last spans still need sending.
+		flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stopTracing(flush); err != nil {
+			slog.Warn("flush traces", "error", err)
+		}
+	}()
 	metricsClient := metrics.New(cfg.VictoriaURL)
 	devices := device.NewStore(pool, box)
 	var workers sync.WaitGroup
@@ -227,6 +243,7 @@ func runServer(ctx context.Context) error {
 	apiServer.UseDiscovery(finder, library)
 	apiServer.UseChecks(checker)
 	apiServer.UseCollectors(collector.NewStore(pool, box, localPoller))
+	apiServer.UseOxidized(cfg.OxidizedURL)
 	start(cfg.Roles["alerts"], func() { apiServer.RunSchedules(ctx) })
 	if cfg.LDAPURL != "" {
 		directory, err := auth.NewLDAP(authSvc, auth.LDAPConfig{

@@ -15,12 +15,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
+	"github.com/Pingomni/nocone/internal/tracing"
 )
 
 const (
@@ -197,7 +199,9 @@ func (p *Poller) LoadJob(ctx context.Context, deviceID string) (Job, error) {
 }
 
 // Poll collects one device and stores the results.
-func (p *Poller) Poll(ctx context.Context, job Job) error {
+func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
+	ctx, span := tracing.Start(ctx, "poll", attribute.String("device.id", job.ID))
+	defer func() { tracing.End(span, err) }()
 	plain, err := p.box.Open(job.Sealed, job.ID)
 	if err != nil {
 		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", time.Now(), 0)

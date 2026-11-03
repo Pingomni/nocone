@@ -125,7 +125,7 @@ export default function App() {
         <Route path="/" element={<Overview canWrite={canManage} />} />
         <Route path="/devices" element={<Devices canWrite={canManage} />} />
         <Route path="/devices/new" element={canManage ? <AddDevice /> : <Navigate to="/devices" replace />} />
-        <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} />} />
+        <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} />} />
         <Route path="/devices/:id/edit" element={canManage ? <EditDevice /> : <Navigate to="/devices" replace />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />

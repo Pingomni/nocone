@@ -17,6 +17,7 @@ import (
 	"github.com/Pingomni/nocone/internal/config"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/netbox"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
@@ -120,6 +121,93 @@ func runCollector(ctx context.Context, args []string) error {
 	}
 	fmt.Println("Collector started.")
 	agent.Run(ctx)
+	return nil
+}
+
+// runNetBox adds what NetBox lists and NOCOne doesn't have. It's meant for a timer, so it reads its
+// secrets from the environment and a file rather than asking.
+func runNetBox(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] != "sync" {
+		return errors.New("usage: nocone netbox sync --url URL --username ADMIN [--dry-run]")
+	}
+	flags := flag.NewFlagSet("netbox sync", flag.ContinueOnError)
+	address := flags.String("url", "", "NetBox address")
+	username := flags.String("username", "", "administrator recorded in the audit log")
+	interval := flags.Int("interval", 60, "poll interval in seconds for new devices")
+	dryRun := flags.Bool("dry-run", false, "only report what would be added")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	client, err := netbox.New(*address, os.Getenv("NOCONE_NETBOX_TOKEN"), nil)
+	if err != nil {
+		return err
+	}
+	listed, err := client.Devices(ctx)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	box, err := secret.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	var user auth.User
+	err = pool.QueryRow(ctx, `SELECT id::text, tenant_id::text, username FROM users WHERE username = $1 AND role = 'admin' AND disabled_at IS NULL`,
+		auth.NormalizeUsername(*username)).Scan(&user.ID, &user.TenantID, &user.Username)
+	if err != nil {
+		return fmt.Errorf("find an administrator named %q: %w", *username, err)
+	}
+	store := device.NewStore(pool, box)
+	var community string
+	if !*dryRun {
+		data, err := os.ReadFile(os.Getenv("NOCONE_NETBOX_COMMUNITY_FILE"))
+		if err != nil {
+			return fmt.Errorf("read the SNMP community from NOCONE_NETBOX_COMMUNITY_FILE: %w", err)
+		}
+		community = strings.TrimSpace(string(data))
+	}
+	existing, err := store.List(ctx, user.TenantID)
+	if err != nil {
+		return err
+	}
+	known := make(map[string]bool, len(existing))
+	for _, d := range existing {
+		known[d.Host] = true
+	}
+	added, skipped := 0, 0
+	for _, d := range listed {
+		if known[d.Address] {
+			skipped++
+			continue
+		}
+		if *dryRun {
+			fmt.Printf("Would add %s (%s)\n", d.Name, d.Address)
+			added++
+			continue
+		}
+		n := device.NewDevice{Host: d.Address, DisplayName: d.Name, PollInterval: *interval, SNMP: snmp.Credentials{Version: "2c", Community: community}}
+		if err := n.Normalize(); err != nil {
+			fmt.Printf("Skipped %s: %v\n", d.Name, err)
+			continue
+		}
+		if _, err := store.Add(ctx, user, "", n); err != nil && !errors.Is(err, device.ErrDuplicate) {
+			return fmt.Errorf("add %s: %w", d.Name, err)
+		}
+		added++
+	}
+	verb := "Added"
+	if *dryRun {
+		verb = "Would add"
+	}
+	fmt.Printf("%s %d, already here %d, of %d in NetBox.\n", verb, added, skipped, len(listed))
 	return nil
 }
 

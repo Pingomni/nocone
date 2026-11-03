@@ -219,3 +219,4 @@ select.btn{appearance:auto}
 .flash pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notice pre.secret { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media print { .print-hide { display: none; } }
+.config-text { max-height: 480px; overflow: auto; margin: 0; font-size: 12px; white-space: pre; }

@@ -75,7 +75,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] Permission checks and audit log for config changes
 - [x] goose migrations. sqlc was [decided against](docs/decisions/001-storage-and-messaging.md)
 - [x] Config validated at startup, from a YAML file and the environment, with unknown settings refused
-- [~] Structured logging and Prometheus self-metrics done. OpenTelemetry tracing isn't
+- [x] Structured logging, Prometheus self-metrics and OpenTelemetry traces of requests and polls, tested against a stand-in collector
 - [x] Credential encryption with a key outside the database
 - [x] YAML profile schema: match rules, inheritance, metrics, states, provenance
 - [x] `nocone profile lint` command
@@ -202,8 +202,8 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [ ] 🔌 gNMI streaming
 - [~] Flow collection: NetFlow v5 and v9 and IPFIX, tested with softflowd, a real exporter, with per-device top talkers kept for 7 days. 🔌 Not tried with a router's exporter. No fleet-wide report, ASNs or application names, and no sampling option reporting by anything other than field 34
 - [~] Prometheus endpoint done. Grafana is a documented data source only, with no bundled dashboards
-- [ ] Config backup integration
-- [~] Outgoing webhooks done. NetBox sync isn't
+- [~] Config backup: administrators can read a device's configuration from Oxidized, with each view audited. Tested against a stand-in. No diffs or version history
+- [~] Outgoing webhooks, and `nocone netbox sync` adds active NetBox devices, tested against a stand-in. It's one-way, adds only, and uses one SNMP community for everything it adds
 
 **Exit:** not met.
 

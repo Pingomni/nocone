@@ -29,6 +29,8 @@ type Config struct {
 	// Listen addresses for receiving from devices. Empty leaves a listener off.
 	SyslogUDP, SyslogTCP, SyslogTLS, TrapListen string
 	FlowListen                                  string
+	// OTLPEndpoint receives traces, and OxidizedURL holds device configuration backups.
+	OTLPEndpoint, OxidizedURL string
 	// MetricSpool keeps samples on disk while the metric store is down, up to this many megabytes.
 	MetricSpool   string
 	MetricSpoolMB int64
@@ -67,6 +69,8 @@ func Load() (Config, error) {
 	cfg.SyslogTLS = os.Getenv("NOCONE_SYSLOG_TLS")
 	cfg.TrapListen = os.Getenv("NOCONE_TRAP_LISTEN")
 	cfg.FlowListen = os.Getenv("NOCONE_FLOW_LISTEN")
+	cfg.OTLPEndpoint = os.Getenv("NOCONE_OTLP_ENDPOINT")
+	cfg.OxidizedURL = os.Getenv("NOCONE_OXIDIZED_URL")
 	cfg.MetricSpool = os.Getenv("NOCONE_METRIC_SPOOL")
 	cfg.MetricSpoolMB = 1024
 	if text := os.Getenv("NOCONE_METRIC_SPOOL_MB"); text != "" {

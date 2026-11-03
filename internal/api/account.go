@@ -30,6 +30,8 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.Get("/report-schedules", s.handleListSchedules)
 		r.Post("/report-schedules", s.handleCreateSchedule)
 		r.With(validParam("scheduleID")).Delete("/report-schedules/{scheduleID}", s.handleDeleteSchedule)
+		r.Get("/integrations", s.handleIntegrations)
+		r.With(validDeviceID).Get("/devices/{id}/config", s.handleDeviceConfig)
 		r.Get("/roles", s.handleListRoles)
 		r.Post("/roles", s.handleCreateRole)
 		r.With(validParam("roleID")).Patch("/roles/{roleID}", s.handleUpdateRole)

@@ -31,6 +31,7 @@ import (
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
+	"github.com/Pingomni/nocone/internal/tracing"
 )
 
 const maxBodyBytes = 1 << 20
@@ -52,6 +53,7 @@ type Server struct {
 	checks       *checks.Service
 	oidc         *auth.OIDC
 	saml         *auth.SAML
+	oxidized     string
 	sites        *collector.Store
 	profiles     *profile.Library
 	cookieSecure bool
@@ -121,7 +123,7 @@ func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Cl
 // Handler returns the full route tree.
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
+	r.Use(middleware.Recoverer, tracing.Middleware, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
 	s.mountSCIM(r)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"), s.limits.middleware)

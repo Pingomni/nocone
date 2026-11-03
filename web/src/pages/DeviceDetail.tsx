@@ -1,3 +1,4 @@
+import { ConfigBackup } from '../components/ConfigBackup'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -13,7 +14,7 @@ import { deviceName, type Alert, type Device, type DeviceEvent, type Port, type 
 
 const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 
-export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck }: { canWrite: boolean; canPoll: boolean; canMaintain: boolean; canAck: boolean }) {
+export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }: { canWrite: boolean; canPoll: boolean; canMaintain: boolean; canAck: boolean; isAdmin: boolean }) {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -103,6 +104,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck }: { canWr
         </Card>
         <Card className="s4" title="Recent events"><Events events={events.data ?? []} /></Card>
         <TopTalkers deviceId={d.id} />
+        {isAdmin && <ConfigBackup deviceId={d.id} />}
 
         {selected && (
           <Card className="s12" title={`Port ${selected.name || `#${selected.if_index}`}`} note={selected.alias} action={<button className="btn small" onClick={() => setSelectedPort(null)}>Close</button>}>
