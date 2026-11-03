@@ -20,18 +20,21 @@ var ErrNotFound = errors.New("not found")
 
 // Alert is an alert as shown to users.
 type Alert struct {
-	ID         string     `json:"id"`
-	RuleName   string     `json:"rule_name"`
-	DeviceID   string     `json:"device_id"`
-	DeviceName string     `json:"device_name"`
-	State      string     `json:"state"`
-	Severity   string     `json:"severity"`
-	Message    string     `json:"message"`
-	StartedAt  time.Time  `json:"started_at"`
-	FiredAt    *time.Time `json:"fired_at"`
-	ResolvedAt *time.Time `json:"resolved_at"`
-	AckedAt    *time.Time `json:"acked_at"`
-	AckedBy    string     `json:"acked_by"`
+	ID             string     `json:"id"`
+	RuleName       string     `json:"rule_name"`
+	DeviceID       string     `json:"device_id"`
+	DeviceName     string     `json:"device_name"`
+	State          string     `json:"state"`
+	Severity       string     `json:"severity"`
+	Message        string     `json:"message"`
+	StartedAt      time.Time  `json:"started_at"`
+	FiredAt        *time.Time `json:"fired_at"`
+	ResolvedAt     *time.Time `json:"resolved_at"`
+	AckedAt        *time.Time `json:"acked_at"`
+	AckedBy        string     `json:"acked_by"`
+	Details        []Failed   `json:"details"`
+	IgnoredUntil   *time.Time `json:"ignored_until"`
+	IgnoredUntilOK bool       `json:"ignored_until_ok"`
 }
 
 // Rule is an alert rule as shown to users.
@@ -48,6 +51,14 @@ type Rule struct {
 	EscalateAfter int `json:"escalate_after_s"`
 	// Pattern is what a syslog or trap rule looks for: text in a message, or the start of a trap OID.
 	Pattern string `json:"pattern"`
+	// The rest are for custom checkers: what to watch, what counts as a problem, and who hears.
+	EntityType   string        `json:"entity_type"`
+	Conditions   []Condition   `json:"conditions"`
+	MatchAll     bool          `json:"match_all"`
+	Associations []Association `json:"associations"`
+	Message      string        `json:"message"`
+	SendRecovery bool          `json:"send_recovery"`
+	ChannelIDs   []string      `json:"channel_ids"`
 }
 
 // Validate applies the rules for a kind and clears a threshold that doesn't apply.
@@ -57,6 +68,11 @@ func (r *Rule) Validate() error {
 		return auth.FormError("Enter a name of up to 128 characters.")
 	}
 	switch r.Kind {
+	case "checker":
+		r.Threshold = nil
+		if err := r.validateChecker(); err != nil {
+			return err
+		}
 	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed", "collector_offline":
 		r.Threshold = nil
 	case "syslog_match", "trap_match":
@@ -113,14 +129,14 @@ func NewStore(pool *pgxpool.Pool, box *secret.Box, sender *Sender) *Store {
 	return &Store{pool: pool, box: box, sender: sender}
 }
 
-const alertColumns = `a.id::text, r.name, COALESCE(a.device_id::text, ''), COALESCE(` + deviceLabel + `, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.state, a.severity, a.message, a.started_at, a.fired_at, a.resolved_at, a.acked_at, a.acked_by`
+const alertColumns = `a.id::text, r.name, COALESCE(a.device_id::text, ''), COALESCE(` + deviceLabel + `, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.state, a.severity, a.message, a.started_at, a.fired_at, a.resolved_at, a.acked_at, a.acked_by, a.details, a.ignored_until, a.ignored_until_ok`
 
 func scanAlerts(rows pgx.Rows) ([]Alert, error) {
 	defer rows.Close()
 	out := []Alert{}
 	for rows.Next() {
 		var a Alert
-		if err := rows.Scan(&a.ID, &a.RuleName, &a.DeviceID, &a.DeviceName, &a.State, &a.Severity, &a.Message, &a.StartedAt, &a.FiredAt, &a.ResolvedAt, &a.AckedAt, &a.AckedBy); err != nil {
+		if err := rows.Scan(&a.ID, &a.RuleName, &a.DeviceID, &a.DeviceName, &a.State, &a.Severity, &a.Message, &a.StartedAt, &a.FiredAt, &a.ResolvedAt, &a.AckedAt, &a.AckedBy, &a.Details, &a.IgnoredUntil, &a.IgnoredUntilOK); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -182,36 +198,71 @@ func (s *Store) Acknowledge(ctx context.Context, user auth.User, ip, id string) 
 func (s *Store) Rules(ctx context.Context, tenantID string) ([]Rule, error) {
 	out := []Rule{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			SELECT r.id::text, r.name, r.kind, r.threshold, r.for_seconds, r.severity, r.enabled,
-				(SELECT count(*) FROM alerts a WHERE a.rule_id = r.id AND a.state = 'firing'), r.escalate_after_s, r.pattern
-			FROM alert_rules r ORDER BY lower(r.name)`)
+		rows, err := tx.Query(ctx, `SELECT `+ruleColumns+` FROM alert_rules r ORDER BY lower(r.name)`)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var r Rule
-			if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Threshold, &r.ForSeconds, &r.Severity, &r.Enabled, &r.OpenAlerts, &r.EscalateAfter, &r.Pattern); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		out, err = scanRules(rows)
+		return err
 	})
 	return out, err
 }
 
+const ruleColumns = `r.id::text, r.name, r.kind, r.threshold, r.for_seconds, r.severity, r.enabled,
+	(SELECT count(*) FROM alerts a WHERE a.rule_id = r.id AND a.state = 'firing'), r.escalate_after_s, r.pattern,
+	r.entity_type, r.conditions, r.match_all, r.associations, r.message, r.send_recovery, r.channel_ids`
+
+func scanRules(rows pgx.Rows) ([]Rule, error) {
+	defer rows.Close()
+	out := []Rule{}
+	for rows.Next() {
+		var r Rule
+		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Threshold, &r.ForSeconds, &r.Severity, &r.Enabled, &r.OpenAlerts, &r.EscalateAfter, &r.Pattern,
+			&r.EntityType, &r.Conditions, &r.MatchAll, &r.Associations, &r.Message, &r.SendRecovery, &r.ChannelIDs); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (r *Rule) normalize() {
+	// Only a checker offers these, so saving any other rule mustn't turn them off.
+	if r.Kind != "checker" {
+		r.SendRecovery, r.MatchAll = true, true
+		r.EntityType, r.Message = "", ""
+		r.Conditions, r.Associations = nil, nil
+	}
+	if r.Conditions == nil {
+		r.Conditions = []Condition{}
+	}
+	if r.Associations == nil {
+		r.Associations = []Association{}
+	}
+	if r.ChannelIDs == nil {
+		r.ChannelIDs = []string{}
+	}
+	for i := range r.Associations {
+		if r.Associations[i].Device == nil {
+			r.Associations[i].Device = []Condition{}
+		}
+		if r.Associations[i].Entity == nil {
+			r.Associations[i].Entity = []Condition{}
+		}
+	}
+}
+
 func ruleDetail(r Rule) map[string]any {
-	return map[string]any{"kind": r.Kind, "threshold": r.Threshold, "for_seconds": r.ForSeconds, "severity": r.Severity, "enabled": r.Enabled, "escalate_after_s": r.EscalateAfter}
+	return map[string]any{"entity_type": r.EntityType, "conditions": r.Conditions, "match_all": r.MatchAll, "associations": r.Associations, "send_recovery": r.SendRecovery, "channel_ids": r.ChannelIDs, "kind": r.Kind, "threshold": r.Threshold, "for_seconds": r.ForSeconds, "severity": r.Severity, "enabled": r.Enabled, "escalate_after_s": r.EscalateAfter}
 }
 
 // CreateRule adds a rule.
 func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rule) error {
+	r.normalize()
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s, pattern) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern)
+			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s, pattern, entity_type, conditions, match_all, associations, message, send_recovery, channel_ids) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Associations, r.Message, r.SendRecovery, r.ChannelIDs)
 		if err != nil {
 			return err
 		}
@@ -221,10 +272,12 @@ func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rul
 
 // UpdateRule changes a rule.
 func (s *Store) UpdateRule(ctx context.Context, user auth.User, ip, id string, r Rule) error {
+	r.normalize()
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			UPDATE alert_rules SET name = $2, kind = $3, threshold = $4, for_seconds = $5, severity = $6, enabled = $7, escalate_after_s = $8, pattern = $9 WHERE id = $1`,
-			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern)
+			UPDATE alert_rules SET name = $2, kind = $3, threshold = $4, for_seconds = $5, severity = $6, enabled = $7, escalate_after_s = $8, pattern = $9,
+				entity_type = $10, conditions = $11, match_all = $12, associations = $13, message = $14, send_recovery = $15, channel_ids = $16 WHERE id = $1`,
+			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Associations, r.Message, r.SendRecovery, r.ChannelIDs)
 		if err != nil {
 			return err
 		}
@@ -254,7 +307,8 @@ func (s *Store) DeleteRule(ctx context.Context, user auth.User, ip, id string) e
 func (s *Store) Preview(ctx context.Context, tenantID string, r Rule) ([]string, error) {
 	out := []string{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		found, err := findViolations(ctx, tx, rule{kind: r.Kind, threshold: r.Threshold, forSeconds: r.ForSeconds, pattern: r.Pattern, enabled: true}, time.Now())
+		found, err := findViolations(ctx, tx, rule{kind: r.Kind, threshold: r.Threshold, forSeconds: r.ForSeconds, pattern: r.Pattern, enabled: true,
+			entityType: r.EntityType, conditions: r.Conditions, matchAll: r.MatchAll, associations: r.Associations, message: r.Message}, time.Now())
 		if err != nil {
 			return err
 		}

@@ -29,6 +29,16 @@ paths:
     put: {summary: "Choose what isn't collected from a device", responses: {'204': {description: Success}}}
   /devices/{id}/ports/{portID}/ignored:
     put: {summary: "Turn alerts off or on for one port", responses: {'204': {description: Success}}}
+  /devices/{id}/entities/{entityID}/limits:
+    put: {summary: "Set a reading's limits, and whether it can raise alerts", responses: {'204': {description: Success}}}
+  /alerts/{alertID}/ignore:
+    post: {summary: "Stop notifications about an alert for a while or until it clears", responses: {'204': {description: Success}}}
+  /alert-rules/catalog:
+    get: {summary: "What custom checkers can watch and test", responses: {'200': {description: Success}}}
+  /alert-rules/test:
+    post: {summary: "Try a custom checker without saving it", responses: {'200': {description: Success}}}
+  /alert-rules/{ruleID}/entries:
+    get: {summary: "How everything a custom checker covers stands now", responses: {'200': {description: Success}}}
   /version:
     get: {summary: "The version of NOCOne this server is running", responses: {'200': {description: Success}}}
   /auth/options:

@@ -57,7 +57,8 @@ Observium's device and port pages, checked against its page files, and where eac
 | Device edit: device, SNMP, delete | Edit and Delete |
 | Device edit: modules | Edit, What to collect |
 | Device edit: ports | Partly, alerts off for a port, from its page |
-| Device edit: sensors, alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
+| Device edit: sensors | Edit, Reading limits |
+| Device edit: alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
 | Port: Graphs, Real time, Sensors, ARP, FDB, QoS, Alerts, Alert Log, Eventlog | The same |
 | Port: VLANs, Data | The same |
 | Port: Create Bill | No, bills aren't built |
@@ -75,11 +76,18 @@ Observium's device and port pages, checked against its page files, and where eac
 
 | Feature | NOCOne | Priority |
 |---|---|---|
-| Alert rules for devices, ports, entities, syslog and traps | Partly, 11 fixed kinds | |
-| Free-form checkers on any entity's values | No | 1 |
-| Per-sensor thresholds | Partly, states from the device | 1 |
+| Alert rules for devices, ports, entities, syslog and traps | Yes | |
+| Free-form checkers: conditions on any value, all or any, with associations by device and entity | Yes | |
+| Checker entries, showing the state of everything a checker covers | Yes | |
+| Test a checker before saving | Yes, which Observium doesn't have | |
+| Per-sensor limits and ignoring one reading | Yes, on the device's edit page | |
+| Silence one alert for a while or until it clears | Yes | |
+| Choose whether a checker sends recovery | Yes | |
+| Checker's own channels | Yes | |
+| Duplicate a checker, export and import | No | 3 |
+| Ignoring a whole checker or device until a time | Partly, through maintenance or turning it off | 3 |
 | Scheduled maintenance, by time and group | Yes, once, daily or weekly | |
-| Contacts tied to rules | Partly, channels | 2 |
+| Contacts tied to rules | Yes, channels chosen on a checker | |
 | Notification transports | Partly, the common ones | 3 |
 
 ## Reports and accounting

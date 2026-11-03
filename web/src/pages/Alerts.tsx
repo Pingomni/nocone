@@ -1,3 +1,4 @@
+import { conditionText } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
@@ -19,6 +20,7 @@ const KIND: Record<RuleKind, string> = {
   port_use: 'Port use is above',
   collector_offline: 'A remote collector stops reporting',
   port_anomaly: 'Port traffic is unusual, by standard deviations',
+  checker: 'Custom checker',
 }
 const usesPattern = (kind: RuleKind) => kind === 'syslog_match' || kind === 'trap_match'
 const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use' || kind === 'port_anomaly'
@@ -38,8 +40,17 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
       queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
     },
   })
+  const silence = useMutation({
+    mutationFn: ({ id, choice }: { id: string; choice: string }) => api.post(`/alerts/${id}/ignore`, choice === 'ok' ? { until_ok: true } : choice === 'off' ? {} : { until: new Date(Date.now() + Number(choice) * 3_600_000).toISOString() }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
+    },
+  })
+  const isSilenced = (a: Alert) => a.ignored_until_ok || (a.ignored_until != null && new Date(a.ignored_until) > new Date())
   return (
     <div className="tbl">
+      {silence.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{silence.error.message}</div>}
       {ack.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{ack.error.message}</div>}
       <table>
         <thead><tr><th>Severity</th>{!hideDevice && <th>Device</th>}<th>Problem</th><th>Rule</th><th className="num">For</th><th /></tr></thead>
@@ -55,6 +66,12 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
                 {a.acked_at
                   ? <span className="dim">Acknowledged by {a.acked_by}</span>
                   : canAck && <button className="btn small" disabled={ack.isPending} onClick={() => ack.mutate(a.id)}>Acknowledge</button>}
+                {canAck && (
+                  <select className="btn small silence" aria-label={`Silence notifications about ${a.message}`} value="" disabled={silence.isPending} onChange={e => e.target.value && silence.mutate({ id: a.id, choice: e.target.value })}>
+                    <option value="">{isSilenced(a) ? (a.ignored_until_ok ? 'Silenced until it clears' : 'Silenced for now') : 'Silence…'}</option>
+                    {isSilenced(a) ? <option value="off">Notify again</option> : <><option value="ok">Until it clears</option><option value="1">1 hour</option><option value="4">4 hours</option><option value="24">24 hours</option></>}
+                  </select>
+                )}
               </td>
             </tr>
           ))}
@@ -160,7 +177,7 @@ function RuleForm({ rule, onDone }: { rule?: AlertRule; onDone: () => void }) {
       <div className="row even">
         <label className="field">Alert when
           <select className="input" value={kind} onChange={e => setKind(e.target.value as RuleKind)}>
-            {Object.entries(KIND).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+            {Object.entries(KIND).filter(([k]) => k !== 'checker').map(([k, text]) => <option key={k} value={k}>{text}</option>)}
           </select>
         </label>
         {usesPattern(kind) && <label className="field">{kind === 'trap_match' ? 'OID' : 'Text'}<input className="input" required maxLength={200} spellCheck={false} value={pattern} onChange={e => setPattern(e.target.value)} /></label>}
@@ -209,6 +226,7 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
   })
   return (
     <AlertTabs title="Alerts" sub="Rules decide what counts as a problem." isAdmin={isAdmin}>
+      {canWrite && <div className="form-actions" style={{ marginBottom: 12 }}><Link className="btn primary" to="/alerts/checkers/new">New checker</Link><span className="dim">Alert on any value of any device, port, sensor or other item.</span></div>}
       <div className="grid">
         <section className="card s12">
           {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
@@ -222,15 +240,15 @@ export function AlertRules({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: 
                 <tbody>
                   {rules.data.map(r => (
                     <tr key={r.id} className={r.enabled ? '' : 'muted-row'}>
-                      <td className="nw"><strong>{r.name}</strong></td>
-                      <td>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</td>
+                      <td className="nw">{r.kind === 'checker' ? <Link to={`/alerts/checkers/${r.id}`}><strong>{r.name}</strong></Link> : <strong>{r.name}</strong>}</td>
+                      <td>{r.kind === 'checker' ? <><span className="addr-type">{r.entity_type}</span> <span className="mono checker-values">{conditionText(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</td>
                       <td className="nw">{waitText(r.for_seconds)}</td>
                       <td><Status kind={r.severity}>{LABEL[r.severity]}</Status></td>
                       <td>{r.enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}</td>
                       <td className="num">{count(r.open_alerts)}</td>
                       {canWrite && (
                         <td className="table-actions"><div className="actions">
-                          <button className="btn small" onClick={() => setEditing(r)}>Edit</button>
+                          {r.kind === 'checker' ? <Link className="btn small" to={`/alerts/checkers/${r.id}/edit`}>Edit</Link> : <button className="btn small" onClick={() => setEditing(r)}>Edit</button>}
                           <button className="btn small" disabled={toggle.isPending} onClick={() => toggle.mutate(r)}>{r.enabled ? 'Turn off' : 'Turn on'}</button>
                           <button className="btn small danger" onClick={() => setDeleting(r)}>Delete</button>
                         </div></td>

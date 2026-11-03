@@ -8,6 +8,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1192,5 +1193,86 @@ func TestIgnoredPortsAndCollectionStayInTenant(t *testing.T) {
 	}
 	if _, body := call(t, http.MethodGet, base+"/devices/"+id+"/ports", "", admin); !strings.Contains(body, `"ignored":true`) {
 		t.Errorf("another tenant changed it: %s", body)
+	}
+}
+
+func TestCheckersOverTheAPIStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.107","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	var tenant, entity string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET status = 'up' WHERE id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name, speed_bps, admin_up, oper_up, in_bps) VALUES ($1, $2, 1, 'busy1', 1000, true, true, 950), ($1, $2, 2, 'calm1', 1000, true, true, 10)`, tenant, id); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO entities (tenant_id, device_id, kind, key, name, value) VALUES ($1, $2, 'sensor', 'k', 'Inlet', 50) RETURNING id::text`, tenant, id).Scan(&entity)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := call(t, http.MethodGet, base+"/alert-rules/catalog", "", admin); status != http.StatusOK || !strings.Contains(body, `"in_use_percent"`) || !strings.Contains(body, `"device_fields"`) {
+		t.Errorf("catalog %d %s", status, body)
+	}
+	checker := `{"name":"Busy","kind":"checker","entity_type":"port","severity":"warning","for_seconds":0,"enabled":true,"match_all":true,"send_recovery":true,"conditions":[{"metric":"in_use_percent","op":"gt","value":"90"}]}`
+	status, body = call(t, http.MethodPost, base+"/alert-rules/test", checker, admin)
+	if status != http.StatusOK || !strings.Contains(body, `"matched":2`) || !strings.Contains(body, `"failing":1`) {
+		t.Errorf("test %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/alert-rules/test", `{"entity_type":"port","severity":"warning","conditions":[{"metric":"nonsense","op":"gt","value":"1"}]}`, admin); status != http.StatusBadRequest {
+		t.Errorf("unknown metric: %d", status)
+	}
+	if status, body := call(t, http.MethodPost, base+"/alert-rules", checker, admin); status >= 300 {
+		t.Fatalf("create %d %s", status, body)
+	}
+	_, list := call(t, http.MethodGet, base+"/alert-rules", "", admin)
+	found := regexp.MustCompile(`"id":"([0-9a-f-]+)","name":"Busy"`).FindStringSubmatch(list)
+	if found == nil {
+		t.Fatalf("not listed: %s", list)
+	}
+	entries := base + "/alert-rules/" + found[1] + "/entries"
+	if status, body := call(t, http.MethodGet, entries, "", admin); status != http.StatusOK || !strings.Contains(body, "busy1") || !strings.Contains(body, `"status":"failing"`) {
+		t.Errorf("entries %d %s", status, body)
+	}
+	// Saving an older kind of rule keeps its recovery notifications on.
+	_, plain := call(t, http.MethodGet, base+"/alert-rules", "", admin)
+	if strings.Contains(plain, `"send_recovery":false`) {
+		t.Errorf("a rule lost its recovery notifications: %s", plain)
+	}
+	limits := base + "/devices/" + id + "/entities/" + entity + "/limits"
+	if status, body := call(t, http.MethodPut, limits, `{"limit_low":10,"limit_high":40}`, admin); status != http.StatusNoContent {
+		t.Errorf("limits %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodPut, limits, `{"limit_low":40,"limit_high":10}`, admin); status != http.StatusBadRequest {
+		t.Errorf("low above high: %d", status)
+	}
+	if _, body := call(t, http.MethodGet, base+"/devices/"+id+"/entities", "", admin); !strings.Contains(body, `"limit_high":40`) {
+		t.Errorf("limit not saved: %s", body)
+	}
+	if err := auth.CreateUser(ctx, pool, "Checker other", "checker-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "checker-other", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, entries, "", other); status != http.StatusNotFound {
+		t.Errorf("another tenant's entries: %d", status)
+	}
+	if status, _ := call(t, http.MethodPut, limits, `{"limit_high":1}`, other); status != http.StatusNotFound {
+		t.Errorf("another tenant's limits: %d", status)
+	}
+	if status, body := call(t, http.MethodPost, base+"/alert-rules/test", checker, other); status != http.StatusOK || strings.Contains(body, "busy1") {
+		t.Errorf("another tenant's ports in a test: %d %s", status, body)
 	}
 }

@@ -186,9 +186,12 @@ export interface Alert {
   resolved_at: string | null
   acked_at: string | null
   acked_by: string
+  details: { metric: string; op: string; value: string; actual: string }[]
+  ignored_until: string | null
+  ignored_until_ok: boolean
 }
 
-export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed' | 'collector_offline' | 'port_anomaly'
+export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed' | 'collector_offline' | 'port_anomaly' | 'checker'
 
 export interface AlertRule {
   id: string
@@ -201,6 +204,53 @@ export interface AlertRule {
   open_alerts: number
   escalate_after_s: number
   pattern: string
+  entity_type: string
+  conditions: CheckerCondition[]
+  match_all: boolean
+  associations: CheckerAssociation[]
+  message: string
+  send_recovery: boolean
+  channel_ids: string[]
+}
+
+export interface CheckerCondition {
+  metric: string
+  op: string
+  value: string
+}
+
+export interface CheckerAssociation {
+  device: CheckerCondition[]
+  entity: CheckerCondition[]
+}
+
+export interface CheckerMetric {
+  key: string
+  label: string
+  unit?: string
+  text?: boolean
+}
+
+export interface CheckerCatalog {
+  entity_types: { key: string; label: string; metrics: CheckerMetric[] }[]
+  device_fields: CheckerMetric[]
+}
+
+export interface CheckerEntry {
+  key: string
+  device_id: string
+  device: string
+  entity: string
+  status: 'ok' | 'failing' | 'pending' | 'firing' | 'ignored'
+  alert_id?: string
+  since?: string
+  values: Record<string, string>
+}
+
+export interface CheckerTest {
+  matched: number
+  failing: number
+  entries: CheckerEntry[]
 }
 
 export interface Channel {
@@ -225,6 +275,9 @@ export interface Entity {
   state: '' | 'ok' | 'warning' | 'critical'
   state_text: string
   attrs: Record<string, string>
+  limit_low: number | null
+  limit_high: number | null
+  ignored: boolean
 }
 
 export interface SearchResult {

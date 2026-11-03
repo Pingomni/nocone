@@ -46,10 +46,16 @@ type rule struct {
 	forSeconds, escalateAfter          int
 	pattern                            string
 	enabled                            bool
+	entityType, message                string
+	conditions                         []Condition
+	matchAll, sendRecovery             bool
+	associations                       []Association
+	channelIDs                         []string
 }
 
 type violation struct {
 	key, deviceID, message string
+	failed                 []Failed
 }
 
 // Evaluate runs every rule once. now is passed in so tests can move time forward.
@@ -81,14 +87,14 @@ func (e *Engine) Evaluate(ctx context.Context, now time.Time) error {
 	}
 	var rules []rule
 	err = db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern FROM alert_rules WHERE `+db.TenantActive)
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, associations, channel_ids FROM alert_rules WHERE `+db.TenantActive)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r rule
-			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern); err != nil {
+			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.associations, &r.channelIDs); err != nil {
 				return err
 			}
 			rules = append(rules, r)
@@ -144,6 +150,14 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 			if err != nil {
 				return err
 			}
+			// Fires only for readings someone has set limits on, so it's quiet until then.
+			_, err = tx.Exec(ctx, `
+				INSERT INTO alert_rules (tenant_id, name, kind, for_seconds, severity, entity_type, conditions, match_all)
+				VALUES ($1, 'Reading outside its limits', 'checker', 120, 'serious', 'sensor',
+					'[{"metric":"value","op":"gt","value":"@limit_high"},{"metric":"value","op":"lt","value":"@limit_low"}]', false)`, id)
+			if err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -171,6 +185,9 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	threshold := 0.0
 	if r.threshold != nil {
 		threshold = *r.threshold
+	}
+	if r.kind == "checker" {
+		return checkerViolations(ctx, tx, r, now)
 	}
 	var query string
 	switch r.kind {
@@ -201,7 +218,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	case "entity_state":
 		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
 			FROM entities e JOIN devices d ON d.id = e.device_id
-			WHERE d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+			WHERE NOT e.ignored AND d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "syslog_match":
 		// The wait is the look-back here: the alert clears once no match has arrived for that long.
 		return logViolations(ctx, tx, `
@@ -305,11 +322,11 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 		held           bool
 		fired          *time.Time
 		lastEscalated  *time.Time
-		acked          bool
+		acked, ignored bool
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT a.id::text, a.entity_key, a.state, a.started_at, COALESCE(d.maintenance_until > $2, false) OR `+behindFailure+`,
-			a.fired_at, a.last_escalated_at, a.acked_at IS NOT NULL
+			a.fired_at, a.last_escalated_at, a.acked_at IS NOT NULL, a.ignored_until_ok OR COALESCE(a.ignored_until > $2, false)
 		FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
 		WHERE a.rule_id = $1 AND a.state <> 'resolved'`, r.id, now)
 	if err != nil {
@@ -318,7 +335,7 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	var existing []open
 	for rows.Next() {
 		var o open
-		if err := rows.Scan(&o.id, &o.key, &o.state, &o.started, &o.held, &o.fired, &o.lastEscalated, &o.acked); err != nil {
+		if err := rows.Scan(&o.id, &o.key, &o.state, &o.started, &o.held, &o.fired, &o.lastEscalated, &o.acked, &o.ignored); err != nil {
 			rows.Close()
 			return err
 		}
@@ -339,17 +356,19 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 		v, stillBad := current[o.key]
 		switch {
 		case stillBad && o.state == "pending" && now.Sub(o.started) >= hold:
-			if _, err := tx.Exec(ctx, `UPDATE alerts SET state = 'firing', fired_at = $2, message = $3 WHERE id = $1`, o.id, now, v.message); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE alerts SET state = 'firing', fired_at = $2, message = $3, details = $4 WHERE id = $1`, o.id, now, v.message, failedList(v.failed)); err != nil {
 				return err
 			}
-			if err := enqueue(ctx, tx, r, o.id, "firing"); err != nil {
-				return err
+			if !o.ignored {
+				if err := enqueue(ctx, tx, r, o.id, "firing"); err != nil {
+					return err
+				}
 			}
 		case stillBad:
-			if _, err := tx.Exec(ctx, `UPDATE alerts SET message = $2 WHERE id = $1`, o.id, v.message); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE alerts SET message = $2, details = $3 WHERE id = $1`, o.id, v.message, failedList(v.failed)); err != nil {
 				return err
 			}
-			if o.state == "firing" && escalationDue(r, o.acked, o.fired, o.lastEscalated, now) {
+			if o.state == "firing" && !o.ignored && escalationDue(r, o.acked, o.fired, o.lastEscalated, now) {
 				if _, err := tx.Exec(ctx, `UPDATE alerts SET last_escalated_at = $2 WHERE id = $1`, o.id, now); err != nil {
 					return err
 				}
@@ -369,8 +388,10 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 			if _, err := tx.Exec(ctx, `UPDATE alerts SET state = 'resolved', resolved_at = $2 WHERE id = $1`, o.id, now); err != nil {
 				return err
 			}
-			if err := enqueue(ctx, tx, r, o.id, "resolved"); err != nil {
-				return err
+			if r.sendRecovery && !o.ignored {
+				if err := enqueue(ctx, tx, r, o.id, "resolved"); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -386,9 +407,9 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 		}
 		var id string
 		err := tx.QueryRow(ctx, `
-			INSERT INTO alerts (tenant_id, rule_id, device_id, entity_key, state, severity, message, started_at, fired_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text`,
-			r.tenantID, r.id, nullable(v.deviceID), v.key, state, r.severity, v.message, now, firedAt).Scan(&id)
+			INSERT INTO alerts (tenant_id, rule_id, device_id, entity_key, state, severity, message, started_at, fired_at, details)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id::text`,
+			r.tenantID, r.id, nullable(v.deviceID), v.key, state, r.severity, v.message, now, firedAt, failedList(v.failed)).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -414,6 +435,20 @@ func escalationDue(r rule, acked bool, fired, lastEscalated *time.Time, now time
 	return since != nil && now.Sub(*since) >= time.Duration(r.escalateAfter)*time.Second
 }
 
+func failedList(failed []Failed) []Failed {
+	if failed == nil {
+		return []Failed{}
+	}
+	return failed
+}
+
+func channelList(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
 func nullable(id string) *string {
 	if id == "" {
 		return nil
@@ -429,7 +464,8 @@ func enqueue(ctx context.Context, tx pgx.Tx, r rule, alertID, event string) erro
 		SELECT $1, c.id, $2, $3 FROM notification_channels c
 		WHERE c.tenant_id = $1 AND c.enabled AND
 			(CASE c.min_severity WHEN 'warning' THEN 1 WHEN 'serious' THEN 2 ELSE 3 END) <= $4 AND
-			(NOT c.escalation_only OR $3 = 'escalated')`,
-		r.tenantID, alertID, event, severityRank[r.severity])
+			(NOT c.escalation_only OR $3 = 'escalated') AND
+			(cardinality($5::text[]) = 0 OR c.id::text = ANY($5::text[]))`,
+		r.tenantID, alertID, event, severityRank[r.severity], channelList(r.channelIDs))
 	return err
 }

@@ -304,3 +304,18 @@ func (s *Store) SetDisabledKinds(ctx context.Context, user auth.User, ip, device
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.collection", deviceID, ip, map[string]any{"disabled_kinds": kinds})
 	})
 }
+
+// SetEntityLimits sets the limits for one reading, and whether it can raise alerts.
+func (s *Store) SetEntityLimits(ctx context.Context, user auth.User, ip, deviceID, entityID string, low, high *float64, ignored bool) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var name string
+		err := tx.QueryRow(ctx, `UPDATE entities SET limit_low = $3, limit_high = $4, ignored = $5 WHERE id = $1 AND device_id = $2 RETURNING name`, entityID, deviceID, low, high, ignored).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "entity.limits", name, ip, map[string]any{"low": low, "high": high, "ignored": ignored})
+	})
+}

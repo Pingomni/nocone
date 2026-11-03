@@ -17,7 +17,11 @@ func (s *Server) alertRoutes(r chi.Router) {
 	r.Get("/alerts", s.handleFiringAlerts)
 	r.Get("/alerts/history", s.handleAlertHistory)
 	r.With(requirePermission(auth.PermAlertsAck), validParam("alertID")).Post("/alerts/{alertID}/ack", s.handleAckAlert)
+	r.With(requirePermission(auth.PermAlertsAck), validParam("alertID")).Post("/alerts/{alertID}/ignore", s.handleIgnoreAlert)
 	r.Get("/alert-rules", s.handleListRules)
+	r.Get("/alert-rules/catalog", s.handleCheckerCatalog)
+	r.Post("/alert-rules/test", s.handleTestChecker)
+	r.With(validParam("ruleID")).Get("/alert-rules/{ruleID}/entries", s.handleCheckerEntries)
 	r.With(requirePermission(auth.PermAlertRules)).Post("/alert-rules", s.handleCreateRule)
 	r.Post("/alert-rules/preview", s.handlePreviewRule)
 	r.With(requirePermission(auth.PermAlertRules), validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
@@ -91,6 +95,55 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleIgnoreAlert(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Until   *time.Time `json:"until"`
+		UntilOK bool       `json:"until_ok"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if err := s.alerts.IgnoreAlert(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "alertID"), input.Until, input.UntilOK); err != nil {
+		alertError(w, "ignore alert", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCheckerCatalog(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"entity_types": alert.Catalog(), "device_fields": alert.DeviceMatchFields()})
+}
+
+func (s *Server) handleTestChecker(w http.ResponseWriter, r *http.Request) {
+	var rule alert.Rule
+	if !decodeJSON(w, r, &rule) {
+		return
+	}
+	rule.Kind = "checker"
+	if rule.Name == "" {
+		rule.Name = "Test"
+	}
+	if err := rule.Validate(); err != nil {
+		alertError(w, "validate checker", err)
+		return
+	}
+	tested, err := s.alerts.TestChecker(r.Context(), userFrom(r.Context()).TenantID, rule)
+	if err != nil {
+		alertError(w, "test checker", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tested)
+}
+
+func (s *Server) handleCheckerEntries(w http.ResponseWriter, r *http.Request) {
+	rule, tested, err := s.alerts.Entries(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "ruleID"))
+	if err != nil {
+		alertError(w, "list checker entries", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rule": rule, "matched": tested.Matched, "failing": tested.Failing, "entries": tested.Entries})
 }
 
 func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request) {

@@ -24,6 +24,9 @@ type Entity struct {
 	StateText string            `json:"state_text"`
 	Attrs     map[string]string `json:"attrs"`
 	LastSeen  time.Time         `json:"last_seen"`
+	LimitLow  *float64          `json:"limit_low"`
+	LimitHigh *float64          `json:"limit_high"`
+	Ignored   bool              `json:"ignored"`
 }
 
 // Entities lists everything collected for a device. FDB and ARP tables can be large, so a limit applies.
@@ -31,7 +34,7 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 	out := []Entity{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id::text, device_id::text, kind, name, value, unit, state, state_text, attrs, last_seen
+			SELECT id::text, device_id::text, kind, name, value, unit, state, state_text, attrs, last_seen, limit_low, limit_high, ignored
 			FROM entities WHERE device_id = $1 ORDER BY kind, lower(name) LIMIT 5000`, deviceID)
 		if err != nil {
 			return err
@@ -39,7 +42,7 @@ func (s *Store) Entities(ctx context.Context, tenantID, deviceID string) ([]Enti
 		defer rows.Close()
 		for rows.Next() {
 			var e Entity
-			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen); err != nil {
+			if err := rows.Scan(&e.ID, &e.DeviceID, &e.Kind, &e.Name, &e.Value, &e.Unit, &e.State, &e.StateText, &e.Attrs, &e.LastSeen, &e.LimitLow, &e.LimitHigh, &e.Ignored); err != nil {
 				return err
 			}
 			out = append(out, e)

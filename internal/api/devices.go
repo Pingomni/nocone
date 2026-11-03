@@ -80,6 +80,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.With(validParam("portID")).Get("/ports/{portID}/live", s.handlePortLive)
 		r.With(requirePermission(auth.PermDevicesManage), validParam("portID")).Put("/ports/{portID}/ignored", s.handlePortIgnored)
 		r.With(requirePermission(auth.PermDevicesManage)).Put("/collection", s.handleDeviceCollection)
+		r.With(requirePermission(auth.PermDevicesManage), validParam("entityID")).Put("/entities/{entityID}/limits", s.handleEntityLimits)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.Get("/notes", s.handleDeviceNotes)
 		r.With(requirePermission(auth.PermDevicesManage)).Put("/notes", s.handleSaveDeviceNotes)
@@ -729,6 +730,31 @@ func (s *Server) handleDeletedPorts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ports)
+}
+
+func (s *Server) handleEntityLimits(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Low     *float64 `json:"limit_low"`
+		High    *float64 `json:"limit_high"`
+		Ignored bool     `json:"ignored"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if input.Low != nil && input.High != nil && *input.Low >= *input.High {
+		writeError(w, http.StatusBadRequest, "The low limit has to be below the high limit.")
+		return
+	}
+	err := s.devices.SetEntityLimits(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id"), chi.URLParam(r, "entityID"), input.Low, input.High, input.Ignored)
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That reading doesn't exist.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "set reading limits", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handlePortIgnored(w http.ResponseWriter, r *http.Request) {

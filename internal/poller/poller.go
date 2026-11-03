@@ -94,10 +94,11 @@ type tuning struct {
 }
 
 type counterPair struct {
-	in, out         uint64
-	bits            int
-	inPkts, outPkts uint64
-	packetBits      int
+	in, out                                      uint64
+	bits                                         int
+	inPkts, outPkts                              uint64
+	packetBits                                   int
+	inErrors, outErrors, inDiscards, outDiscards uint64
 }
 
 // Options tunes a Poller.
@@ -748,7 +749,10 @@ func CounterDelta(prev, cur uint64, bits int, rebooted bool) (uint64, bool) {
 	return 0, false
 }
 
-type portRate struct{ in, out, inPps, outPps float64 }
+type portRate struct {
+	in, out, inPps, outPps                       float64
+	inErrors, outErrors, inDiscards, outDiscards float64
+}
 
 // rates works out each port's traffic since the last poll and updates the remembered state.
 func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int]portRate, bool, map[string]bool) {
@@ -761,7 +765,7 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 	keys := portKeys(data.Ports)
 	for _, port := range data.Ports {
 		key := keys[port.Index]
-		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits, inPkts: port.InPkts, outPkts: port.OutPkts, packetBits: port.PacketBits}
+		next.counters[key] = counterPair{in: port.InOct, out: port.OutOct, bits: port.CounterBits, inPkts: port.InPkts, outPkts: port.OutPkts, packetBits: port.PacketBits, inErrors: port.InErrors, outErrors: port.OutErr, inDiscards: port.InDiscards, outDiscards: port.OutDiscards}
 		next.operUp[key] = port.OperUp
 		if prev == nil {
 			continue
@@ -782,6 +786,16 @@ func (p *Poller) rates(deviceID string, data DeviceData, now time.Time) (map[int
 					rate.inPps, rate.outPps = float64(inPkts)/elapsed, float64(outPkts)/elapsed
 				}
 			}
+			// These counters are 32 bits on every device that reports them.
+			perSecond := func(previous, current uint64) float64 {
+				delta, ok := CounterDelta(previous, current, 32, rebooted)
+				if !ok {
+					return 0
+				}
+				return float64(delta) / elapsed
+			}
+			rate.inErrors, rate.outErrors = perSecond(last.inErrors, port.InErrors), perSecond(last.outErrors, port.OutErr)
+			rate.inDiscards, rate.outDiscards = perSecond(last.inDiscards, port.InDiscards), perSecond(last.outDiscards, port.OutDiscards)
 			out[port.Index] = rate
 		}
 	}
@@ -850,6 +864,8 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 					-- The first poll after a restart has nothing to compare with, which doesn't mean the traffic stopped.
 					in_bps = CASE WHEN $14 THEN $10 ELSE ports.in_bps END, out_bps = CASE WHEN $14 THEN $11 ELSE ports.out_bps END,
 					in_pps = CASE WHEN $14 THEN $19 ELSE ports.in_pps END, out_pps = CASE WHEN $14 THEN $20 ELSE ports.out_pps END,
+					in_errors_rate = CASE WHEN $14 THEN $33 ELSE ports.in_errors_rate END, out_errors_rate = CASE WHEN $14 THEN $34 ELSE ports.out_errors_rate END,
+					in_discards_rate = CASE WHEN $14 THEN $35 ELSE ports.in_discards_rate END, out_discards_rate = CASE WHEN $14 THEN $36 ELSE ports.out_discards_rate END,
 					descr = $21, duplex = COALESCE(NULLIF($22, ''), ports.duplex), pvid = CASE WHEN $23 > 0 THEN $23 ELSE ports.pvid END,
 					trunk = CASE WHEN $31 THEN $24 ELSE ports.trunk END, vlans = CASE WHEN $31 THEN $32 ELSE ports.vlans END, in_discards = $25, out_discards = $26, in_unknown = $27,
 					promiscuous = $28, connector_present = $29, has_ipv6 = $30, updated_at = now(),
@@ -861,7 +877,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,
 				port.MAC, port.MTU, portLastChange(port.LastChangeTicks, data.UptimeSec, now), rate.inPps, rate.outPps,
 				cleanText(port.Descr), port.Duplex, port.PVID, port.Trunk, clampInt64(port.InDiscards), clampInt64(port.OutDiscards), clampInt64(port.InUnknown),
-				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown, portVLANs(port.VLANs)).
+				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown, portVLANs(port.VLANs), rate.inErrors, rate.outErrors, rate.inDiscards, rate.outDiscards).
 				QueryRow(func(row pgx.Row) error {
 					var id string
 					if err := row.Scan(&id); err != nil {

@@ -15,6 +15,7 @@ import { Fleet, Groups, Logs, MyDashboard, Reports, Services } from './pages/Ope
 import { Discovery, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
+import { CheckerDetail, CheckerEditor } from './pages/AlertCheckers'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
@@ -81,6 +82,9 @@ export default function App() {
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
+        <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <CheckerEditor /> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <CheckerEditor /> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={can('alerts.rules')} />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />
         {/* Older addresses keep working. */}

@@ -572,3 +572,17 @@ select.btn{appearance:auto}
 
 .time-bar{height:6px;border-radius:3px;background:var(--grid);overflow:hidden}
 .time-bar i{display:block;height:100%;border-radius:3px;background:var(--axis)}
+
+.checker-form{display:grid;gap:12px}
+.checker-rows{display:grid;gap:6px;justify-items:start}
+.checker-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.checker-row .input{width:auto;min-width:140px;flex:1 1 150px;max-width:340px}
+.checker-values{font-size:12px;overflow-wrap:anywhere}
+.checker-assoc{margin:0 0 10px;padding:10px;border:1px solid var(--ring);border-radius:8px}
+.checker-assoc h3{margin:10px 0 6px;font-size:12px;font-weight:600;color:var(--ink2)}
+.checker-assoc-head{display:flex;justify-content:space-between;align-items:center}
+.checker-channels{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0;padding:0;border:0}
+.checker-channels legend{padding:0 0 4px;font-size:13px;font-weight:600}
+.limit-input{width:100px}
+select.silence{margin-left:6px}
+.actions a.btn{font-weight:inherit}
