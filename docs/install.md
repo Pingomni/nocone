@@ -56,6 +56,16 @@ The script records a VictoriaMetrics snapshot name. Graph history lives in that 
 
 Migrations can be rolled back one at a time with goose, but restoring the backup is the safer way back.
 
+## Database failover
+
+List every PostgreSQL server in the address, and NOCOne finds whichever accepts writes:
+
+```
+NOCONE_DATABASE_URL=postgres://nocone:...@db1:5432,db2:5432/nocone?sslmode=require&target_session_attrs=read-write
+```
+
+Nothing in NOCOne promotes a replica, so use a tool such as Patroni, or run `pg_ctl promote` by hand. Before an old primary starts again, rewind it and make it a replica: if it comes back as a primary, both servers accept writes. The steps are in `scripts/failover-test.py`, and the results are in `docs/results/failover-test-2026-11-03.md`.
+
 ## Scale out
 
 `NOCONE_ROLES` chooses what each instance runs: `api`, `poller`, `alerts`, `ingest`, `checks`. Several instances can run the same role against one database:

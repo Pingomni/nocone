@@ -212,7 +212,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Remote collectors over HTTPS: site assignment, shared work with failover, disk buffer through outages, ordered replay, offline alert. Tested with real collector processes and simulators. Not yet tested across a real WAN or a long outage
 - [x] Failover among pollers works by row claims, tested by killing an instance. See [results](docs/results/failure-test-2026-11-03.md)
 - [~] Results are claimed once, and rate state survives renumbering. No message redelivery exists yet
-- [~] Stateless API, and one alert evaluator at a time. PostgreSQL replication isn't set up or tested
+- [~] Stateless API, and one alert evaluator at a time. Failover to a real PostgreSQL replica tested on one machine, with polling back 0.4 s after promotion. Nothing promotes a replica automatically
 - [~] VictoriaMetrics retention is a setting. No downsampling or cluster guidance
 - [x] Retention and housekeeping jobs
 - [ ] Load test at 20,000 simulated devices: this machine can't simulate that many
@@ -232,10 +232,10 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Custom roles with per-action permissions, alongside the three fixed roles and per-group device access. Tested against privilege escalation and across tenants
 
 ### Reliability and operations
-- [~] Failure tests: instance killed, database lost and restarted, metric store lost, site link lost for a collector, all on one machine. No real network partition or failover to a database replica
+- [~] Failure tests: instance killed, database lost and restarted, failover to a replica, metric store lost, site link lost for a collector, all on one machine. No real network partition
 - [~] Rolling upgrade tested across one version step, with no polling gap. No load balancer was in the test, so a request to the instance being replaced still fails
 - [~] Helm chart written, but never deployed. An air-gapped bundle is built by `scripts/build-airgap.sh`, without its own copies of PostgreSQL and VictoriaMetrics
-- [~] Restore drill done once. No disaster recovery drill
+- [~] Disaster recovery drill: both databases and the key file removed, rebuilt from a backup, with polling back in 7.9 s. Graph history wasn't part of it, and it was on one machine
 - [ ] ClickHouse pipeline. Syslog is in PostgreSQL partitions, which is the plan for smaller sites
 - [~] Runbook and proposed service levels written. No LTS or support process, which are 👤 business decisions
 
