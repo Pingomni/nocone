@@ -190,6 +190,9 @@ func TestPollFromSimulatorToDatabase(t *testing.T) {
 	if overview.InBps != 0 || overview.OutBps != 0 || overview.PortsTotal != 0 || len(overview.BusiestPorts) != 0 {
 		t.Fatalf("a down device still counts as live: %+v", overview)
 	}
+	if len(overview.Devices) != 1 || overview.Devices[0].Status == "up" || overview.Devices[0].InBps != 0 || overview.Devices[0].OutBps != 0 {
+		t.Fatalf("the live panel shows a down device moving traffic: %+v", overview.Devices)
+	}
 	sim.SetReachable(true)
 	if err := p.Poll(ctx, job); err != nil {
 		t.Fatal(err)

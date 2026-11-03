@@ -35,12 +35,15 @@ export function Card({ title, note, action, className = '', children }: { title:
   )
 }
 
-export function Tile({ label, value, unit, detail, className = 's3' }: { label: string; value: ReactNode; unit?: string; detail?: ReactNode; className?: string }) {
+export function Tile({ label, value, unit, detail, visual, className = 's3' }: { label: string; value: ReactNode; unit?: string; detail?: ReactNode; visual?: ReactNode; className?: string }) {
   return (
-    <section className={`card tile ${className}`}>
-      <div className="label">{label}</div>
-      <div className="value">{value}{unit && <small> {unit}</small>}</div>
-      {detail && <div className="delta">{detail}</div>}
+    <section className={`card tile ${visual ? 'with-visual' : ''} ${className}`}>
+      <div className="tile-text">
+        <div className="label">{label}</div>
+        <div className="value">{value}{unit && <small> {unit}</small>}</div>
+        {detail && <div className="delta">{detail}</div>}
+      </div>
+      {visual && <div className="tile-visual">{visual}</div>}
     </section>
   )
 }

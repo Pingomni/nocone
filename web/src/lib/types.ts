@@ -115,9 +115,11 @@ export interface DeviceEvent {
 }
 
 export interface Overview {
+  devices: LiveDevice[]
   devices_total: number
   devices_up: number
   devices_down: number
+  devices_unreachable: number
   ports_total: number
   ports_up: number
   ports_down: number
@@ -126,6 +128,18 @@ export interface Overview {
   down: Device[]
   busiest_ports: Port[]
   events: DeviceEvent[]
+}
+
+export interface LiveDevice {
+  id: string
+  name: string
+  host: string
+  status: string
+  in_bps: number
+  out_bps: number
+  ports_up: number
+  ports_total: number
+  cpu_percent: number | null
 }
 
 export interface RangeResult {

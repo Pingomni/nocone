@@ -499,27 +499,61 @@ func (s *Store) Events(ctx context.Context, tenantID, deviceID string, limit int
 }
 
 // Overview summarises a tenant's network.
+// LiveDevice is one device's line in the overview's live panel.
+type LiveDevice struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Host       string   `json:"host"`
+	Status     string   `json:"status"`
+	InBps      float64  `json:"in_bps"`
+	OutBps     float64  `json:"out_bps"`
+	PortsUp    int      `json:"ports_up"`
+	PortsTotal int      `json:"ports_total"`
+	CPUPercent *float64 `json:"cpu_percent"`
+}
+
 type Overview struct {
-	DevicesTotal int      `json:"devices_total"`
-	DevicesUp    int      `json:"devices_up"`
-	DevicesDown  int      `json:"devices_down"`
-	PortsTotal   int      `json:"ports_total"`
-	PortsUp      int      `json:"ports_up"`
-	PortsDown    int      `json:"ports_down"`
-	InBps        float64  `json:"in_bps"`
-	OutBps       float64  `json:"out_bps"`
-	Down         []Device `json:"down"`
-	BusiestPorts []Port   `json:"busiest_ports"`
-	Events       []Event  `json:"events"`
+	DevicesTotal int `json:"devices_total"`
+	DevicesUp    int `json:"devices_up"`
+	DevicesDown  int `json:"devices_down"`
+	// DevicesUnreachable is the part of DevicesDown not answering at all, rather than only over SNMP.
+	DevicesUnreachable int          `json:"devices_unreachable"`
+	PortsTotal         int          `json:"ports_total"`
+	PortsUp            int          `json:"ports_up"`
+	PortsDown          int          `json:"ports_down"`
+	InBps              float64      `json:"in_bps"`
+	OutBps             float64      `json:"out_bps"`
+	Down               []Device     `json:"down"`
+	BusiestPorts       []Port       `json:"busiest_ports"`
+	Events             []Event      `json:"events"`
+	Devices            []LiveDevice `json:"devices"`
 }
 
 // GetOverview builds the numbers for the overview page.
 func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, error) {
-	o := Overview{Down: []Device{}, BusiestPorts: []Port{}}
+	o := Overview{Down: []Device{}, BusiestPorts: []Port{}, Devices: []LiveDevice{}}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			SELECT count(*), count(*) FILTER (WHERE status = 'up'), count(*) FILTER (WHERE status IN ('down', 'snmp_down')) FROM devices`).
-			Scan(&o.DevicesTotal, &o.DevicesUp, &o.DevicesDown)
+			SELECT count(*), count(*) FILTER (WHERE status = 'up'), count(*) FILTER (WHERE status IN ('down', 'snmp_down')), count(*) FILTER (WHERE status = 'down') FROM devices`).
+			Scan(&o.DevicesTotal, &o.DevicesUp, &o.DevicesDown, &o.DevicesUnreachable)
+		if err != nil {
+			return err
+		}
+		// Trouble first, then the busiest. A device that isn't answering has no live traffic to show.
+		rows, err := tx.Query(ctx, `
+			SELECT d.id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host, d.status,
+			       CASE WHEN d.status = 'up' THEN COALESCE(sum(p.in_bps), 0) ELSE 0 END, CASE WHEN d.status = 'up' THEN COALESCE(sum(p.out_bps), 0) ELSE 0 END,
+			       count(p.id) FILTER (WHERE p.oper_up), count(p.id), d.cpu_percent
+			FROM devices d LEFT JOIN ports p ON p.device_id = d.id
+			GROUP BY d.id ORDER BY d.status = 'up', COALESCE(sum(p.in_bps), 0) + COALESCE(sum(p.out_bps), 0) DESC, d.id LIMIT 8`)
+		if err != nil {
+			return err
+		}
+		o.Devices, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (LiveDevice, error) {
+			var d LiveDevice
+			err := row.Scan(&d.ID, &d.Name, &d.Host, &d.Status, &d.InBps, &d.OutBps, &d.PortsUp, &d.PortsTotal, &d.CPUPercent)
+			return d, err
+		})
 		if err != nil {
 			return err
 		}
@@ -531,7 +565,7 @@ func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, err
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.status IN ('down', 'snmp_down') ORDER BY d.host LIMIT 20`)
+		rows, err = tx.Query(ctx, `SELECT `+deviceColumns+` FROM devices d WHERE d.status IN ('down', 'snmp_down') ORDER BY d.host LIMIT 20`)
 		if err != nil {
 			return err
 		}
