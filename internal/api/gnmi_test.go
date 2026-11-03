@@ -1132,3 +1132,65 @@ func TestVersionIsShownOnlyAfterSignIn(t *testing.T) {
 		t.Errorf("signed in: %d %s", status, body)
 	}
 }
+
+func TestIgnoredPortsAndCollectionStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.106","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	var tenant, portID string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name) VALUES ($1, $2, 1, 'eth1') RETURNING id::text`, tenant, id).Scan(&portID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO entities (tenant_id, device_id, kind, key, name) VALUES ($1, $2, 'process', 'p:1', 'init'), ($1, $2, 'arp', 'a:1', '192.0.2.1')`, tenant, id)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignored := base + "/devices/" + id + "/ports/" + portID + "/ignored"
+	if status, body := call(t, http.MethodPut, ignored, `{"ignored":true}`, admin); status != http.StatusNoContent {
+		t.Fatalf("ignore %d %s", status, body)
+	}
+	if _, body := call(t, http.MethodGet, base+"/devices/"+id+"/ports", "", admin); !strings.Contains(body, `"ignored":true`) {
+		t.Errorf("not ignored: %s", body)
+	}
+	collection := base + "/devices/" + id + "/collection"
+	if status, body := call(t, http.MethodPut, collection, `{"disabled_kinds":["process"]}`, admin); status != http.StatusNoContent {
+		t.Fatalf("collection %d %s", status, body)
+	}
+	if _, body := call(t, http.MethodGet, base+"/devices/"+id, "", admin); !strings.Contains(body, `"disabled_kinds":["process"]`) {
+		t.Errorf("not saved: %s", body)
+	}
+	_, body = call(t, http.MethodGet, base+"/devices/"+id+"/entities", "", admin)
+	if strings.Contains(body, `"init"`) || !strings.Contains(body, "192.0.2.1") {
+		t.Errorf("should remove only what was turned off: %s", body)
+	}
+	if status, _ := call(t, http.MethodPut, collection, `{"disabled_kinds":["../x"]}`, admin); status != http.StatusBadRequest {
+		t.Errorf("bad kind: %d", status)
+	}
+	if err := auth.CreateUser(ctx, pool, "Ignore other", "ignore-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "ignore-other", "correct horse battery")
+	if status, _ := call(t, http.MethodPut, ignored, `{"ignored":false}`, other); status != http.StatusNotFound {
+		t.Errorf("another tenant's port: %d", status)
+	}
+	if status, _ := call(t, http.MethodPut, collection, `{"disabled_kinds":[]}`, other); status != http.StatusNotFound {
+		t.Errorf("another tenant's device: %d", status)
+	}
+	if _, body := call(t, http.MethodGet, base+"/devices/"+id+"/ports", "", admin); !strings.Contains(body, `"ignored":true`) {
+		t.Errorf("another tenant changed it: %s", body)
+	}
+}

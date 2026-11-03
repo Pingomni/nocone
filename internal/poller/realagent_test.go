@@ -135,3 +135,43 @@ func TestRealAgentCountersMoveBetweenPolls(t *testing.T) {
 		}
 	}
 }
+
+// What computers report about hardware, processes and software, from a real agent.
+func TestRealAgentReportsProcessesAndHardware(t *testing.T) {
+	host, port := realAgent(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	lib, err := profile.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewCollector(3*time.Second, 1, lib)
+	result := c.Collect(ctx, Target{ID: "real-hr", Host: host, Port: port, Interval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "labpublic"}})
+	if result.Status != "up" {
+		t.Fatalf("%+v", result)
+	}
+	found := map[string][]profile.Entity{}
+	for _, spec := range result.Specs {
+		found[spec.Kind] = append(found[spec.Kind], spec.Rows...)
+	}
+	for _, kind := range []string{"process", "hr_device", "package"} {
+		t.Logf("%s: %d rows", kind, len(found[kind]))
+		if len(found[kind]) == 0 {
+			t.Errorf("no %s rows", kind)
+		}
+	}
+	for _, row := range found["process"] {
+		if row.Name == "" || row.Attrs["pid"] == "" || row.Attrs["status"] == "" {
+			t.Errorf("incomplete process: %+v", row)
+		}
+		// Arguments can hold passwords, and Net-SNMP on Linux reports them in the path as well.
+		for _, leaked := range []string{"params", "path"} {
+			if _, found := row.Attrs[leaked]; found {
+				t.Errorf("process %q has %s: %+v", row.Name, leaked, row.Attrs)
+			}
+		}
+		if strings.Contains(row.Name, " ") && strings.Contains(row.Name, "--") {
+			t.Errorf("process name holds arguments: %q", row.Name)
+		}
+	}
+}

@@ -69,6 +69,38 @@ entities:
     value: 3
     interval: 60
 
+  # Hardware, what's running and what's installed, as computers report them. Network gear mostly
+  # has none of these tables, so it costs nothing there. Only a process's name is read: arguments
+  # can hold passwords, and on Linux Net-SNMP puts the whole command line in the path column too.
+  - id: hr-device
+    kind: hr_device
+    table: 1.3.6.1.2.1.25.3.2.1
+    name: "{3|index}"
+    interval: 3600
+    attrs:
+      status:
+        col: 5
+        format: map
+        map: {"1": unknown, "2": running, "3": warning, "4": testing, "5": down}
+
+  - id: hr-process
+    kind: process
+    table: 1.3.6.1.2.1.25.4.2.1
+    name: "{2|index}"
+    interval: 300
+    attrs:
+      pid: {col: 1}
+      status:
+        col: 7
+        format: map
+        map: {"1": running, "2": runnable, "3": not runnable, "4": invalid}
+
+  - id: hr-package
+    kind: package
+    table: 1.3.6.1.2.1.25.6.3.1
+    name: "{2|index}"
+    interval: 3600
+
   - id: entity-inventory
     kind: inventory
     table: 1.3.6.1.2.1.47.1.1.1.1

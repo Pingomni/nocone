@@ -30,7 +30,7 @@ const percent = (v: number) => `${Math.round(v)}%`
 const ms = (v: number) => `${v.toFixed(1)} ms`
 
 const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply']
-const INVENTORY_KINDS = ['inventory', 'virtual_machine', 'service']
+const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'service', 'process', 'package']
 // These have their own places on this page, under Ports and VLANs.
 const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
 const VLAN_COLUMNS = [

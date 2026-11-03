@@ -54,6 +54,8 @@ export interface Device {
   ports_total: number
   ports_up: number
   ports_down: number
+  disabled_kinds: string[]
+  poll_timings: Record<string, number>
 }
 
 export interface DeletedPort {
@@ -100,6 +102,7 @@ export interface Port {
   connector_present: boolean
   has_ipv6: boolean
   vlans: { id: number; tagged: boolean }[]
+  ignored: boolean
 }
 
 export interface DeviceEvent {

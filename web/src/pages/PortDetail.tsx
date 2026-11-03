@@ -1,5 +1,5 @@
 import { Bell, BellRing, ChartLine, Database, Gauge, Globe, History, Layers, Network, Table2, Tags, Thermometer, Waypoints, Zap } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { Status, usePageTitle } from '../components/ui'
@@ -50,7 +50,8 @@ const QOS_COLUMNS: Column[] = [
   { label: 'Bytes dropped', render: e => (e.value == null ? '–' : count(e.value)), text: e => String(e.value ?? '') },
 ]
 
-export function PortDetail({ canAck }: { canAck: boolean }) {
+export function PortDetail({ canAck, canWrite }: { canAck: boolean; canWrite: boolean }) {
+  const queryClient = useQueryClient()
   const { id = '', portId = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(`/devices/${id}`), refetchInterval: 30_000 })
@@ -61,10 +62,14 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`/devices/${id}/events`), refetchInterval: 30_000 })
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`/devices/${id}/entities`), refetchInterval: 60_000 })
   const live = ports.data?.find(p => p.id === portId)
+  const ignore = useMutation({
+    mutationFn: (ignored: boolean) => api.put(`/devices/${id}/ports/${portId}/ignored`, { ignored }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device-ports', id] }),
+  })
   const removed = useQuery({ queryKey: ['deleted-ports', id], enabled: !!ports.data && !live, queryFn: () => api.get<DeletedPort[]>(`/devices/${id}/ports/deleted`) })
   const gone = live ? undefined : removed.data?.find(p => p.id === portId)
   // A port that has gone still has its graphs, so it gets the same page with what's still known.
-  const port: Port | undefined = live ?? (gone && { ...gone, admin_up: false, oper_up: false, in_bps: 0, out_bps: 0, in_errors: 0, out_errors: 0, in_pps: 0, out_pps: 0, descr: '', duplex: '', pvid: 0, trunk: false, in_discards: 0, out_discards: 0, in_unknown: 0, promiscuous: false, connector_present: false, has_ipv6: false, vlans: [], last_change_at: gone.deleted_at })
+  const port: Port | undefined = live ?? (gone && { ...gone, admin_up: false, oper_up: false, in_bps: 0, out_bps: 0, in_errors: 0, out_errors: 0, in_pps: 0, out_pps: 0, descr: '', duplex: '', pvid: 0, trunk: false, in_discards: 0, out_discards: 0, in_unknown: 0, promiscuous: false, connector_present: false, has_ipv6: false, vlans: [], ignored: false, last_change_at: gone.deleted_at })
   usePageTitle(port ? port.name : 'Port')
   if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
   if (ports.isError) return <div className="notice" role="alert">{ports.error.message}</div>
@@ -120,6 +125,8 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
             {gone ? <Status kind="off">Removed</Status> : <Status kind={state === 'up' ? 'good' : state === 'down' ? 'critical' : 'off'}>{PORT_STATE_LABEL[state]}</Status>}
             <span className="addr-type">{isPhysical(port) ? 'Physical' : 'Virtual'}</span>
             {port.has_ipv6 && <span className="addr-type">IPv6</span>}
+            {port.ignored && <span className="addr-type">Alerts off</span>}
+            {canWrite && live && <button type="button" className="btn small" disabled={ignore.isPending} onClick={() => ignore.mutate(!port.ignored)}>{port.ignored ? 'Turn alerts on' : 'Turn alerts off'}</button>}
             {port.promiscuous && <span className="addr-type">Promiscuous</span>}
           </div>
         </div>
@@ -136,6 +143,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
           <div><dt>Discards</dt><dd className={port.in_discards + port.out_discards > 0 ? 'hero-warn' : undefined}>{count(port.in_discards)} in, {count(port.out_discards)} out</dd></div>
         </dl>
       </header>
+      {ignore.isError && <div className="notice" role="alert" style={{ marginBottom: 12 }}>{ignore.error.message}</div>}
       {gone && <div className="warn" role="status" style={{ marginBottom: 12 }}>This port went from the device on {new Date(gone.deleted_at).toLocaleString()}. Its history is below, and it carries on if the port returns under the same name.</div>}
       <nav className="device-tabs" aria-label="Port sections">
         {TABS.map(t => {

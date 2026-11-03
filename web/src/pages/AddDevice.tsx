@@ -1,3 +1,4 @@
+import { CollectionSettings } from '../device/CollectionSettings'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -155,6 +156,7 @@ export function EditDevice() {
     <>
       <div className="head"><h1>Edit device<span className="sub">{deviceName(device.data)}</span></h1></div>
       <DeviceForm key={device.data.id} existing={device.data} />
+      {device.data.snmp_version !== 'none' && <div style={{ marginTop: 14 }}><CollectionSettings key={`collection-${device.data.id}`} device={device.data} /></div>}
     </>
   )
 }

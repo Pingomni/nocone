@@ -188,7 +188,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 			FROM ports p JOIN devices d ON d.id = p.device_id
 			LEFT JOIN port_baseline_hours h ON h.port_id = p.id AND h.samples >= 24
 				AND h.hour_of_week = EXTRACT(DOW FROM $2::timestamptz AT TIME ZONE 'UTC')::int * 24 + EXTRACT(HOUR FROM $2::timestamptz AT TIME ZONE 'UTC')::int
-			WHERE d.status = 'up' AND p.baseline_samples >= 500 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			WHERE d.status = 'up' AND NOT p.ignored AND p.baseline_samples >= 500 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
 			  AND abs(GREATEST(p.in_bps, p.out_bps) - COALESCE(h.mean, p.baseline_mean)) > $1 * sqrt(GREATEST(COALESCE(h.variance, p.baseline_var), 0))
 			  AND abs(GREATEST(p.in_bps, p.out_bps) - COALESCE(h.mean, p.baseline_mean)) > GREATEST(1000000, p.speed_bps * 0.05)`
 	case "device_cpu":
@@ -197,7 +197,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	case "port_down":
 		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' (' || p.alias || ') is down'
 			FROM ports p JOIN devices d ON d.id = p.device_id
-			WHERE d.status = 'up' AND p.admin_up AND NOT p.oper_up AND p.alias <> '' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+			WHERE d.status = 'up' AND NOT p.ignored AND p.admin_up AND NOT p.oper_up AND p.alias <> '' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "entity_state":
 		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
 			FROM entities e JOIN devices d ON d.id = e.device_id
@@ -240,7 +240,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	case "port_use":
 		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' is at ' || round((greatest(p.in_bps, p.out_bps) / p.speed_bps * 100)::numeric, 0) || '% of its speed'
 			FROM ports p JOIN devices d ON d.id = p.device_id
-			WHERE d.status = 'up' AND p.speed_bps > 0 AND greatest(p.in_bps, p.out_bps) / p.speed_bps * 100 > $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+			WHERE d.status = 'up' AND NOT p.ignored AND p.speed_bps > 0 AND greatest(p.in_bps, p.out_bps) / p.speed_bps * 100 > $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	default:
 		return nil, fmt.Errorf("unknown rule kind %q", r.kind)
 	}

@@ -272,3 +272,35 @@ func (s *Store) SearchEvents(ctx context.Context, tenantID string, f EventSearch
 	})
 	return out, total, err
 }
+
+// SetPortIgnored turns off alerts for one port, or back on.
+func (s *Store) SetPortIgnored(ctx context.Context, user auth.User, ip, deviceID, portID string, ignored bool) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var name string
+		err := tx.QueryRow(ctx, `UPDATE ports SET ignored = $3 WHERE id = $1 AND device_id = $2 RETURNING name`, portID, deviceID, ignored).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "port.ignore", name, ip, map[string]any{"ignored": ignored})
+	})
+}
+
+// SetDisabledKinds chooses what isn't collected from a device, and removes what's already held of those.
+func (s *Store) SetDisabledKinds(ctx context.Context, user auth.User, ip, deviceID string, kinds []string) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE devices SET disabled_kinds = $2 WHERE id = $1`, deviceID, kinds)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND kind = ANY($2)`, deviceID, kinds); err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.collection", deviceID, ip, map[string]any{"disabled_kinds": kinds})
+	})
+}

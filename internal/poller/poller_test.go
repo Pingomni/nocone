@@ -1092,3 +1092,47 @@ func TestRestartKeepsPortRatesUntilTheNextReading(t *testing.T) {
 		t.Errorf("rates changed from %f, %f to %f, %f", beforeBps, beforePps, afterBps, afterPps)
 	}
 }
+
+func TestPollRecordsTimingsAndSkipsDisabledKinds(t *testing.T) {
+	d, _, p, _ := pollOnce(t, simulator.Config{Name: "timings", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
+	ctx := context.Background()
+	var stored map[string]int
+	if err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT poll_timings FROM devices WHERE id = $1`, d.ID).Scan(&stored)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := stored["system_and_ports"]; !ok {
+		t.Errorf("stored timings: %v", stored)
+	}
+	lib, err := profile.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	collect := func(id string, disabled []string) Result {
+		t.Helper()
+		target := Target{ID: id, Host: d.Host, Port: d.Port, Interval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "public"}, DisabledKinds: disabled}
+		return NewCollector(500*time.Millisecond, 1, lib).Collect(ctx, target)
+	}
+	kinds := func(r Result) map[string]bool {
+		out := map[string]bool{}
+		for _, spec := range r.Specs {
+			out[spec.Kind] = true
+		}
+		return out
+	}
+	all := collect("everything", nil)
+	if !kinds(all)["arp"] || !kinds(all)["sensor"] {
+		t.Fatalf("this test needs ARP and sensors from the simulator: %v", kinds(all))
+	}
+	if len(all.TimingsMs) < 3 {
+		t.Errorf("each table should have its own time: %v", all.TimingsMs)
+	}
+	less := collect("less", []string{"arp"})
+	if kinds(less)["arp"] {
+		t.Error("collected a disabled kind")
+	}
+	if !kinds(less)["sensor"] {
+		t.Error("everything else should still be collected")
+	}
+}

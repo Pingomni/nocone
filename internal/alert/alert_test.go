@@ -211,6 +211,18 @@ func TestThresholdRulesAndStaleDataAndMaintenance(t *testing.T) {
 		t.Fatalf("firing: %s", joined)
 	}
 
+	// Ignored ports raise nothing, and what was open for them resolves.
+	f.exec(t, `UPDATE ports SET ignored = true`)
+	f.evaluate(t, start.Add(1200*time.Millisecond))
+	if got := f.firing(t); len(got) != 1 || !strings.Contains(got[0].Message, "CPU") {
+		t.Fatalf("expected only CPU with ports ignored: %+v", got)
+	}
+	f.exec(t, `UPDATE ports SET ignored = false`)
+	f.evaluate(t, start.Add(1400*time.Millisecond))
+	if got := f.firing(t); len(got) != 3 {
+		t.Fatalf("expected the port alerts back: %+v", got)
+	}
+
 	// A device going down makes its port and CPU data stale, so those alerts resolve and only "down" fires.
 	f.exec(t, `UPDATE devices SET status = 'down'`)
 	f.evaluate(t, start.Add(2*time.Second))

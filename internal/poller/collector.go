@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -18,6 +19,8 @@ type Target struct {
 	Port     int              `json:"port"`
 	Interval int              `json:"poll_interval_s"`
 	SNMP     snmp.Credentials `json:"snmp"`
+	// DisabledKinds are the kinds of thing not to collect from this device.
+	DisabledKinds []string `json:"disabled_kinds,omitempty"`
 }
 
 // Deadline is how long a poll of this device may take.
@@ -45,6 +48,8 @@ type Result struct {
 	Vendor    string       `json:"vendor,omitempty"`
 	Type      string       `json:"type,omitempty"`
 	Specs     []SpecResult `json:"specs,omitempty"`
+	// TimingsMs is how long each part of the poll took.
+	TimingsMs map[string]int `json:"timings_ms,omitempty"`
 }
 
 // Collector talks to devices. It remembers what each agent can cope with, and which data sets are due.
@@ -101,6 +106,7 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 		return finish()
 	}
 	defer client.Close()
+	collectStarted := time.Now()
 	data, err := collect(client)
 	maxReps, noBulk := client.Tuning()
 	c.mu.Lock()
@@ -115,10 +121,15 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 		ms := float64(rtt.Microseconds()) / 1000
 		data.LatencyMs = &ms
 	}
+	result.TimingsMs = map[string]int{"system_and_ports": int(time.Since(collectStarted).Milliseconds())}
+	extrasStarted := time.Now()
 	c.collectPortExtras(ctx, client, target.ID, &data, time.Now())
+	if took := int(time.Since(extrasStarted).Milliseconds()); took > 0 {
+		result.TimingsMs["port_details"] = took
+	}
 	result.Status = "up"
 	result.Data = &data
-	c.collectSpecs(ctx, client, target.ID, data, &result)
+	c.collectSpecs(ctx, client, target, data, &result)
 	return finish()
 }
 
@@ -132,7 +143,8 @@ func (c *Collector) classifyFailure(ctx context.Context, target Target, result *
 
 // collectSpecs runs the profile specs that are due. A failed table doesn't stop the others and
 // isn't reported, so that one bad table can't erase what's already known.
-func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, deviceID string, data DeviceData, result *Result) {
+func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, target Target, data DeviceData, result *Result) {
+	deviceID := target.ID
 	if c.lib == nil {
 		return
 	}
@@ -142,11 +154,18 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, dev
 	for _, port := range data.Ports {
 		portNames[port.Index] = port.Name
 	}
-	for _, spec := range c.dueSpecs(deviceID, c.lib.Effective(chosen), time.Now()) {
+	wanted := slices.DeleteFunc(slices.Clone(c.lib.Effective(chosen)), func(spec profile.Spec) bool {
+		return slices.Contains(target.DisabledKinds, spec.Kind)
+	})
+	for _, spec := range c.dueSpecs(deviceID, wanted, time.Now()) {
 		if ctx.Err() != nil {
 			return
 		}
+		specStarted := time.Now()
 		rows, err := profile.Run(client, spec, portNames)
+		if result.TimingsMs != nil {
+			result.TimingsMs[spec.ID] = int(time.Since(specStarted).Milliseconds())
+		}
 		if spec.Kind == "fdb" {
 			for i := range rows {
 				if base, convErr := strconv.Atoi(rows[i].Attrs["bridge_port"]); convErr == nil {

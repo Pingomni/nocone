@@ -24,7 +24,7 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 | Port filters by kind, speed, duplex and problems | Yes | |
 | Deleted ports kept with their history | Yes, for 90 days, and a port that returns carries on | |
 | Ping-only hosts | Yes | |
-| Poller log and per-module timing | Partly, whole poll time only | 2 |
+| Poller log and per-module timing | Timing yes, poller log no | 3 |
 | Port type page, across devices | No | 3 |
 | MAC accounting | No | 3 |
 | ADSL and PAgP port details | No | 3 |
@@ -49,11 +49,15 @@ Observium's device and port pages, checked against its page files, and where eac
 | Device: Saved configuration | Logs, Configuration |
 | Device: Notes | Overview |
 | Device tools: Connect, Device Data | Connect menu, Data |
-| Device tools: Performance Data | Partly, whole poll time only |
-| Device: Apps, Packages, Processes, Probes | No, or counts only |
+| Device tools: Performance Data | Graphs, Polling, with the time for each table |
+| Device: Packages, Processes, hrDevice | Inventory, by SNMP. Process names only, as arguments can hold passwords |
+| Device: Apps | No |
+| Device: Probes | Partly, service checks are a separate page |
 | Device: Juniper firewall, Collectd, Munin, Show Tech-Support | No |
 | Device edit: device, SNMP, delete | Edit and Delete |
-| Device edit: modules, ports, sensors, alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
+| Device edit: modules | Edit, What to collect |
+| Device edit: ports | Partly, alerts off for a port, from its page |
+| Device edit: sensors, alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
 | Port: Graphs, Real time, Sensors, ARP, FDB, QoS, Alerts, Alert Log, Eventlog | The same |
 | Port: VLANs, Data | The same |
 | Port: Create Bill | No, bills aren't built |
@@ -104,8 +108,8 @@ Observium's device and port pages, checked against its page files, and where eac
 | Custom OIDs | No | 1 |
 | Static sensors and calibration | No | 2 |
 | Application monitoring through the agent (web, mail, database, DNS, RADIUS and others) | No | 2 |
-| Package list from the agent | Partly, counts only | 2 |
-| Process list | No | 3 |
+| Package list | Yes, by SNMP, and counts from the agent | |
+| Process list | Yes, by SNMP, names only | |
 | IPMI | No, needs hardware to test | 2 |
 | WMI for Windows | No, needs hardware to test | 3 |
 | Windows services | Partly, through the agent | 3 |

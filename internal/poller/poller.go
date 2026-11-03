@@ -165,6 +165,7 @@ type Job struct {
 	Port     int
 	Interval int
 	Sealed   []byte
+	Disabled []string
 }
 
 func (j Job) deadline() time.Duration {
@@ -184,14 +185,14 @@ func (p *Poller) claimDue(ctx context.Context) ([]Job, error) {
 			)
 			UPDATE devices d SET next_poll_at = now() + make_interval(secs => d.poll_interval_s)
 			FROM due WHERE d.id = due.id
-			RETURNING d.id::text, d.tenant_id::text, d.host, d.port, d.poll_interval_s, d.snmp_secret`)
+			RETURNING d.id::text, d.tenant_id::text, d.host, d.port, d.poll_interval_s, d.snmp_secret, d.disabled_kinds`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var j Job
-			if err := rows.Scan(&j.ID, &j.TenantID, &j.Host, &j.Port, &j.Interval, &j.Sealed); err != nil {
+			if err := rows.Scan(&j.ID, &j.TenantID, &j.Host, &j.Port, &j.Interval, &j.Sealed, &j.Disabled); err != nil {
 				return err
 			}
 			jobs = append(jobs, j)
@@ -205,8 +206,8 @@ func (p *Poller) claimDue(ctx context.Context) ([]Job, error) {
 func (p *Poller) LoadJob(ctx context.Context, deviceID string) (Job, error) {
 	var j Job
 	err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, host, port, poll_interval_s, snmp_secret FROM devices WHERE id = $1`, deviceID).
-			Scan(&j.ID, &j.TenantID, &j.Host, &j.Port, &j.Interval, &j.Sealed)
+		return tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, host, port, poll_interval_s, snmp_secret, disabled_kinds FROM devices WHERE id = $1`, deviceID).
+			Scan(&j.ID, &j.TenantID, &j.Host, &j.Port, &j.Interval, &j.Sealed, &j.Disabled)
 	})
 	return j, err
 }
@@ -223,7 +224,7 @@ func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
 	if err := json.Unmarshal(plain, &creds); err != nil {
 		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", time.Now(), 0)
 	}
-	return p.Apply(ctx, job, p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, SNMP: creds}))
+	return p.Apply(ctx, job, p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, DisabledKinds: job.Disabled, SNMP: creds}))
 }
 
 // Apply stores a poll's result, wherever it was collected. A result older than what's already
@@ -245,6 +246,15 @@ func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
 	}
 	if err := p.store(ctx, job, *result.Data, result.At, result.TookMs); err != nil {
 		return err
+	}
+	if len(result.TimingsMs) > 0 {
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE devices SET poll_timings = poll_timings || $2 WHERE id = $1`, job.ID, result.TimingsMs)
+			return err
+		})
+		if err != nil {
+			return err
+		}
 	}
 	p.storeSpecs(ctx, job, result)
 	return nil

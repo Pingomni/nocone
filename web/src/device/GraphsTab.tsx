@@ -1,9 +1,40 @@
 import { ArrowDownUp, Cpu, Network, Radio, Server, Timer } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { StreamingTelemetry } from '../components/StreamingTelemetry'
+import { api } from '../lib/api'
 import { bits, duration } from '../lib/format'
-import type { Entity } from '../lib/types'
+import type { Device, Entity } from '../lib/types'
 import { PeriodRow } from './PeriodGraphs'
 import { Subnav, useSubsection } from './Subnav'
+
+const TIMING_NAMES: Record<string, string> = { system_and_ports: 'System and ports', port_details: 'Port details' }
+
+// What each part of the poll took when it last ran. Slower tables are read less often, so these
+// aren't all from the same poll and don't add up to one poll's time.
+function PollTimings({ deviceId }: { deviceId: string }) {
+  const device = useQuery({ queryKey: ['device', deviceId], queryFn: () => api.get<Device>(`/devices/${deviceId}`), refetchInterval: 60_000 })
+  const rows = Object.entries(device.data?.poll_timings ?? {}).sort(([, a], [, b]) => b - a)
+  const longest = rows[0]?.[1] ?? 0
+  if (!rows.length) return null
+  return (
+    <section className="panel">
+      <h2 className="panel-title">Time by table</h2>
+      <p className="dim">How long each part took when it last ran. Some tables are read less often than others, so these don't add up to one poll.</p>
+      <div className="tbl"><table>
+        <thead><tr><th>Part</th><th className="num">Time</th><th /></tr></thead>
+        <tbody>
+          {rows.map(([name, ms]) => (
+            <tr key={name}>
+              <td className="mono">{TIMING_NAMES[name] ?? name}</td>
+              <td className="num nw">{ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`}</td>
+              <td style={{ width: 160 }}><div className="time-bar"><i style={{ width: `${longest ? (ms / longest) * 100 : 0}%` }} /></div></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </section>
+  )
+}
 
 const percent = (v: number) => `${v.toFixed(v >= 99.95 || v === 0 ? 0 : 1)}%`
 const milliseconds = (v: number) => `${v.toFixed(1)} ms`
@@ -50,7 +81,12 @@ export function GraphsTab({ deviceId, isAdmin, entities }: { deviceId: string; i
         const ids = netstats.filter(e => e.name.startsWith(group.prefix)).map(e => e.id)
         return ids.length > 0 && <PeriodRow key={group.title} title={group.title} path={`${metric('entities')}&ids=${ids.join(',')}`} fmt={group.fmt} />
       })}
-      {active === 'poller' && <PeriodRow title="Time to poll this device" path={metric('poll')} fmt={seconds} area />}
+      {active === 'poller' && (
+        <>
+          <PeriodRow title="Time to poll this device" path={metric('poll')} fmt={seconds} area />
+          <PollTimings deviceId={deviceId} />
+        </>
+      )}
       {active === 'streaming' && <div className="grid"><StreamingTelemetry deviceId={deviceId} isAdmin={isAdmin} /></div>}
     </>
   )

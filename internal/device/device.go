@@ -56,9 +56,11 @@ type Device struct {
 	Vendor       string   `json:"vendor"`
 	DeviceType   string   `json:"device_type"`
 	// CollectorSite names the remote site that polls this device. Empty means the server polls it.
-	CollectorSite string     `json:"collector_site"`
-	LastPolledAt  *time.Time `json:"last_polled_at"`
-	LastPollMs    int        `json:"last_poll_ms"`
+	CollectorSite string         `json:"collector_site"`
+	DisabledKinds []string       `json:"disabled_kinds"`
+	PollTimings   map[string]int `json:"poll_timings"`
+	LastPolledAt  *time.Time     `json:"last_polled_at"`
+	LastPollMs    int            `json:"last_poll_ms"`
 	// MaintenanceUntil is when a maintenance window ends, if one is running.
 	MaintenanceUntil *time.Time `json:"maintenance_until"`
 	PortsTotal       int        `json:"ports_total"`
@@ -92,6 +94,7 @@ type Port struct {
 	PVID             int        `json:"pvid"`
 	Trunk            bool       `json:"trunk"`
 	VLANs            []PortVLAN `json:"vlans"`
+	Ignored          bool       `json:"ignored"`
 	InDiscards       int64      `json:"in_discards"`
 	OutDiscards      int64      `json:"out_discards"`
 	InUnknown        int64      `json:"in_unknown"`
@@ -168,13 +171,13 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
-	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site`
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite)
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings)
 	return d, err
 }
 
@@ -448,7 +451,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT id::text, device_id::text, if_index, name, alias, COALESCE(if_type, 0), speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, in_pps, out_pps, last_change_at,
-				descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6, vlans
+				descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6, vlans, ignored
 			FROM ports WHERE device_id = $1 ORDER BY if_index`, deviceID)
 		if err != nil {
 			return err
@@ -457,7 +460,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 		for rows.Next() {
 			var p Port
 			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.IfType, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors, &p.MAC, &p.MTU, &p.InPps, &p.OutPps, &p.LastChangeAt,
-				&p.Descr, &p.Duplex, &p.PVID, &p.Trunk, &p.InDiscards, &p.OutDiscards, &p.InUnknown, &p.Promiscuous, &p.ConnectorPresent, &p.HasIPv6, &p.VLANs); err != nil {
+				&p.Descr, &p.Duplex, &p.PVID, &p.Trunk, &p.InDiscards, &p.OutDiscards, &p.InUnknown, &p.Promiscuous, &p.ConnectorPresent, &p.HasIPv6, &p.VLANs, &p.Ignored); err != nil {
 				return err
 			}
 			out = append(out, p)

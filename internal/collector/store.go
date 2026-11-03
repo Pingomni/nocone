@@ -160,7 +160,7 @@ func (s *Store) Claim(ctx context.Context, who Identity, limit int) ([]poller.Ta
 			)
 			UPDATE devices d SET next_poll_at = now() + make_interval(secs => d.poll_interval_s)
 			FROM due WHERE d.id = due.id
-			RETURNING d.id::text, d.host, d.port, d.poll_interval_s, d.snmp_secret`, who.Site, limit)
+			RETURNING d.id::text, d.host, d.port, d.poll_interval_s, d.snmp_secret, d.disabled_kinds`, who.Site, limit)
 		if err != nil {
 			return err
 		}
@@ -168,7 +168,7 @@ func (s *Store) Claim(ctx context.Context, who Identity, limit int) ([]poller.Ta
 		for rows.Next() {
 			var t poller.Target
 			var sealed []byte
-			if err := rows.Scan(&t.ID, &t.Host, &t.Port, &t.Interval, &sealed); err != nil {
+			if err := rows.Scan(&t.ID, &t.Host, &t.Port, &t.Interval, &sealed, &t.DisabledKinds); err != nil {
 				return err
 			}
 			plain, err := s.box.Open(sealed, t.ID)

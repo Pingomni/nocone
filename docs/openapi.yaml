@@ -25,6 +25,10 @@ paths:
     post: {summary: "End this session", responses: {'204': {description: Success}}}
   /auth/me:
     get: {summary: "The signed-in user", responses: {'200': {description: Success}}}
+  /devices/{id}/collection:
+    put: {summary: "Choose what isn't collected from a device", responses: {'204': {description: Success}}}
+  /devices/{id}/ports/{portID}/ignored:
+    put: {summary: "Turn alerts off or on for one port", responses: {'204': {description: Success}}}
   /version:
     get: {summary: "The version of NOCOne this server is running", responses: {'200': {description: Success}}}
   /auth/options:

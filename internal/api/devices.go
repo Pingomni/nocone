@@ -78,6 +78,8 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/ports/deleted", s.handleDeletedPorts)
 		r.With(requirePermission(auth.PermDevicesManage), validParam("portID")).Delete("/ports/deleted/{portID}", s.handleForgetPort)
 		r.With(validParam("portID")).Get("/ports/{portID}/live", s.handlePortLive)
+		r.With(requirePermission(auth.PermDevicesManage), validParam("portID")).Put("/ports/{portID}/ignored", s.handlePortIgnored)
+		r.With(requirePermission(auth.PermDevicesManage)).Put("/collection", s.handleDeviceCollection)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.Get("/notes", s.handleDeviceNotes)
 		r.With(requirePermission(auth.PermDevicesManage)).Put("/notes", s.handleSaveDeviceNotes)
@@ -727,6 +729,58 @@ func (s *Server) handleDeletedPorts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ports)
+}
+
+func (s *Server) handlePortIgnored(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Ignored bool `json:"ignored"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	err := s.devices.SetPortIgnored(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id"), chi.URLParam(r, "portID"), input.Ignored)
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That port doesn't exist.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "ignore port", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var entityKindName = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
+
+func (s *Server) handleDeviceCollection(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		DisabledKinds []string `json:"disabled_kinds"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if len(input.DisabledKinds) > 100 {
+		writeError(w, http.StatusBadRequest, "That's too many.")
+		return
+	}
+	kinds := []string{}
+	for _, kind := range input.DisabledKinds {
+		if !entityKindName.MatchString(kind) {
+			writeError(w, http.StatusBadRequest, "Unknown kind of data.")
+			return
+		}
+		kinds = append(kinds, kind)
+	}
+	err := s.devices.SetDisabledKinds(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "id"), kinds)
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That device doesn't exist.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "set device collection", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleForgetPort(w http.ResponseWriter, r *http.Request) {
