@@ -81,7 +81,7 @@ func (e *Engine) Evaluate(ctx context.Context, now time.Time) error {
 	}
 	var rules []rule
 	err = db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern FROM alert_rules`)
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern FROM alert_rules WHERE `+db.TenantActive)
 		if err != nil {
 			return err
 		}

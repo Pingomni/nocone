@@ -56,6 +56,10 @@ func WithDeviceScope(ctx context.Context, groups []string) context.Context {
 	return context.WithValue(ctx, scopeKey{}, strings.Join(groups, ","))
 }
 
+// TenantActive is a SQL condition for background work and sign-in: it leaves out rows of suspended
+// tenants. It needs a tenant_id column that isn't ambiguous in the query.
+const TenantActive = `tenant_id NOT IN (SELECT id FROM tenants WHERE suspended_at IS NOT NULL)`
+
 // InTenant runs fn in a transaction whose row-level security is scoped to one tenant.
 // An empty tenantID means no tenant, which can read no tenant-owned rows.
 func InTenant(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {

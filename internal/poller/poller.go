@@ -166,7 +166,7 @@ func (p *Poller) claimDue(ctx context.Context) ([]Job, error) {
 	err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			WITH due AS (
-				SELECT id FROM devices WHERE next_poll_at <= now() AND collector_site = ''
+				SELECT id FROM devices WHERE next_poll_at <= now() AND collector_site = '' AND `+db.TenantActive+`
 				ORDER BY next_poll_at LIMIT 1000 FOR UPDATE SKIP LOCKED
 			)
 			UPDATE devices d SET next_poll_at = now() + make_interval(secs => d.poll_interval_s)

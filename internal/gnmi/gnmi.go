@@ -237,7 +237,7 @@ func (c *Collector) Run(ctx context.Context) {
 func (c *Collector) load(ctx context.Context) ([]Target, error) {
 	var out []Target
 	err := db.AsSystem(ctx, c.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT device_id::text, tenant_id::text, address, secret, paths FROM gnmi_targets`)
+		rows, err := tx.Query(ctx, `SELECT device_id::text, tenant_id::text, address, secret, paths FROM gnmi_targets WHERE `+db.TenantActive)
 		if err != nil {
 			return err
 		}

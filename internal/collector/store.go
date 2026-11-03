@@ -138,7 +138,7 @@ func (s *Store) Authenticate(ctx context.Context, token string) (Identity, error
 		return id, ErrUnknown
 	}
 	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `UPDATE collectors SET last_seen_at = now() WHERE token_hash = $1 RETURNING id::text, tenant_id::text, site`, hash(token)).
+		return tx.QueryRow(ctx, `UPDATE collectors SET last_seen_at = now() WHERE token_hash = $1 AND `+db.TenantActive+` RETURNING id::text, tenant_id::text, site`, hash(token)).
 			Scan(&id.ID, &id.TenantID, &id.Site)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

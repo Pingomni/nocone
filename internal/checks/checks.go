@@ -246,7 +246,7 @@ func (s *Service) RunDue(ctx context.Context) error {
 	var jobs []job
 	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			WITH due AS (SELECT id FROM service_checks WHERE next_run_at <= now() ORDER BY next_run_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+			WITH due AS (SELECT id FROM service_checks WHERE next_run_at <= now() AND `+db.TenantActive+` ORDER BY next_run_at LIMIT 200 FOR UPDATE SKIP LOCKED)
 			UPDATE service_checks c SET next_run_at = now() + make_interval(secs => c.interval_s)
 			FROM due WHERE c.id = due.id RETURNING c.id::text, c.tenant_id::text, c.kind, c.target, c.expect`)
 		if err != nil {

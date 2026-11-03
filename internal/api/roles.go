@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -113,6 +114,37 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, tenants)
+}
+
+func (s *Server) handleSuspendTenant(suspend bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.auth.SetTenantSuspended(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "tenantID"), suspend); err != nil {
+			accountError(w, "suspend tenant", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	id := chi.URLParam(r, "tenantID")
+	if err := s.auth.DeleteTenant(r.Context(), userFrom(r.Context()), clientOf(r).IP, id, req.Name); err != nil {
+		accountError(w, "delete tenant", err)
+		return
+	}
+	// The database is already gone, so a metric store that's down is reported rather than a failure.
+	metricsDeleted := true
+	if err := s.metrics.DeleteTenant(r.Context(), id); err != nil {
+		slog.Error("delete tenant metrics", "tenant", id, "error", err)
+		metricsDeleted = false
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"metrics_deleted": metricsDeleted})
 }
 
 func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {

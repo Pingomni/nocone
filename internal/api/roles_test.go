@@ -6,12 +6,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/metrics"
 )
 
 func call(t *testing.T, method, url, body string, session *http.Cookie) (int, string) {
@@ -240,5 +245,151 @@ func TestOnlyPlatformAdminsCreateTenants(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("token: %d", res.StatusCode)
+	}
+}
+
+func TestSuspendedTenantIsLockedOutAndCanBeDeleted(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if err := auth.SetPlatformAdmin(ctx, pool, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.CreateUser(ctx, pool, "Customer", "customer-admin", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, `DELETE FROM tenants WHERE name = 'Customer'`)
+	customer := signIn(t, srv.URL, "customer-admin", "correct horse battery")
+	var tenantID, adminTenant string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM tenants WHERE name = 'Customer'`).Scan(&tenantID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&adminTenant); err != nil {
+		t.Fatal(err)
+	}
+	status, body := call(t, http.MethodPost, base+"/account/tokens", `{"name":"t"}`, customer)
+	if status != http.StatusCreated {
+		t.Fatalf("token %d %s", status, body)
+	}
+	var made struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &made); err != nil || made.Token == "" {
+		t.Fatalf("token %s %v", body, err)
+	}
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.90","force":true,"snmp":{"version":"2c","community":"c"}}`, customer)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	useToken := func() int {
+		req, err := http.NewRequest(http.MethodGet, base+"/devices", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+made.Token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if got := useToken(); got != http.StatusOK {
+		t.Fatalf("token before suspending: %d", got)
+	}
+	suspend := base + "/platform/tenants/" + tenantID + "/suspend"
+	remove := base + "/platform/tenants/" + tenantID + "/delete"
+	confirm := `{"name":"Customer"}`
+
+	// A tenant's own administrator can't do any of this, even to itself.
+	for _, u := range []string{suspend, remove} {
+		if status, _ := call(t, http.MethodPost, u, confirm, customer); status != http.StatusForbidden {
+			t.Errorf("%s by a tenant's administrator: %d", u, status)
+		}
+	}
+	// A platform administrator's own tenant is refused, so nobody locks everyone out.
+	own := base + "/platform/tenants/" + adminTenant
+	if status, _ := call(t, http.MethodPost, own+"/suspend", "", admin); status != http.StatusBadRequest {
+		t.Errorf("suspended own tenant: %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, own+"/delete", `{"name":"Acme"}`, admin); status != http.StatusBadRequest {
+		t.Errorf("deleted own tenant: %d", status)
+	}
+	// An active tenant can't be deleted, even with the right name.
+	if status, _ := call(t, http.MethodPost, remove, confirm, admin); status != http.StatusBadRequest {
+		t.Errorf("deleted while active: %d", status)
+	}
+
+	if status, body := call(t, http.MethodPost, suspend, "", admin); status != http.StatusNoContent {
+		t.Fatalf("suspend %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/devices", "", customer); status != http.StatusUnauthorized {
+		t.Errorf("session after suspending: %d", status)
+	}
+	if got := useToken(); got != http.StatusUnauthorized {
+		t.Errorf("token after suspending: %d", got)
+	}
+	status, _ = call(t, http.MethodPost, base+"/auth/login", `{"username":"customer-admin","password":"correct horse battery"}`, nil)
+	if status != http.StatusUnauthorized {
+		t.Errorf("sign-in after suspending: %d", status)
+	}
+	var devices int
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM devices WHERE tenant_id = $1`, tenantID).Scan(&devices)
+	}); err != nil || devices != 1 {
+		t.Fatalf("suspending must keep data: %d %v", devices, err)
+	}
+
+	// Resuming restores access.
+	if status, _ := call(t, http.MethodPost, base+"/platform/tenants/"+tenantID+"/resume", "", admin); status != http.StatusNoContent {
+		t.Fatalf("resume %d", status)
+	}
+	if got := useToken(); got != http.StatusOK {
+		t.Errorf("token after resuming: %d", got)
+	}
+	if status, _ := call(t, http.MethodPost, suspend, "", admin); status != http.StatusNoContent {
+		t.Fatalf("suspend again %d", status)
+	}
+
+	// A wrong name deletes nothing.
+	if status, _ := call(t, http.MethodPost, remove, `{"name":"customer"}`, admin); status != http.StatusBadRequest {
+		t.Errorf("wrong name: %d", status)
+	}
+	sample := metrics.Sample{Name: "nocone_tenant_delete_probe", Labels: map[string]string{"tenant": tenantID}, Value: 1, At: time.Now().Add(-time.Minute)}
+	client := metrics.New(os.Getenv("NOCONE_VM_URL"))
+	if err := client.Write(ctx, []metrics.Sample{sample}); err != nil {
+		t.Fatal(err)
+	}
+	query := `last_over_time(nocone_tenant_delete_probe{tenant="` + tenantID + `"}[10m])`
+	stored := func() int {
+		values, err := client.QueryVector(ctx, query, "tenant")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(values)
+	}
+	for i := 0; i < 60 && stored() == 0; i++ {
+		time.Sleep(500 * time.Millisecond)
+	}
+	if stored() == 0 {
+		t.Fatal("the probe never reached the metric store")
+	}
+	status, body = call(t, http.MethodPost, remove, confirm, admin)
+	if status != http.StatusOK || !strings.Contains(body, `"metrics_deleted":true`) {
+		t.Fatalf("delete %d %s", status, body)
+	}
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM tenants WHERE id = $1) + (SELECT count(*) FROM devices WHERE tenant_id = $1) + (SELECT count(*) FROM users WHERE tenant_id = $1)`, tenantID).Scan(&devices)
+	}); err != nil || devices != 0 {
+		t.Errorf("left behind: %d %v", devices, err)
+	}
+	if got := stored(); got != 0 {
+		t.Errorf("metrics left behind: %d", got)
+	}
+	status, body = call(t, http.MethodGet, base+"/audit", "", admin)
+	if status != http.StatusOK || !strings.Contains(body, "tenant.suspend") || !strings.Contains(body, "tenant.delete") {
+		t.Errorf("audit %d %s", status, body)
 	}
 }

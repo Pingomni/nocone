@@ -127,6 +127,7 @@ export interface TenantInfo {
   users: number
   devices: number
   created_at: string
+  suspended_at: string | null
 }
 
 export interface AuditEntry {

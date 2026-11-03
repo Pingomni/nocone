@@ -156,7 +156,7 @@ func (s *Server) SendDueReports(ctx context.Context, now time.Time) error {
 	var due []dueSchedule
 	err := db.AsSystem(ctx, s.dbPool(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			WITH due AS (SELECT id FROM report_schedules WHERE next_run_at <= $1 ORDER BY next_run_at LIMIT 50 FOR UPDATE SKIP LOCKED)
+			WITH due AS (SELECT id FROM report_schedules WHERE next_run_at <= $1 AND `+db.TenantActive+` ORDER BY next_run_at LIMIT 50 FOR UPDATE SKIP LOCKED)
 			UPDATE report_schedules r SET last_run_at = $1,
 				next_run_at = CASE r.frequency WHEN 'weekly' THEN $1 + interval '7 days' WHEN 'monthly' THEN $1 + interval '1 month' ELSE $1 + interval '1 day' END
 			FROM due WHERE r.id = due.id

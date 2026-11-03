@@ -177,7 +177,7 @@ func (r *Resolver) lookup(ctx context.Context, ip string) (deviceRef, bool) {
 	}
 	table := map[string]deviceRef{}
 	err := db.AsSystem(ctx, r.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT host, tenant_id::text, id::text FROM devices ORDER BY id`)
+		rows, err := tx.Query(ctx, `SELECT host, tenant_id::text, id::text FROM devices WHERE `+db.TenantActive+` ORDER BY id`)
 		if err != nil {
 			return err
 		}

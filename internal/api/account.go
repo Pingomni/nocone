@@ -24,6 +24,9 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.Use(requirePlatformAdmin)
 		r.Get("/platform/tenants", s.handleListTenants)
 		r.Post("/platform/tenants", s.handleCreateTenant)
+		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/suspend", s.handleSuspendTenant(true))
+		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/resume", s.handleSuspendTenant(false))
+		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/delete", s.handleDeleteTenant)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)

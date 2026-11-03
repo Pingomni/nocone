@@ -99,6 +99,29 @@ export function Tenants() {
     onError: e => setError(e.message),
   })
 
+  const [suspending, setSuspending] = useState<TenantInfo | null>(null)
+  const [deleting, setDeleting] = useState<TenantInfo | null>(null)
+  const [typed, setTyped] = useState('')
+  const [listError, setListError] = useState('')
+  const [notice, setNotice] = useState('')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['tenants'] })
+  const setSuspended = useMutation({
+    mutationFn: ({ tenant, suspend }: { tenant: TenantInfo; suspend: boolean }) => api.post(`/platform/tenants/${tenant.id}/${suspend ? 'suspend' : 'resume'}`),
+    onSuccess: () => { setSuspending(null); setListError(''); refresh() },
+    onError: e => { setSuspending(null); setListError(e.message) },
+  })
+  const remove = useMutation({
+    mutationFn: (tenant: TenantInfo) => api.post<{ metrics_deleted: boolean }>(`/platform/tenants/${tenant.id}/delete`, { name: typed }),
+    onSuccess: (res, tenant) => {
+      setDeleting(null)
+      setTyped('')
+      setListError('')
+      setNotice(res.metrics_deleted ? `${tenant.name} was deleted.` : `${tenant.name} was deleted, but the metric store couldn't be reached, so its graphs stay until they age out.`)
+      refresh()
+    },
+    onError: e => setListError(e.message),
+  })
+
   function submit(event: FormEvent) {
     event.preventDefault()
     setMade(null)
@@ -113,17 +136,46 @@ export function Tenants() {
         <section className="card s12">
           {list.isPending && <p role="status">Loading…</p>}
           {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
+          {listError && <div className="notice" role="alert">{listError}</div>}
+          {notice && <div className="flash" role="status" style={{ marginBottom: 14 }}>{notice}</div>}
           {list.data && (
             <div className="tbl">
               <table>
-                <thead><tr><th>Tenant</th><th className="num">Users</th><th className="num">Devices</th></tr></thead>
+                <thead><tr><th>Tenant</th><th>Status</th><th className="num">Users</th><th className="num">Devices</th><th /></tr></thead>
                 <tbody>
-                  {list.data.map(t => <tr key={t.id}><td><strong>{t.name}</strong></td><td className="num">{count(t.users)}</td><td className="num">{count(t.devices)}</td></tr>)}
+                  {list.data.map(t => (
+                    <tr key={t.id}>
+                      <td><strong>{t.name}</strong></td>
+                      <td>{t.suspended_at ? `Suspended ${new Date(t.suspended_at).toLocaleDateString()}` : 'Active'}</td>
+                      <td className="num">{count(t.users)}</td>
+                      <td className="num">{count(t.devices)}</td>
+                      <td className="table-actions"><div className="actions">
+                        {t.suspended_at
+                          ? <>
+                              <button className="btn small" disabled={setSuspended.isPending} onClick={() => setSuspended.mutate({ tenant: t, suspend: false })}>Resume</button>
+                              <button className="btn small danger" onClick={() => { setDeleting(t); setTyped(''); setListError('') }}>Delete</button>
+                            </>
+                          : <button className="btn small" onClick={() => setSuspending(t)}>Suspend</button>}
+                      </div></td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
         </section>
+        {deleting && (
+          <Card className="s12" title={`Delete ${deleting.name}`} note="This can't be undone.">
+            <form className="form" onSubmit={e => { e.preventDefault(); remove.mutate(deleting) }}>
+              <p>This permanently removes its {count(deleting.users)} users, {count(deleting.devices)} devices, alerts, history and graphs. Its audit records are kept.</p>
+              <label className="field">Type the tenant's name to confirm<input className="input" required autoComplete="off" spellCheck={false} value={typed} onChange={e => setTyped(e.target.value)} /></label>
+              <div className="form-actions">
+                <button className="btn danger" disabled={remove.isPending || typed !== deleting.name}>{remove.isPending ? 'Deleting…' : 'Delete tenant'}</button>
+                <button className="btn" type="button" onClick={() => setDeleting(null)}>Cancel</button>
+              </div>
+            </form>
+          </Card>
+        )}
         <Card className="s12" title="Add a tenant">
           <form className="form" onSubmit={submit}>
             {error && <div className="flash" role="alert">{error}</div>}
@@ -141,6 +193,7 @@ export function Tenants() {
           </form>
         </Card>
       </div>
+      <Confirm open={suspending !== null} title={`Suspend ${suspending?.name}?`} body="Its users are signed out and can't sign in. Polling, alerts and notifications stop. Its data is kept, and you can resume it at any time." confirm="Suspend tenant" busy={setSuspended.isPending} onConfirm={() => suspending && setSuspended.mutate({ tenant: suspending, suspend: true })} onCancel={() => setSuspending(null)} />
     </>
   )
 }

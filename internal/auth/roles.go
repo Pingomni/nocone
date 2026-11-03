@@ -217,6 +217,8 @@ type TenantInfo struct {
 	Users     int       `json:"users"`
 	Devices   int       `json:"devices"`
 	CreatedAt time.Time `json:"created_at"`
+	// SuspendedAt is set while the tenant can't sign in and nothing runs for it.
+	SuspendedAt *time.Time `json:"suspended_at"`
 }
 
 // ListTenants returns every tenant. Callers must have checked that the user is a platform administrator.
@@ -224,7 +226,7 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantInfo, error) {
 	out := []TenantInfo{}
 	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT t.id::text, t.name, (SELECT count(*) FROM users u WHERE u.tenant_id = t.id), (SELECT count(*) FROM devices d WHERE d.tenant_id = t.id), t.created_at
+			SELECT t.id::text, t.name, (SELECT count(*) FROM users u WHERE u.tenant_id = t.id), (SELECT count(*) FROM devices d WHERE d.tenant_id = t.id), t.created_at, t.suspended_at
 			FROM tenants t ORDER BY t.name`)
 		if err != nil {
 			return err
@@ -232,7 +234,7 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantInfo, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var t TenantInfo
-			if err := rows.Scan(&t.ID, &t.Name, &t.Users, &t.Devices, &t.CreatedAt); err != nil {
+			if err := rows.Scan(&t.ID, &t.Name, &t.Users, &t.Devices, &t.CreatedAt, &t.SuspendedAt); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -297,6 +299,78 @@ func (s *Service) CreateTenant(ctx context.Context, actor User, ip, name, userna
 		}
 	}
 	return password, nil
+}
+
+// SetTenantSuspended stops or restarts a tenant. Suspending ends its sessions; its data is kept. An
+// administrator can't do this to their own tenant, which could lock everyone out of this page.
+func (s *Service) SetTenantSuspended(ctx context.Context, actor User, ip, tenantID string, suspend bool) error {
+	if tenantID == actor.TenantID {
+		return FormError("You can't suspend your own tenant.")
+	}
+	var name string
+	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			UPDATE tenants SET suspended_at = CASE WHEN $2 THEN COALESCE(suspended_at, now()) END
+			WHERE id = $1 RETURNING name`, tenantID, suspend).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return FormError("That tenant no longer exists.")
+		}
+		if err != nil {
+			return err
+		}
+		if suspend {
+			_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE tenant_id = $1)`, tenantID)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	action := "tenant.resume"
+	if suspend {
+		action = "tenant.suspend"
+	}
+	return db.InTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
+		return Audit(ctx, tx, actor.TenantID, actor.ID, actor.Username, action, name, ip, nil)
+	})
+}
+
+// DeleteTenant permanently removes a suspended tenant and everything it owns. The name must be
+// repeated exactly, so that a slip can't delete the wrong one. Its audit records stay, without a
+// tenant, and the deletion is recorded in the administrator's own tenant.
+func (s *Service) DeleteTenant(ctx context.Context, actor User, ip, tenantID, confirmName string) error {
+	if tenantID == actor.TenantID {
+		return FormError("You can't delete your own tenant.")
+	}
+	var name string
+	var devices int
+	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		var suspended bool
+		err := tx.QueryRow(ctx, `SELECT name, suspended_at IS NOT NULL FROM tenants WHERE id = $1 FOR UPDATE`, tenantID).Scan(&name, &suspended)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return FormError("That tenant no longer exists.")
+		}
+		if err != nil {
+			return err
+		}
+		if !suspended {
+			return FormError("Suspend the tenant before deleting it.")
+		}
+		if confirmName != name {
+			return FormError("The name doesn't match, so nothing was deleted.")
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM devices WHERE tenant_id = $1`, tenantID).Scan(&devices); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, tenantID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return db.InTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
+		return Audit(ctx, tx, actor.TenantID, actor.ID, actor.Username, "tenant.delete", name, ip, map[string]any{"devices": devices})
+	})
 }
 
 // SetPlatformAdmin grants or removes installation-wide rights. Only the command line calls it.

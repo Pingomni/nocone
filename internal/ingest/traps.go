@@ -119,7 +119,7 @@ func displayValue(v gosnmp.SnmpPDU) any {
 func (t *Traps) refreshV3Users(ctx context.Context, params *gosnmp.GoSNMP) {
 	table := gosnmp.NewSnmpV3SecurityParametersTable(gosnmp.NewLogger(log.New(io.Discard, "", 0)))
 	err := db.AsSystem(ctx, t.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, snmp_secret FROM devices WHERE snmp_version = '3'`)
+		rows, err := tx.Query(ctx, `SELECT id::text, snmp_secret FROM devices WHERE snmp_version = '3' AND `+db.TenantActive)
 		if err != nil {
 			return err
 		}

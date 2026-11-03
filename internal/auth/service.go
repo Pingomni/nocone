@@ -126,7 +126,7 @@ func (s *Service) Login(ctx context.Context, username, password string, client C
 	var scimManaged bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, tenant_id::text, username, display_name, role, must_change_password, totp_secret IS NOT NULL, password_hash, COALESCE(oidc_subject, ''), scim_managed
-		FROM users WHERE username = $1 AND disabled_at IS NULL`, name).
+		FROM users WHERE username = $1 AND disabled_at IS NULL AND `+db.TenantActive, name).
 		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &hash, &subject, &scimManaged)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -266,7 +266,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id), s.last_seen_at,
 			COALESCE(u.custom_role_id::text, ''), u.platform_admin
 		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL`,
+		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive,
 		hash, time.Now().Add(-s.idle)).
 		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &lastSeen, &customRole, &user.PlatformAdmin)
 	if errors.Is(err, pgx.ErrNoRows) {

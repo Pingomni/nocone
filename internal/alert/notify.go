@@ -389,7 +389,7 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 		rows, err := tx.Query(ctx, `
 			WITH due AS (
 				SELECT id FROM notifications
-				WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()
+				WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now() AND `+db.TenantActive+`
 				ORDER BY next_attempt_at LIMIT 50 FOR UPDATE SKIP LOCKED
 			), claimed AS (
 				UPDATE notifications x SET next_attempt_at = now() + interval '2 minutes', attempts = x.attempts + 1

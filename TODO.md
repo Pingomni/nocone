@@ -227,7 +227,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 ## Phase 9: Enterprise features and compliance
 
 ### Identity and tenancy
-- [~] Tenant admin page for creating and listing tenants, by platform administrators. Tenants, device groups and collector sites exist, but aren't one hierarchy, and a tenant can't be suspended or deleted from the UI
+- [~] Tenant admin page where platform administrators create, list, suspend, resume and delete tenants. Suspending blocks sign-in, API tokens and collectors, and stops polling, checks, streams, alerts, notifications and reports; deleting also removes the tenant's graphs. Tenants, device groups and collector sites exist, but aren't one hierarchy
 - [~] MFA and SAML done. SCIM user provisioning done, without group provisioning. Neither tried with Entra ID, Okta or another real provider
 - [x] Custom roles with per-action permissions, alongside the three fixed roles and per-group device access. Tested against privilege escalation and across tenants
 

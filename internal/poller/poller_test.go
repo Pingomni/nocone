@@ -494,3 +494,25 @@ func TestPollsBuildAPortBaseline(t *testing.T) {
 		t.Fatalf("%d samples, mean %f", samples, mean)
 	}
 }
+
+func TestSuspendedTenantIsNotPolled(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	if _, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.91", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET suspended_at = now() WHERE id = $1`, user.TenantID); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := p.claimDue(ctx)
+	if err != nil || len(jobs) != 0 {
+		t.Fatalf("polled a suspended tenant: %d %v", len(jobs), err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET suspended_at = NULL WHERE id = $1`, user.TenantID); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, err = p.claimDue(ctx); err != nil || len(jobs) != 1 {
+		t.Fatalf("after resuming: %d %v", len(jobs), err)
+	}
+}

@@ -110,7 +110,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 			COALESCE(u.custom_role_id::text, '')
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now())
-		  AND u.disabled_at IS NULL AND NOT u.must_change_password`, hash).
+		  AND u.disabled_at IS NULL AND NOT u.must_change_password AND u.`+db.TenantActive, hash).
 		Scan(&id, &readOnly, &user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.Scoped, &user.Groups, &customRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated

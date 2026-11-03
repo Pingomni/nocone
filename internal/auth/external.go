@@ -82,7 +82,7 @@ func (s *Service) provisionExternal(ctx context.Context, p externalProfile, clie
 		return User{}, err
 	}
 	var tenantID string
-	if err := s.pool.QueryRow(ctx, `SELECT id::text FROM tenants WHERE name = $1`, p.Tenant).Scan(&tenantID); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT id::text FROM tenants WHERE name = $1 AND suspended_at IS NULL`, p.Tenant).Scan(&tenantID); err != nil {
 		return User{}, fmt.Errorf("find tenant %q: %w", p.Tenant, err)
 	}
 	err = db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {

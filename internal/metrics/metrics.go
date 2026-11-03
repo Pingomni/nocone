@@ -177,6 +177,26 @@ func (c *Client) queryOne(ctx context.Context, query string, start, end, step in
 	return decodeMatrix(body, start, step, points)
 }
 
+// DeleteTenant removes every series belonging to a deleted tenant.
+func (c *Client) DeleteTenant(ctx context.Context, tenantID string) error {
+	form := url.Values{"match[]": {fmt.Sprintf(`{tenant=%q}`, tenantID)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/admin/tsdb/delete_series", strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete metrics: %w", err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	if res.StatusCode >= 300 {
+		return fmt.Errorf("delete metrics: status %d: %s", res.StatusCode, truncate(body))
+	}
+	return nil
+}
+
 // QueryVector runs an instant query and returns each result's value keyed by one of its labels.
 func (c *Client) QueryVector(ctx context.Context, query, label string) (map[string]float64, error) {
 	form := url.Values{"query": {query}, "latency_offset": {"1s"}}
