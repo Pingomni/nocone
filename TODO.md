@@ -158,6 +158,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Ports that go from a device are kept for 90 days, with their graphs, and a port returning under its name carries on with its history. Ping-only hosts for equipment without SNMP
 - [x] Scheduled maintenance windows for a device, a group or everything, once, daily or weekly
 - [x] Event log, syslog and alert log with search, filters, dates and pages, across all devices and on each device. Events for an address changing MAC. Syslog listeners turned on and moved from Settings without a restart, with what to keep and for how long. Icons from Lucide on every menu and tab
+- [x] Full port detail: unicast, multicast and broadcast, discards, Ethernet errors including MikroTik's table, IPv6 traffic, packet size, use, native VLAN and trunk, MACs learned, SFP readings on MikroTik, QoS and stack on the port page, and port list filters. ADSL, MAC accounting, PAgP and Juniper or Nokia queues aren't built
 - [~] Vendor logos kept in the app for 17 brands, shown on the device page, device list and device support page. Arista, Aruba, Extreme, HPE, Microsoft and APC have none, so they show an initial. 👤 Needs the lawyer's view before release
 
 ### Alerting

@@ -1,6 +1,6 @@
 import type { Entity } from '../lib/types'
 
-const SENSOR_GROUPS: Record<string, string> = { '°C': 'Temperature', V: 'Voltage', A: 'Current', W: 'Power', RPM: 'Fans', rpm: 'Fans', Hz: 'Frequency', MHz: 'Frequency', dBm: 'Optical power', '%': 'Humidity' }
+const SENSOR_GROUPS: Record<string, string> = { '°C': 'Temperature', V: 'Voltage', A: 'Current', mA: 'Current', W: 'Power', RPM: 'Fans', rpm: 'Fans', Hz: 'Frequency', MHz: 'Frequency', dBm: 'Optical power', '%': 'Humidity' }
 
 export interface HealthGroup {
   key: string

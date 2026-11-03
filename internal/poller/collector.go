@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -55,6 +56,9 @@ type Collector struct {
 	mu      sync.Mutex
 	tuning  map[string]tuning
 	lastRun map[string]map[string]time.Time
+	// extrasRun and bridges are for the larger port tables, read less often than each poll.
+	extrasRun map[string]time.Time
+	bridges   map[string]map[int]int
 }
 
 // NewCollector creates a Collector. Without a library, only system and port data is collected.
@@ -65,7 +69,7 @@ func NewCollector(timeout time.Duration, retries int, lib *profile.Library) *Col
 	if retries == 0 {
 		retries = 1
 	}
-	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, lastRun: map[string]map[string]time.Time{}}
+	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, lastRun: map[string]map[string]time.Time{}}
 }
 
 // Collect polls a device. An unreachable device gives a result saying so, which is a normal outcome.
@@ -111,6 +115,7 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 		ms := float64(rtt.Microseconds()) / 1000
 		data.LatencyMs = &ms
 	}
+	c.collectPortExtras(ctx, client, target.ID, &data, time.Now())
 	result.Status = "up"
 	result.Data = &data
 	c.collectSpecs(ctx, client, target.ID, data, &result)
@@ -142,6 +147,15 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, dev
 			return
 		}
 		rows, err := profile.Run(client, spec, portNames)
+		if spec.Kind == "fdb" {
+			for i := range rows {
+				if base, convErr := strconv.Atoi(rows[i].Attrs["bridge_port"]); convErr == nil {
+					if name := c.bridgePortName(deviceID, base, portNames); name != "" {
+						rows[i].Attrs["port"] = name
+					}
+				}
+			}
+		}
 		if err != nil {
 			slog.Debug("collect spec", "device", deviceID, "spec", spec.ID, "error", err)
 			continue

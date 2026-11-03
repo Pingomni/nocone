@@ -163,8 +163,18 @@ func (s *Store) EntityBelongs(ctx context.Context, tenantID, deviceID, entityID 
 type PortFilter struct {
 	Query string
 	State string // "", "up", "down" or "disabled"
-	Limit int
+	// Kind is "", "physical" or "virtual". Duplex is "", "full" or "half". SpeedBps of zero means any.
+	Kind     string
+	Duplex   string
+	SpeedBps int64
+	// Problems shows only ports with errors or discards.
+	Problems bool
+	Limit    int
 }
+
+// physicalIfTypes are interface types that are real hardware, from the IANA ifType list. The web
+// app's list in lib/ports.ts must match.
+var physicalIfTypes = []int32{6, 7, 26, 39, 56, 62, 69, 71, 117, 250}
 
 // AllPorts lists a tenant's ports across devices, busiest first.
 func (s *Store) AllPorts(ctx context.Context, tenantID string, f PortFilter) ([]Port, error) {
@@ -172,19 +182,23 @@ func (s *Store) AllPorts(ctx context.Context, tenantID string, f PortFilter) ([]
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), p.if_index, p.name, p.alias,
-				p.speed_bps, p.admin_up, p.oper_up, p.in_bps, p.out_bps, p.in_errors, p.out_errors
+				p.speed_bps, p.admin_up, p.oper_up, p.in_bps, p.out_bps, p.in_errors, p.out_errors,
+				COALESCE(p.if_type, 0), p.duplex, p.pvid, p.trunk, p.mtu, p.mac, p.in_discards, p.out_discards
 			FROM ports p JOIN devices d ON d.id = p.device_id
 			WHERE ($1 = '' OR p.name ILIKE $1 OR p.alias ILIKE $1 OR d.sys_name ILIKE $1 OR d.display_name ILIKE $1 OR d.host ILIKE $1)
 			  AND ($2 = '' OR ($2 = 'up' AND p.oper_up) OR ($2 = 'down' AND p.admin_up AND NOT p.oper_up) OR ($2 = 'disabled' AND NOT p.admin_up))
+			  AND ($4 = '' OR ($4 = 'physical') = (COALESCE(p.if_type, 0) = ANY($5::int[])))
+			  AND ($6 = '' OR p.duplex = $6) AND ($7::bigint = 0 OR p.speed_bps = $7)
+			  AND (NOT $8 OR p.in_errors + p.out_errors + p.in_discards + p.out_discards > 0)
 			ORDER BY CASE WHEN p.speed_bps > 0 THEN greatest(p.in_bps, p.out_bps) / p.speed_bps ELSE 0 END DESC, p.name
-			LIMIT $3`, likePattern(f.Query), f.State, f.Limit)
+			LIMIT $3`, likePattern(f.Query), f.State, f.Limit, f.Kind, physicalIfTypes, f.Duplex, f.SpeedBps, f.Problems)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var p Port
-			if err := rows.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors); err != nil {
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.IfIndex, &p.Name, &p.Alias, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors, &p.IfType, &p.Duplex, &p.PVID, &p.Trunk, &p.MTU, &p.MAC, &p.InDiscards, &p.OutDiscards); err != nil {
 				return err
 			}
 			out = append(out, p)

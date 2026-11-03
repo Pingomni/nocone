@@ -529,3 +529,9 @@ select.btn{appearance:auto}
 .syslog-listener .check{margin:0}
 @media (max-width:640px){.syslog-listener{grid-template-columns:minmax(0,1fr)}}
 .syslog-listener .input{min-width:90px;box-sizing:border-box}
+
+.hero-bad{color:var(--danger);font-weight:600}
+.hero-warn{color:var(--serious);font-weight:600}
+.port-descr{font-size:12px!important;color:var(--muted)!important}
+.stack-list{display:flex;flex-wrap:wrap;gap:4px}
+.stack-list a{text-decoration:none}

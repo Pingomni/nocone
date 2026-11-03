@@ -460,6 +460,13 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 		window := max(rate, 11*time.Minute)
 		query := fmt.Sprintf(`avg_over_time(nocone_entity_value{%s,entity="%s"}[%ds])`, selector, entity, int(window.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Value", Query: query}}, start, end, step)
+	case "unicast", "nonunicast", "discards", "ipv6", "pktsize", "percent", "ethernet", "fdb":
+		port := r.URL.Query().Get("port")
+		if !uuidPattern.MatchString(port) {
+			writeError(w, http.StatusBadRequest, "Unknown port.")
+			return
+		}
+		s.writePortMetric(w, r, r.URL.Query().Get("kind"), id, port, fmt.Sprintf(`%s,port="%s"`, selector, port), start, end, step, rate)
 	case "packets", "errors":
 		port := r.URL.Query().Get("port")
 		if !uuidPattern.MatchString(port) {
@@ -866,7 +873,13 @@ func (s *Server) handleAllPorts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Unknown port state.")
 		return
 	}
-	ports, err := s.devices.AllPorts(r.Context(), userFrom(r.Context()).TenantID, device.PortFilter{Query: r.URL.Query().Get("q"), State: state, Limit: 5000})
+	kind, duplex := r.URL.Query().Get("kind"), r.URL.Query().Get("duplex")
+	if !oneOf(kind, "physical", "virtual") || !oneOf(duplex, "full", "half") {
+		writeError(w, http.StatusBadRequest, "Unknown filter.")
+		return
+	}
+	speedBps, _ := strconv.ParseInt(r.URL.Query().Get("speed"), 10, 64)
+	ports, err := s.devices.AllPorts(r.Context(), userFrom(r.Context()).TenantID, device.PortFilter{Query: r.URL.Query().Get("q"), State: state, Limit: 5000, Kind: kind, Duplex: duplex, SpeedBps: speedBps, Problems: r.URL.Query().Get("problems") == "1"})
 	if err != nil {
 		s.fail(w, "list all ports", err)
 		return

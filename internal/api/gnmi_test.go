@@ -8,6 +8,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -336,6 +337,13 @@ func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
 			metrics.Sample{Name: "nocone_entity_value", Labels: labels("entity", second), Value: 50, At: at},
 			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 1000, At: at},
 			metrics.Sample{Name: "nocone_port_in_packets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 100, At: at},
+			metrics.Sample{Name: "nocone_port_in_ucast_total", Labels: labels("port", port1), Value: float64(i) * 60 * 90, At: at},
+			metrics.Sample{Name: "nocone_port_in_bcast_total", Labels: labels("port", port1), Value: float64(i) * 60 * 10, At: at},
+			metrics.Sample{Name: "nocone_port_in_discards_total", Labels: labels("port", port1), Value: float64(i) * 60 * 3, At: at},
+			metrics.Sample{Name: "nocone_port_in_ipv6_octets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 100, At: at},
+			metrics.Sample{Name: "nocone_port_fdb_entries", Labels: labels("port", port1), Value: 4, At: at},
+			metrics.Sample{Name: "nocone_port_ethernet_errors_total", Labels: labels("port", port1, "kind", "fcs"), Value: float64(i) * 60 * 5, At: at},
+			metrics.Sample{Name: "nocone_port_ethernet_errors_total", Labels: labels("port", port1, "kind", "carrier"), Value: 3, At: at},
 			metrics.Sample{Name: "nocone_port_out_packets_total", Labels: labels("port", port1), Value: float64(i) * 60 * 40, At: at},
 			metrics.Sample{Name: "nocone_port_in_errors_total", Labels: labels("port", port1), Value: float64(i) * 60 * 2, At: at},
 			metrics.Sample{Name: "nocone_port_out_errors_total", Labels: labels("port", port2), Value: float64(i) * 60 * 9, At: at},
@@ -405,6 +413,17 @@ func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
 		return func(v float64) bool { return v > want*0.9 && v < want*1.1 }
 	}
 	wait("/metrics?kind=packets&range=1h&port="+port1, 0, near(100))
+	wait("/metrics?kind=unicast&range=1h&port="+port1, 0, near(90))
+	wait("/metrics?kind=nonunicast&range=1h&port="+port1, 2, near(10))
+	wait("/metrics?kind=discards&range=1h&port="+port1, 0, near(3))
+	wait("/metrics?kind=ipv6&range=1h&port="+port1, 0, near(800))
+	wait("/metrics?kind=fdb&range=1h&port="+port1, 0, near(4))
+	// 1000 bytes and 100 packets a second are 10 bytes each.
+	wait("/metrics?kind=pktsize&range=1h&port="+port1, 0, near(10))
+	body = wait("/metrics?kind=ethernet&range=1h&port="+port1, 0, near(5))
+	if !strings.Contains(body, `"name":"FCS"`) || strings.Contains(body, "Carrier") {
+		t.Errorf("Ethernet errors should name what happened, and only that: %s", body)
+	}
 	wait("/metrics?kind=packets&range=1h&port="+port1, 1, near(40))
 	wait("/metrics?kind=errors&range=1h&port="+port1, 0, near(2))
 	if _, body := call(t, http.MethodGet, url+"/metrics?kind=errors&range=1h&port="+port1, "", admin); lastValue(body, 1) != -1 && lastValue(body, 1) > 0 {
@@ -1001,5 +1020,93 @@ func TestLogsSearchPageAndStayInTenant(t *testing.T) {
 	}
 	if status, _ := call(t, http.MethodPut, base+"/platform/syslog", `{"udp_port":514,"tcp_port":514}`, admin); status != http.StatusNoContent {
 		t.Errorf("reset listeners: %d", status)
+	}
+}
+
+func TestPortFiltersFindTheRightPortsAndStayInTenant(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.105","force":true,"snmp":{"version":"2c","community":"c"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	id := body[strings.Index(body, `"id":"`)+6:]
+	id = id[:strings.Index(id, `"`)]
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		name                 string
+		ifType               int
+		speed                int64
+		duplex               string
+		inErrors, inDiscards int64
+	}{
+		{"fibre1", 6, 10_000_000_000, "full", 0, 0},
+		{"copper1", 6, 1_000_000_000, "half", 3, 0},
+		{"copper2", 6, 1_000_000_000, "full", 0, 4},
+		{"pppoe1", 23, 0, "", 0, 0},
+	}
+	for i, r := range rows {
+		err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name, if_type, speed_bps, duplex, in_errors, in_discards, admin_up, oper_up) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, true)`,
+				tenant, id, i+1, r.name, r.ifType, r.speed, r.duplex, r.inErrors, r.inDiscards)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"fibre1", "copper1", "copper2", "pppoe1"}},
+		{"kind=physical", []string{"fibre1", "copper1", "copper2"}},
+		{"kind=virtual", []string{"pppoe1"}},
+		{"duplex=half", []string{"copper1"}},
+		{"speed=10000000000", []string{"fibre1"}},
+		{"speed=1000000000&duplex=full", []string{"copper2"}},
+		{"problems=1", []string{"copper1", "copper2"}},
+		{"kind=virtual&problems=1", nil},
+	}
+	for _, c := range cases {
+		status, body := call(t, http.MethodGet, base+"/ports?"+c.query, "", admin)
+		if status != http.StatusOK {
+			t.Errorf("%q: %d %s", c.query, status, body)
+			continue
+		}
+		for _, r := range rows {
+			found := strings.Contains(body, `"`+r.name+`"`)
+			if found != slices.Contains(c.want, r.name) {
+				t.Errorf("%q: %s found=%v in %s", c.query, r.name, found, body)
+			}
+		}
+	}
+	for _, bad := range []string{"kind=x", "duplex=x"} {
+		if status, _ := call(t, http.MethodGet, base+"/ports?"+bad, "", admin); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, status)
+		}
+	}
+	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE ports SET trunk = true, pvid = 10 WHERE name = 'fibre1'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The list has to carry the same details as the port's own page.
+	if _, body := call(t, http.MethodGet, base+"/ports?speed=10000000000", "", admin); !strings.Contains(body, `"trunk":true`) || !strings.Contains(body, `"pvid":10`) {
+		t.Errorf("trunk and VLAN missing from the list: %s", body)
+	}
+	if err := auth.CreateUser(ctx, pool, "Filters other", "filters-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "filters-other", "correct horse battery")
+	if status, body := call(t, http.MethodGet, base+"/ports?kind=physical", "", other); status != http.StatusOK || strings.Contains(body, "copper1") {
+		t.Errorf("another tenant's ports: %d %s", status, body)
 	}
 }

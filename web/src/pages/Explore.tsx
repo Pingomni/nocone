@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Card, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
+import { ifTypeName } from '../lib/ports'
 import type { DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
 
 const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
@@ -13,9 +14,14 @@ export function Ports() {
   usePageTitle('Ports')
   const [query, setQuery] = useState('')
   const [state, setState] = useState('')
+  const [kind, setKind] = useState('')
+  const [duplex, setDuplex] = useState('')
+  const [speedBps, setSpeedBps] = useState('')
+  const [problems, setProblems] = useState(false)
+  const filters = new URLSearchParams({ q: query, state, kind, duplex, speed: speedBps, ...(problems ? { problems: '1' } : {}) })
   const ports = useQuery({
-    queryKey: ['ports', query, state],
-    queryFn: () => api.get<Port[]>(`/ports?q=${encodeURIComponent(query)}&state=${state}`),
+    queryKey: ['ports', filters.toString()],
+    queryFn: () => api.get<Port[]>(`/ports?${filters}`),
     refetchInterval: 30_000,
     placeholderData: prev => prev,
   })
@@ -27,6 +33,17 @@ export function Ports() {
         <select className="btn" aria-label="Port state" value={state} onChange={e => setState(e.target.value)}>
           <option value="">All states</option><option value="up">Up</option><option value="down">Down</option><option value="disabled">Disabled</option>
         </select>
+        <select className="btn" aria-label="Port kind" value={kind} onChange={e => setKind(e.target.value)}>
+          <option value="">All kinds</option><option value="physical">Physical</option><option value="virtual">Virtual</option>
+        </select>
+        <select className="btn" aria-label="Port speed" value={speedBps} onChange={e => setSpeedBps(e.target.value)}>
+          <option value="">All speeds</option>
+          {[[100e6, '100 Mbps'], [1e9, '1 Gbps'], [2.5e9, '2.5 Gbps'], [10e9, '10 Gbps'], [25e9, '25 Gbps'], [40e9, '40 Gbps'], [100e9, '100 Gbps']].map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
+        <select className="btn" aria-label="Port duplex" value={duplex} onChange={e => setDuplex(e.target.value)}>
+          <option value="">All duplex</option><option value="full">Full</option><option value="half">Half</option>
+        </select>
+        <label className="check"><input type="checkbox" checked={problems} onChange={e => setProblems(e.target.checked)} /> With errors or discards</label>
       </div>
       <section className="card">
         {ports.isError && <div className="notice" role="alert">{ports.error.message}</div>}
@@ -34,7 +51,7 @@ export function Ports() {
         {!!ports.data?.length && (
           <div className="tbl">
             <table>
-              <thead><tr><th>Device</th><th>Port</th><th>Description</th><th>Status</th><th className="num">Speed</th><th className="num">In</th><th className="num">Out</th><th className="num">Use</th><th /><th className="num">Errors</th></tr></thead>
+              <thead><tr><th>Device</th><th>Port</th><th>Description</th><th>Status</th><th>Type</th><th className="num">VLAN</th><th className="num">Speed</th><th className="num">In</th><th className="num">Out</th><th className="num">Use</th><th /><th className="num">Errors</th><th className="num">Discards</th></tr></thead>
               <tbody>
                 {ports.data.map(p => (
                   <tr key={p.id}>
@@ -42,12 +59,15 @@ export function Ports() {
                     <td className="mono nw"><Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.name || `#${p.if_index}`}</Link></td>
                     <td className="dim">{p.alias || '–'}</td>
                     <td><PortStatus port={p} /></td>
-                    <td className="num">{speed(p.speed_bps)}</td>
+                    <td className="nw">{ifTypeName(p.if_type)}</td>
+                    <td className="num nw"><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</td>
+                    <td className="num nw"><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</td>
                     <td className="num nw">{bits(p.in_bps)}</td>
                     <td className="num nw">{bits(p.out_bps)}</td>
                     <td className="num">{p.speed_bps > 0 ? `${use(p).toFixed(0)}%` : '–'}</td>
                     <td style={{ width: 100 }}>{p.speed_bps > 0 && <Meter percent={use(p)} />}</td>
                     <td className="num">{count(p.in_errors + p.out_errors)}</td>
+                    <td className="num">{count(p.in_discards + p.out_discards)}</td>
                   </tr>
                 ))}
               </tbody>

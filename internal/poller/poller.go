@@ -316,6 +316,22 @@ type PortData struct {
 	MTU             int
 	// LastChangeTicks is the device's uptime, in hundredths of a second, when the port last changed state.
 	LastChangeTicks uint64
+
+	Descr                         string
+	InUcast, OutUcast             uint64
+	InMcast, OutMcast             uint64
+	InBcast, OutBcast             uint64
+	InDiscards, OutDiscards       uint64
+	InUnknown                     uint64
+	Promiscuous, ConnectorPresent bool
+	IP6In, IP6Out                 uint64
+	HasIPv6                       bool
+	// These come from tables read every few minutes, so empty means not read this time.
+	Ethernet   map[string]uint64
+	Duplex     string
+	PVID       int
+	Trunk      bool
+	VLANsKnown bool
 }
 
 // macText formats a port's physical address. Anything but 6 bytes, such as a tunnel's, has none.
@@ -377,6 +393,7 @@ func collect(c *snmp.Client) (DeviceData, error) {
 		p := at(index)
 		switch column {
 		case 2:
+			p.Descr = row.String()
 			if p.Name == "" {
 				p.Name = row.String()
 			}
@@ -388,10 +405,24 @@ func collect(c *snmp.Client) (DeviceData, error) {
 			p.MAC = macText(row)
 		case 9:
 			p.LastChangeTicks = row.Uint64()
-		case 11, 12:
+		case 11:
 			p.InPkts += row.Uint64()
-		case 17, 18:
+			p.InUcast = row.Uint64()
+		case 12:
+			p.InPkts += row.Uint64()
+			p.InMcast = row.Uint64() // the older column adds multicast and broadcast together
+		case 13:
+			p.InDiscards = row.Uint64()
+		case 15:
+			p.InUnknown = row.Uint64()
+		case 17:
 			p.OutPkts += row.Uint64()
+			p.OutUcast = row.Uint64()
+		case 18:
+			p.OutPkts += row.Uint64()
+			p.OutMcast = row.Uint64()
+		case 19:
+			p.OutDiscards = row.Uint64()
 		case 5:
 			if p.SpeedBps == 0 {
 				p.SpeedBps = clampInt64(row.Uint64())
@@ -419,7 +450,7 @@ func collect(c *snmp.Client) (DeviceData, error) {
 	if err != nil {
 		return DeviceData{}, fmt.Errorf("walk ifXTable: %w", err)
 	}
-	type packets struct{ in, out uint64 }
+	type packets struct{ in, out, inUcast, outUcast, inMcast, outMcast, inBcast, outBcast uint64 }
 	wide := map[int]*packets{}
 	for _, row := range xRows {
 		column, index, ok := tableCell(row.OID, oidIfXTable)
@@ -432,11 +463,39 @@ func collect(c *snmp.Client) (DeviceData, error) {
 			if wide[index] == nil {
 				wide[index] = &packets{}
 			}
+			w := wide[index]
+			value := row.Uint64()
 			if column <= 9 {
-				wide[index].in += row.Uint64()
+				w.in += value
 			} else {
-				wide[index].out += row.Uint64()
+				w.out += value
 			}
+			switch column {
+			case 7:
+				w.inUcast = value
+			case 8:
+				w.inMcast = value
+			case 9:
+				w.inBcast = value
+			case 11:
+				w.outUcast = value
+			case 12:
+				w.outMcast = value
+			case 13:
+				w.outBcast = value
+			}
+		case 2:
+			p.InMcast = row.Uint64()
+		case 3:
+			p.InBcast = row.Uint64()
+		case 4:
+			p.OutMcast = row.Uint64()
+		case 5:
+			p.OutBcast = row.Uint64()
+		case 16:
+			p.Promiscuous = row.Uint64() == 1
+		case 17:
+			p.ConnectorPresent = row.Uint64() == 1
 		case 1:
 			if s := row.String(); s != "" {
 				p.Name = s
@@ -454,10 +513,14 @@ func collect(c *snmp.Client) (DeviceData, error) {
 			p.Alias = row.String()
 		}
 	}
+	collectIPv6(c, ports)
 	for index := range ports {
 		ports[index].PacketBits = 32
 		if w := wide[index]; w != nil {
 			ports[index].InPkts, ports[index].OutPkts, ports[index].PacketBits = w.in, w.out, 64
+			ports[index].InUcast, ports[index].OutUcast = w.inUcast, w.outUcast
+			ports[index].InMcast, ports[index].OutMcast = w.inMcast, w.outMcast
+			ports[index].InBcast, ports[index].OutBcast = w.inBcast, w.outBcast
 		}
 		data.Ports = append(data.Ports, *ports[index])
 	}
@@ -766,17 +829,24 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 			rate, hasRate := rates[port.Index]
 			indexes = append(indexes, int32(port.Index))
 			batch.Queue(`
-				INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, last_change_at, in_pps, out_pps, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16, $17, $18, $19, $20, now())
+				INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, last_change_at, in_pps, out_pps,
+					descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16, $17, $18, $19, $20,
+					$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, now())
 				ON CONFLICT (device_id, if_index) DO UPDATE SET name = $4, alias = $5, if_type = $6, speed_bps = $7, admin_up = $8, oper_up = $9,
-					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, mac = $16, mtu = $17, last_change_at = $18, in_pps = $19, out_pps = $20, updated_at = now(),
+					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, mac = $16, mtu = $17, last_change_at = $18, in_pps = $19, out_pps = $20,
+					descr = $21, duplex = COALESCE(NULLIF($22, ''), ports.duplex), pvid = CASE WHEN $23 > 0 THEN $23 ELSE ports.pvid END,
+					trunk = CASE WHEN $31 THEN $24 ELSE ports.trunk END, in_discards = $25, out_discards = $26, in_unknown = $27,
+					promiscuous = $28, connector_present = $29, has_ipv6 = $30, updated_at = now(),
 					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
 					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
 					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END
 				RETURNING id::text`,
 				job.TenantID, job.ID, port.Index, port.Name, port.Alias, port.Type, port.SpeedBps, port.AdminUp, port.OperUp,
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,
-				port.MAC, port.MTU, portLastChange(port.LastChangeTicks, data.UptimeSec, now), rate.inPps, rate.outPps).
+				port.MAC, port.MTU, portLastChange(port.LastChangeTicks, data.UptimeSec, now), rate.inPps, rate.outPps,
+				cleanText(port.Descr), port.Duplex, port.PVID, port.Trunk, clampInt64(port.InDiscards), clampInt64(port.OutDiscards), clampInt64(port.InUnknown),
+				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown).
 				QueryRow(func(row pgx.Row) error {
 					var id string
 					if err := row.Scan(&id); err != nil {
@@ -859,6 +929,7 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 			continue
 		}
 		labels := map[string]string{"tenant": job.TenantID, "device": job.ID, "port": id}
+		samples = appendPortDetailSamples(samples, labels, port, at)
 		samples = append(samples,
 			metrics.Sample{Name: "nocone_port_in_octets_total", Labels: labels, Value: float64(port.InOct), At: at},
 			metrics.Sample{Name: "nocone_port_in_packets_total", Labels: labels, Value: float64(port.InPkts), At: at},
@@ -1055,4 +1126,35 @@ func (p *Poller) ReadPort(ctx context.Context, deviceID string, ifIndex int) (Po
 		out.OutPkts = x[wide[5]].Uint64() + x[wide[6]].Uint64() + x[wide[7]].Uint64()
 	}
 	return out, nil
+}
+
+// appendPortDetailSamples adds a port's finer counters. Most ports never see a discard or a collision,
+// so counters are only stored once they've moved, which saves storing thousands of zeros.
+func appendPortDetailSamples(samples []metrics.Sample, labels map[string]string, port PortData, at time.Time) []metrics.Sample {
+	add := func(name string, value uint64) {
+		if value > 0 {
+			samples = append(samples, metrics.Sample{Name: name, Labels: labels, Value: float64(value), At: at})
+		}
+	}
+	add("nocone_port_in_ucast_total", port.InUcast)
+	add("nocone_port_out_ucast_total", port.OutUcast)
+	add("nocone_port_in_mcast_total", port.InMcast)
+	add("nocone_port_out_mcast_total", port.OutMcast)
+	add("nocone_port_in_bcast_total", port.InBcast)
+	add("nocone_port_out_bcast_total", port.OutBcast)
+	add("nocone_port_in_discards_total", port.InDiscards)
+	add("nocone_port_out_discards_total", port.OutDiscards)
+	add("nocone_port_in_ipv6_octets_total", port.IP6In)
+	add("nocone_port_out_ipv6_octets_total", port.IP6Out)
+	for kind, value := range port.Ethernet {
+		if value > 0 {
+			with := make(map[string]string, len(labels)+1)
+			for k, v := range labels {
+				with[k] = v
+			}
+			with["kind"] = kind
+			samples = append(samples, metrics.Sample{Name: "nocone_port_ethernet_errors_total", Labels: with, Value: float64(value), At: at})
+		}
+	}
+	return samples
 }

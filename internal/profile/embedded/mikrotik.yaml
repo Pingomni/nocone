@@ -61,3 +61,64 @@ entities:
     attrs:
       frequency: {col: 7}
       noise_floor: {col: 9}
+  # SFP modules, one row for each that's fitted. Named by interface, so they also appear on its port page.
+  - id: mikrotik-optical-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.14988.1.1.19.1.1
+    name: "{2} receive power"
+    value: 10
+    scale: 0.001
+    unit: dBm
+    interval: 120
+    require:
+      13: ["1"]
+    attrs:
+      port: {col: 2}
+  - id: mikrotik-optical-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.14988.1.1.19.1.1
+    name: "{2} transmit power"
+    value: 9
+    scale: 0.001
+    unit: dBm
+    interval: 120
+    require:
+      13: ["1"]
+    attrs:
+      port: {col: 2}
+  - id: mikrotik-optical-temperature
+    kind: sensor
+    table: 1.3.6.1.4.1.14988.1.1.19.1.1
+    name: "{2} module temperature"
+    value: 6
+    unit: "°C"
+    interval: 120
+    require:
+      13: ["1"]
+    attrs:
+      port: {col: 2}
+  - id: mikrotik-optical-voltage
+    kind: sensor
+    table: 1.3.6.1.4.1.14988.1.1.19.1.1
+    name: "{2} module voltage"
+    value: 7
+    scale: 0.001
+    unit: V
+    interval: 120
+    require:
+      13: ["1"]
+    attrs:
+      port: {col: 2}
+  - id: mikrotik-optical-bias
+    kind: sensor
+    table: 1.3.6.1.4.1.14988.1.1.19.1.1
+    name: "{2} laser bias"
+    value: 8
+    unit: mA
+    interval: 120
+    require:
+      13: ["1"]
+    attrs:
+      port: {col: 2}

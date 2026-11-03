@@ -45,6 +45,9 @@ func (p *Poller) storeSpecs(ctx context.Context, job Job, result Result) {
 			slog.Error("store entities", "device", job.ID, "spec", spec.SpecID, "error", err)
 			continue
 		}
+		if spec.Kind == "fdb" {
+			samples = append(samples, p.fdbCounts(ctx, job, spec.Rows, result.At)...)
+		}
 		for _, row := range spec.Rows {
 			if row.Value == nil || len(samples) >= maxEntitySeries {
 				continue
@@ -187,4 +190,44 @@ func severityFor(state string) string {
 // cleanText removes NUL bytes, which PostgreSQL text can't hold and some agents send.
 func cleanText(s string) string {
 	return strings.ReplaceAll(s, "\x00", "")
+}
+
+// fdbCounts turns MAC address rows into how many each port has learned, for a graph over time.
+func (p *Poller) fdbCounts(ctx context.Context, job Job, rows []profile.Entity, at time.Time) []metrics.Sample {
+	counts := map[string]int{}
+	for _, row := range rows {
+		if name := row.Attrs["port"]; name != "" {
+			counts[name]++
+		}
+	}
+	if len(counts) == 0 {
+		return nil
+	}
+	ids := map[string]string{}
+	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
+		list, err := tx.Query(ctx, `SELECT id::text, name FROM ports WHERE device_id = $1`, job.ID)
+		if err != nil {
+			return err
+		}
+		defer list.Close()
+		for list.Next() {
+			var id, name string
+			if err := list.Scan(&id, &name); err != nil {
+				return err
+			}
+			ids[name] = id
+		}
+		return list.Err()
+	})
+	if err != nil {
+		slog.Error("read ports for MAC counts", "device", job.ID, "error", err)
+		return nil
+	}
+	out := make([]metrics.Sample, 0, len(counts))
+	for name, count := range counts {
+		if id := ids[name]; id != "" {
+			out = append(out, metrics.Sample{Name: "nocone_port_fdb_entries", Labels: map[string]string{"tenant": job.TenantID, "device": job.ID, "port": id}, Value: float64(count), At: at})
+		}
+	}
+	return out
 }

@@ -33,6 +33,12 @@ func (c *captureWriter) Write(_ context.Context, s []metrics.Sample) error {
 	return nil
 }
 
+func (c *captureWriter) all() []metrics.Sample {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]metrics.Sample(nil), c.samples...)
+}
+
 func TestCounterDelta(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -687,6 +693,48 @@ func TestPollCollectsPortDetails(t *testing.T) {
 	if changed != nil && changed.After(time.Now()) {
 		t.Errorf("last change is in the future: %v", changed)
 	}
+	type row struct {
+		descr, duplex                       string
+		pvid                                int
+		trunk, promiscuous, connector, ipv6 bool
+		inDiscards, outDiscards, unknown    int64
+	}
+	read := func(index int) row {
+		t.Helper()
+		var r row
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT descr, duplex, pvid, trunk, promiscuous, connector_present, has_ipv6, in_discards, out_discards, in_unknown FROM ports WHERE if_index = $1 AND device_id = $2`, index, d.ID).
+				Scan(&r.descr, &r.duplex, &r.pvid, &r.trunk, &r.promiscuous, &r.connector, &r.ipv6, &r.inDiscards, &r.outDiscards, &r.unknown)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	one, two := read(1), read(2)
+	if one.descr != "Ethernet1" || one.duplex != "full" || one.pvid != 10 || one.promiscuous || !one.connector || !one.ipv6 {
+		t.Errorf("port 1: %+v", one)
+	}
+	if one.inDiscards != 7 || one.outDiscards != 9 || one.unknown != 2 {
+		t.Errorf("port 1 counters: %+v", one)
+	}
+	if one.trunk || !two.trunk {
+		t.Errorf("port 1 is on one VLAN untagged, and port 2 carries tagged VLANs: %v, %v", one.trunk, two.trunk)
+	}
+	// The detail counters reach the metric store, under the names the graphs ask for.
+	writer := p.writer.(*captureWriter)
+	names := map[string]bool{}
+	for _, sample := range writer.all() {
+		names[sample.Name] = true
+		if sample.Name == "nocone_port_ethernet_errors_total" && sample.Labels["kind"] != "fcs" {
+			t.Errorf("unexpected kind %q", sample.Labels["kind"])
+		}
+	}
+	for _, want := range []string{"nocone_port_in_ucast_total", "nocone_port_in_mcast_total", "nocone_port_out_bcast_total", "nocone_port_in_discards_total", "nocone_port_in_ipv6_octets_total", "nocone_port_out_ipv6_octets_total", "nocone_port_ethernet_errors_total", "nocone_device_uptime_seconds"} {
+		if !names[want] {
+			t.Errorf("no samples for %s", want)
+		}
+	}
 }
 
 func TestReadPortFromASimulator(t *testing.T) {
@@ -982,5 +1030,15 @@ func TestARPChangesBecomeEvents(t *testing.T) {
 	save("")
 	if got := events(); len(got) != 1 {
 		t.Fatalf("incomplete: %v", got)
+	}
+}
+
+func TestMembersOf(t *testing.T) {
+	got := membersOf([]byte{0x81, 0x40})
+	if len(got) != 3 || got[0] != 1 || got[1] != 8 || got[2] != 10 {
+		t.Errorf("%v", got)
+	}
+	if got := membersOf(nil); len(got) != 0 {
+		t.Errorf("%v", got)
 	}
 }

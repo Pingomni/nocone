@@ -6,6 +6,8 @@ import { ThemeContext, token } from '../theme'
 import { hideTip, showTip } from '../tip'
 
 interface Props {
+  /** Replaces the "collecting data" message. */
+  emptyText?: string
   data: RangeResult | undefined
   colors: string[]
   fmt: (v: number) => string
@@ -49,7 +51,7 @@ function aligned(data: RangeResult): uPlot.AlignedData {
   return [data.times, ...data.series.map(s => s.values)] as uPlot.AlignedData
 }
 
-export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit }: Props) {
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit, emptyText }: Props) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -188,7 +190,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
         </div>
       ) : (
         <div className="fill" ref={host} role="img" aria-label={`${label}. Use the Table button for values.`}>
-          {!hasData && <div className="collecting">{data ? 'Collecting data. The first points appear after two polls.' : 'Loading…'}</div>}
+          {!hasData && <div className="collecting">{data ? (emptyText ?? 'Collecting data. The first points appear after two polls.') : 'Loading…'}</div>}
         </div>
       )}
     </div>

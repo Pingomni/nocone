@@ -7,7 +7,7 @@ import { PortHeatmap } from '../components/PortHeatmap'
 import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
-import { isPhysical, packetRate as pps, portPath, portState as stateOf, PORT_STATE_LABEL as STATE_LABEL } from '../lib/ports'
+import { ifTypeName, isPhysical, packetRate as pps, portPath, portState as stateOf, PORT_STATE_LABEL as STATE_LABEL } from '../lib/ports'
 import type { DeletedPort, Entity, Port, RangeResult } from '../lib/types'
 import { addressType } from './address'
 import { attr, AttrTable, type Column, type Filter } from './AttrTable'
@@ -40,7 +40,7 @@ function BasicTable({ deviceId, ports }: { deviceId: string; ports: Port[] }) {
   return (
     <div className="tbl">
       <table className="ports-table">
-        <thead><tr><th>Port</th><th className="num">Traffic</th><th className="num">Use</th><th className="num">Packets</th><th className="num">Speed</th><th className="num">MTU</th><th>MAC address</th><th className="num">Errors</th></tr></thead>
+        <thead><tr><th>Port</th><th className="num">Traffic</th><th className="num">Use</th><th className="num">Packets</th><th className="num">Speed</th><th>Type</th><th className="num">VLAN</th><th>MAC address</th><th className="num">Errors</th><th className="num">Discards</th></tr></thead>
         <tbody>
           {ports.map(p => (
             <tr key={p.id} className={`port-row ${stateOf(p)}`}>
@@ -48,10 +48,12 @@ function BasicTable({ deviceId, ports }: { deviceId: string; ports: Port[] }) {
               <td className="num nw"><div><Arrow dir="in" />{bits(p.in_bps)}</div><div><Arrow dir="out" />{bits(p.out_bps)}</div></td>
               <td className="num nw"><div>{share(p.in_bps, p)}</div><div>{share(p.out_bps, p)}</div></td>
               <td className="num nw"><div>{pps(p.in_pps)}</div><div>{pps(p.out_pps)}</div></td>
-              <td className="num nw">{speed(p.speed_bps)}</td>
-              <td className="num">{p.mtu || '–'}</td>
+              <td className="num nw"><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</td>
+              <td className="nw"><div>{ifTypeName(p.if_type)}</div>{p.mtu > 0 && <div className="dim">MTU {p.mtu}</div>}</td>
+              <td className="num nw"><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</td>
               <td className="mono nw">{p.mac || '–'}</td>
-              <td className="num">{count(p.in_errors + p.out_errors)}</td>
+              <td className={`num${p.in_errors + p.out_errors > 0 ? ' hero-bad' : ''}`}>{count(p.in_errors + p.out_errors)}</td>
+              <td className={`num${p.in_discards + p.out_discards > 0 ? ' hero-warn' : ''}`}>{count(p.in_discards + p.out_discards)}</td>
             </tr>
           ))}
         </tbody>
@@ -77,7 +79,7 @@ function DetailRows({ deviceId, ports, duplex }: { deviceId: string; ports: Port
               <div><dt><Arrow dir="in" /></dt><dd>{bits(p.in_bps)}</dd><dd className="dim">{pps(p.in_pps)}</dd></div>
               <div><dt><Arrow dir="out" /></dt><dd>{bits(p.out_bps)}</dd><dd className="dim">{pps(p.out_pps)}</dd></div>
             </dl>
-            <div className="port-card-link"><div>{speed(p.speed_bps)}{mode ? ` (${mode})` : ''}</div><div className="dim">{p.mtu ? `MTU ${p.mtu}` : 'MTU unknown'}</div></div>
+            <div className="port-card-link"><div>{speed(p.speed_bps)}{(p.duplex || mode) ? ` (${p.duplex || mode})` : ''}</div><div className="dim">{ifTypeName(p.if_type)}{p.mtu ? `, MTU ${p.mtu}` : ''}{p.pvid > 0 ? `, VLAN ${p.pvid}` : ''}{p.trunk ? ', trunk' : ''}</div></div>
             <div className="port-card-mac"><div className="mono">{p.mac || 'No MAC address'}</div><div className="dim" title={p.last_change_at ? new Date(p.last_change_at).toLocaleString() : undefined}>{p.last_change_at ? `Changed ${ago(p.last_change_at)}` : 'No recent change'}</div></div>
           </article>
         )

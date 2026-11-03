@@ -5,6 +5,14 @@ import type { Port } from './types'
 // and link aggregates are all built on top of these.
 const PHYSICAL_TYPES = new Set([6, 7, 26, 39, 56, 62, 69, 71, 117, 250])
 
+// Plain names for the interface types seen most, from the IANA ifType list.
+const IF_TYPE_NAMES: Record<number, string> = {
+  1: 'Other', 6: 'Ethernet', 7: 'Ethernet', 23: 'PPP', 24: 'Loopback', 26: 'Ethernet', 39: 'SONET', 53: 'Virtual', 56: 'Fibre Channel', 62: 'Fast Ethernet', 69: 'Fast Ethernet',
+  71: 'Wi-Fi', 94: 'ADSL', 117: 'Gigabit Ethernet', 131: 'Tunnel', 135: 'VLAN', 136: 'VLAN', 161: 'Link aggregate', 209: 'Bridge', 250: 'GPON',
+}
+
+export const ifTypeName = (type: number) => IF_TYPE_NAMES[type] ?? (type ? `Type ${type}` : 'Unknown')
+
 export const isPhysical = (port: Pick<Port, 'if_type'>) => PHYSICAL_TYPES.has(port.if_type)
 
 export function portPath(deviceId: string, portId: string, tab?: string) {
@@ -18,7 +26,7 @@ export const PORT_STATE_LABEL: Record<PortState, string> = { up: 'Up', down: 'Do
 
 export function packetRate(value: number) {
   if (value >= 1e6) return `${(value / 1e6).toFixed(1)} Mpps`
-  if (value >= 1e3) return `${(value / 1e3).toFixed(1)} kpps`
+  if (value >= 1e3) return `${(value / 1e3).toFixed(value >= 1e5 ? 0 : 1)} kpps`
   return `${value.toFixed(value >= 10 || value === 0 ? 0 : 1)} pps`
 }
 

@@ -89,6 +89,16 @@ export interface Port {
   in_pps: number
   out_pps: number
   last_change_at: string | null
+  descr: string
+  duplex: string
+  pvid: number
+  trunk: boolean
+  in_discards: number
+  out_discards: number
+  in_unknown: number
+  promiscuous: boolean
+  connector_present: boolean
+  has_ipv6: boolean
 }
 
 export interface DeviceEvent {

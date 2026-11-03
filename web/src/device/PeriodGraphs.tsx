@@ -37,11 +37,13 @@ interface RowProps {
   fit?: boolean
   area?: boolean
   note?: string
+  /** What an empty graph means, where no data is a real answer rather than data still to come. */
+  emptyText?: string
   /** For traffic in bits per second: shows the 95th percentile and how much data moved, in this format. */
   totals?: (bytes: number) => string
 }
 
-function Cell({ period, path, fmt, yMax, fit, area, title, totals }: RowProps & { period: (typeof PERIODS)[number] }) {
+function Cell({ period, path, fmt, yMax, fit, area, title, totals, emptyText }: RowProps & { period: (typeof PERIODS)[number] }) {
   const separator = path.includes('?') ? '&' : '?'
   const graph = useQuery({
     queryKey: ['period-graph', path, period.range],
@@ -56,7 +58,7 @@ function Cell({ period, path, fmt, yMax, fit, area, title, totals }: RowProps & 
   return (
     <div className="period-cell">
       <h3>{period.label}</h3>
-      <div className="chart period-chart"><UPlotChart data={graph.data} colors={COLORS} fmt={fmt} yMax={yMax} fit={fit} area={area} label={`${title}, ${period.label}`} bare /></div>
+      <div className="chart period-chart"><UPlotChart data={graph.data} emptyText={emptyText} colors={COLORS} fmt={fmt} yMax={yMax} fit={fit} area={area} label={`${title}, ${period.label}`} bare /></div>
       {graph.isError && <p className="dim">Couldn't load this graph.</p>}
       {series.length > 0 && (
         <table className="period-stats">
