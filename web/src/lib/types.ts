@@ -99,6 +99,7 @@ export interface Port {
   promiscuous: boolean
   connector_present: boolean
   has_ipv6: boolean
+  vlans: { id: number; tagged: boolean }[]
 }
 
 export interface DeviceEvent {

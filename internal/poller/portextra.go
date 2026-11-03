@@ -3,10 +3,12 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/snmp"
 )
 
@@ -208,6 +210,7 @@ func collectVLANs(c *snmp.Client, bridge map[int]int, ports map[int]*PortData) {
 	}
 	vlans := map[int]int{}
 	tagged := map[int]bool{}
+	memberOf := map[int][]device.PortVLAN{}
 	for _, row := range egress {
 		list, ok := row.Value.([]byte)
 		if !ok {
@@ -216,8 +219,12 @@ func collectVLANs(c *snmp.Client, bridge map[int]int, ports map[int]*PortData) {
 		suffix := vlanSuffix(row.OID, oidVlanEgress)
 		for _, base := range membersOf(list) {
 			vlans[base]++
-			if !plain[suffix][base] {
+			isTagged := !plain[suffix][base]
+			if isTagged {
 				tagged[base] = true
+			}
+			if id, ok := lastIndex(row.OID); ok {
+				memberOf[base] = append(memberOf[base], device.PortVLAN{ID: id, Tagged: isTagged})
 			}
 		}
 	}
@@ -225,6 +232,8 @@ func collectVLANs(c *snmp.Client, bridge map[int]int, ports map[int]*PortData) {
 		if p := ports[bridge[base]]; p != nil {
 			p.Trunk = count > 1 || tagged[base]
 			p.VLANsKnown = true
+			p.VLANs = memberOf[base]
+			sort.Slice(p.VLANs, func(i, j int) bool { return p.VLANs[i].ID < p.VLANs[j].ID })
 		}
 	}
 }

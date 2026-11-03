@@ -1,10 +1,11 @@
-import { Bell, BellRing, ChartLine, Gauge, Globe, History, Layers, Network, Table2, Thermometer, Waypoints, Zap } from 'lucide-react'
+import { Bell, BellRing, ChartLine, Database, Gauge, Globe, History, Layers, Network, Table2, Tags, Thermometer, Waypoints, Zap } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { Status, usePageTitle } from '../components/ui'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable, type Column } from '../device/AttrTable'
+import { FieldTable } from '../device/FieldTable'
 import { valueText } from '../device/health'
 import { ADDRESS_COLUMNS, ARP_COLUMNS, FDB_COLUMNS, NEIGHBOUR_COLUMNS } from '../device/PortsTab'
 import { LivePort } from '../device/LivePort'
@@ -63,7 +64,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const removed = useQuery({ queryKey: ['deleted-ports', id], enabled: !!ports.data && !live, queryFn: () => api.get<DeletedPort[]>(`/devices/${id}/ports/deleted`) })
   const gone = live ? undefined : removed.data?.find(p => p.id === portId)
   // A port that has gone still has its graphs, so it gets the same page with what's still known.
-  const port: Port | undefined = live ?? (gone && { ...gone, admin_up: false, oper_up: false, in_bps: 0, out_bps: 0, in_errors: 0, out_errors: 0, in_pps: 0, out_pps: 0, descr: '', duplex: '', pvid: 0, trunk: false, in_discards: 0, out_discards: 0, in_unknown: 0, promiscuous: false, connector_present: false, has_ipv6: false, last_change_at: gone.deleted_at })
+  const port: Port | undefined = live ?? (gone && { ...gone, admin_up: false, oper_up: false, in_bps: 0, out_bps: 0, in_errors: 0, out_errors: 0, in_pps: 0, out_pps: 0, descr: '', duplex: '', pvid: 0, trunk: false, in_discards: 0, out_discards: 0, in_unknown: 0, promiscuous: false, connector_present: false, has_ipv6: false, vlans: [], last_change_at: gone.deleted_at })
   usePageTitle(port ? port.name : 'Port')
   if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
   if (ports.isError) return <div className="notice" role="alert">{ports.error.message}</div>
@@ -81,6 +82,7 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
   const stack = (entities.data ?? []).filter(e => e.kind === 'port_stack' && (e.attrs?.parent === port.name || e.attrs?.child === port.name))
   const carriedBy = stack.filter(e => e.attrs?.child === port.name).map(e => e.attrs.parent)
   const carries = stack.filter(e => e.attrs?.parent === port.name).map(e => e.attrs.child)
+  const vlanName = (vlan: number) => (entities.data ?? []).find(e => e.kind === 'vlan' && attr(e, ['vlan']) === String(vlan))?.attrs?.name
   const portByName = (name: string) => ports.data?.find(p => p.name === name)
   const TABS = [
     ...BASE_TABS.filter(t => !gone || t.key !== 'live'),
@@ -91,6 +93,8 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
     ...(sensors.length ? [{ key: 'sensors', label: 'Sensors', icon: Thermometer }] : []),
     ...(qos.length ? [{ key: 'qos', label: 'QoS', icon: Gauge }] : []),
     ...(stack.length ? [{ key: 'stack', label: 'Stack', icon: Layers }] : []),
+    ...(port.vlans.length ? [{ key: 'vlans', label: `VLANs (${port.vlans.length})`, icon: Tags }] : []),
+    { key: 'data', label: 'Data', icon: Database },
   ]
   const tab = TABS.some(t => t.key === params.get('tab')) ? (params.get('tab') as string) : 'graphs'
   const metric = (kind: string) => `/devices/${id}/metrics?kind=${kind}&port=${port.id}`
@@ -174,6 +178,23 @@ export function PortDetail({ canAck }: { canAck: boolean }) {
           </dl>
         </section>
       )}
+      {tab === 'vlans' && (
+        <section className="panel">
+          <div className="tbl"><table>
+            <thead><tr><th className="num">VLAN</th><th>Name</th><th>How</th></tr></thead>
+            <tbody>
+              {port.vlans.map(v => (
+                <tr key={v.id}>
+                  <td className="num">{v.id}</td>
+                  <td>{vlanName(v.id) || '–'}</td>
+                  <td>{v.tagged ? 'Tagged' : 'Untagged'}{v.id === port.pvid ? ', native' : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </section>
+      )}
+      {tab === 'data' && <section className="panel"><FieldTable fields={port as unknown as Record<string, unknown>} /></section>}
       {tab === 'events' && <section className="panel"><h2 className="panel-title">Events</h2><EventLog events={portEvents} /></section>}
     </>
   )

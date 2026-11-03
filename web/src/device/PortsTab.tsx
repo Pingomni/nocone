@@ -1,6 +1,6 @@
-import { ArrowDownUp, ChartNoAxesColumn, Globe, Network, Rows3, Table2, Unplug, Waypoints } from 'lucide-react'
+import { ArrowDownUp, ChartLine, ChartNoAxesColumn, Globe, LayoutGrid, Network, Rows3, Share2, Table2, Thermometer, Unplug, Waypoints } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { PortHeatmap } from '../components/PortHeatmap'
@@ -8,10 +8,14 @@ import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
 import { ifTypeName, isPhysical, packetRate as pps, portPath, portState as stateOf, PORT_STATE_LABEL as STATE_LABEL } from '../lib/ports'
-import type { DeletedPort, Entity, Port, RangeResult } from '../lib/types'
+import type { DeletedPort, Device, Entity, Port, RangeResult } from '../lib/types'
 import { addressType } from './address'
 import { attr, AttrTable, type Column, type Filter } from './AttrTable'
+import { valueText } from './health'
+import { PortGraphGrid } from './PortGraphGrid'
 import { Subnav, useSubsection } from './Subnav'
+
+const PortMap = lazy(() => import('./PortMap'))
 
 type PortState = 'all' | 'up' | 'down' | 'off'
 
@@ -112,6 +116,12 @@ export const FDB_COLUMNS: Column[] = [
   { label: 'Status', keys: ['status', 'type', 'state'] },
 ]
 const FDB_FILTERS: Filter[] = [{ label: 'VLAN', value: e => attr(e, ['vlan']) }]
+const SENSOR_COLUMNS: Column[] = [
+  { label: 'Port', keys: ['port'] },
+  { label: 'Sensor', text: e => e.name },
+  { label: 'Now', render: e => (e.value == null ? '–' : valueText(e.value, e.unit)), text: e => String(e.value ?? '') },
+]
+
 export const NEIGHBOUR_COLUMNS: Column[] = [
   { label: 'Local port', keys: ['local_port', 'port'] },
   { label: 'Neighbour', text: e => attr(e, ['remote_name', 'device_id']) || e.name },
@@ -162,7 +172,7 @@ function RemovedPorts({ deviceId, list, canWrite }: { deviceId: string; list: De
   )
 }
 
-export function PortsTab({ deviceId, ports, entities, canWrite }: { deviceId: string; ports: Port[]; entities: Entity[]; canWrite: boolean }) {
+export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canWrite }: { deviceId: string; device: Device; ports: Port[]; entities: Entity[]; canWrite: boolean }) {
   const navigate = useNavigate()
   const removed = useQuery({ queryKey: ['deleted-ports', deviceId], queryFn: () => api.get<DeletedPort[]>(`/devices/${deviceId}/ports/deleted`), refetchInterval: 60_000 })
   const byKind = (kind: string) => entities.filter(e => e.kind === kind)
@@ -170,13 +180,21 @@ export function PortsTab({ deviceId, ports, entities, canWrite }: { deviceId: st
   const arp = byKind('arp')
   const fdb = byKind('fdb')
   const neighbours = byKind('neighbour')
+  const isIPv6 = (e: Entity) => (attr(e, ['address']) || e.name).includes(':')
+  const ipv4 = addresses.filter(e => !isIPv6(e))
+  const ipv6 = addresses.filter(isIPv6)
+  const sensors = byKind('sensor').filter(e => attr(e, ['port']))
   const items = [
     { key: 'basic', label: 'Basic', icon: Rows3 },
     { key: 'details', label: 'Details', icon: ChartNoAxesColumn },
-    ...(addresses.length ? [{ key: 'addresses', icon: Globe, label: `IP addresses (${count(addresses.length)})` }] : []),
+    ...(ipv4.length ? [{ key: 'ipv4', icon: Globe, label: `IPv4 addresses (${count(ipv4.length)})` }] : []),
+    ...(ipv6.length ? [{ key: 'ipv6', icon: Globe, label: `IPv6 addresses (${count(ipv6.length)})` }] : []),
     ...(arp.length ? [{ key: 'arp', icon: Waypoints, label: `ARP (${count(arp.length)})` }] : []),
     ...(fdb.length ? [{ key: 'fdb', icon: Table2, label: `FDB table (${count(fdb.length)})` }] : []),
-    ...(neighbours.length ? [{ key: 'neighbours', icon: Network, label: `Neighbours (${count(neighbours.length)})` }] : []),
+    ...(sensors.length ? [{ key: 'sensors', icon: Thermometer, label: `Sensors (${count(sensors.length)})` }] : []),
+    ...(neighbours.length ? [{ key: 'neighbours', icon: Network, label: `Neighbours (${count(neighbours.length)})` }, { key: 'map', icon: Share2, label: 'Map' }] : []),
+    { key: 'graphs', icon: ChartLine, label: 'Graphs' },
+    { key: 'minigraphs', icon: LayoutGrid, label: 'Minigraphs' },
     { key: 'flows', label: 'Top talkers', icon: ArrowDownUp },
     ...(removed.data?.length ? [{ key: 'removed', icon: Unplug, label: `Removed (${count(removed.data.length)})` }] : []),
   ]
@@ -237,10 +255,14 @@ export function PortsTab({ deviceId, ports, entities, canWrite }: { deviceId: st
           </section>
         </>
       )}
-      {active === 'addresses' && <section className="panel"><AttrTable items={addresses} columns={ADDRESS_COLUMNS} filters={ADDRESS_FILTERS} empty="No addresses found." searchLabel="Search addresses" /></section>}
+      {active === 'ipv4' && <section className="panel"><AttrTable items={ipv4} columns={ADDRESS_COLUMNS} filters={ADDRESS_FILTERS} empty="No addresses found." searchLabel="Search addresses" /></section>}
+      {active === 'ipv6' && <section className="panel"><AttrTable items={ipv6} columns={ADDRESS_COLUMNS} filters={ADDRESS_FILTERS} empty="No addresses found." searchLabel="Search addresses" /></section>}
       {active === 'arp' && <section className="panel"><AttrTable items={arp} columns={ARP_COLUMNS} filters={ARP_FILTERS} empty="No entries found." searchLabel="Search addresses or MACs" /></section>}
       {active === 'fdb' && <section className="panel"><AttrTable items={fdb} columns={FDB_COLUMNS} filters={FDB_FILTERS} empty="No entries found." searchLabel="Search MAC addresses" /></section>}
       {active === 'neighbours' && <section className="panel"><AttrTable items={neighbours} columns={NEIGHBOUR_COLUMNS} filters={NEIGHBOUR_FILTERS} empty="No neighbours found." searchLabel="Search neighbours" /></section>}
+      {active === 'sensors' && <section className="panel"><AttrTable items={sensors} columns={SENSOR_COLUMNS} empty="No sensors." searchLabel="Search sensors" /></section>}
+      {active === 'map' && <section className="panel"><Suspense fallback={<p role="status">Loading…</p>}><PortMap device={deviceRecord} neighbours={neighbours} /></Suspense></section>}
+      {(active === 'graphs' || active === 'minigraphs') && <PortGraphGrid deviceId={deviceId} ports={ports} mini={active === 'minigraphs'} />}
       {active === 'removed' && <RemovedPorts deviceId={deviceId} list={removed.data ?? []} canWrite={canWrite} />}
       {active === 'flows' && <div className="grid"><TopTalkersOrEmpty deviceId={deviceId} /></div>}
     </>

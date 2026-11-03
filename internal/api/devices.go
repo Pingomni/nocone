@@ -558,6 +558,23 @@ type PortGraphSeries struct {
 // portGraphPoints is plenty for a graph a hundred or so pixels wide.
 const portGraphPoints = 72
 
+// portGraphMetric names what to read for a graph of every port. Traffic is in bits per second.
+func portGraphMetric(name string) (in, out, scale string, known bool) {
+	switch name {
+	case "", "traffic":
+		return "nocone_port_in_octets_total", "nocone_port_out_octets_total", " * 8", true
+	case "unicast":
+		return "nocone_port_in_ucast_total", "nocone_port_out_ucast_total", "", true
+	case "nonunicast":
+		return "nocone_port_in_(mcast|bcast)_total", "nocone_port_out_(mcast|bcast)_total", "", true
+	case "errors":
+		return "nocone_port_in_errors_total", "nocone_port_out_errors_total", "", true
+	case "discards":
+		return "nocone_port_in_discards_total", "nocone_port_out_discards_total", "", true
+	}
+	return "", "", "", false
+}
+
 func (s *Server) handlePortGraphs(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r.Context())
 	id := chi.URLParam(r, "id")
@@ -573,12 +590,20 @@ func (s *Server) handlePortGraphs(w http.ResponseWriter, r *http.Request) {
 	step := max(end.Sub(start)/portGraphPoints, time.Minute)
 	seconds := int(max(rate, step).Seconds())
 	selector := fmt.Sprintf(`tenant="%s",device="%s"`, user.TenantID, id)
-	times, in, err := s.metrics.QueryGrouped(r.Context(), fmt.Sprintf(`sum by (port) (rate(nocone_port_in_octets_total{%s}[%ds])) * 8`, selector, seconds), "port", start, end, step)
+	inMetric, outMetric, scale, known := portGraphMetric(r.URL.Query().Get("metric"))
+	if !known {
+		writeError(w, http.StatusBadRequest, "Unknown graph.")
+		return
+	}
+	query := func(metric string) string {
+		return fmt.Sprintf(`sum by (port) (rate({__name__=~"%s",%s}[%ds]))%s`, metric, selector, seconds, scale)
+	}
+	times, in, err := s.metrics.QueryGrouped(r.Context(), query(inMetric), "port", start, end, step)
 	if err != nil {
 		s.fail(w, "read port graphs", err)
 		return
 	}
-	_, out, err := s.metrics.QueryGrouped(r.Context(), fmt.Sprintf(`sum by (port) (rate(nocone_port_out_octets_total{%s}[%ds])) * 8`, selector, seconds), "port", start, end, step)
+	_, out, err := s.metrics.QueryGrouped(r.Context(), query(outMetric), "port", start, end, step)
 	if err != nil {
 		s.fail(w, "read port graphs", err)
 		return

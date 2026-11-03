@@ -8,10 +8,11 @@ import { Card, Confirm, DeviceStatus, usePageTitle } from '../components/ui'
 import { VendorLogo } from '../components/VendorLogo'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable } from '../device/AttrTable'
+import { DataTab } from '../device/DataTab'
 import { DeviceNotes } from '../device/DeviceNotes'
 import { Subnav, useSubsection } from '../device/Subnav'
 import { LogViewer } from '../components/LogViewer'
-import { Bell, BellRing, ChartLine, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
+import { Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
 import { SyslogHelp } from './Operations'
 import { GraphsTab } from '../device/GraphsTab'
 import { HealthPanel } from '../device/HealthPanel'
@@ -112,6 +113,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: 10_000 })
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`${base}/events`), refetchInterval: 15_000 })
+  const syslog = useQuery({ queryKey: ['device-syslog', id], queryFn: () => api.get<{ items: { id: number; app: string; message: string; at: string }[] }>(`/logs/syslog?device=${id}&limit=6`), refetchInterval: 60_000 })
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`${base}/entities`), refetchInterval: 60_000 })
   const traffic = useQuery({ queryKey: ['device-traffic', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const cpu = useQuery({ queryKey: ['device-cpu', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=cpu&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
@@ -163,6 +165,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     { key: 'inventory', label: 'Inventory', icon: Package, show: has(INVENTORY_KINDS) },
     { key: 'logs', label: 'Logs', icon: ScrollText, show: true },
     { key: 'alerts', icon: Bell, label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },
+    { key: 'data', icon: Database, label: 'Data', show: true },
   ].filter(t => t.show)
   const active = tabs.some(t => t.key === tab) ? tab : 'overview'
   const openPort = (portId: string) => navigate(portPath(id, portId))
@@ -180,6 +183,13 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         </div>
         <div className="device-actions">
           {portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
+          <select className="btn" aria-label="Connect to this device" value="" onChange={e => { if (e.target.value) window.location.href = `${e.target.value}://${d.host.includes(':') ? `[${d.host}]` : d.host}` }}>
+            <option value="">Connect…</option>
+            <option value="ssh">SSH</option>
+            <option value="telnet">Telnet</option>
+            <option value="https">HTTPS</option>
+            <option value="http">HTTP</option>
+          </select>
           {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           {canMaintain && (d.maintenance_until
@@ -215,6 +225,14 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
               <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
               <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
             </section>
+            {!!syslog.data?.items.length && (
+              <section className="panel">
+                <h2 className="panel-title">Syslog<button type="button" className="btn small" onClick={() => openTab('logs', 'syslog')}>All</button></h2>
+                <ul className="overview-syslog">
+                  {syslog.data.items.map(line => <li key={line.id}><time className="dim nw" title={new Date(line.at).toLocaleString()}>{ago(line.at)}</time> {line.app && <b>{line.app}</b>} {line.message}</li>)}
+                </ul>
+              </section>
+            )}
             <section className="panel">
               <h2 className="panel-title">Events<button type="button" className="btn small" onClick={() => openTab('logs')}>All events</button></h2>
               <EventLog events={events.data ?? []} limit={12} />
@@ -228,11 +246,12 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
 
       {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
-      {active === 'ports' && <PortsTab deviceId={id} ports={portList} entities={entityList} canWrite={canWrite} />}
+      {active === 'ports' && <PortsTab deviceId={id} device={d} ports={portList} entities={entityList} canWrite={canWrite} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}
 
+      {active === 'data' && <DataTab device={d} ports={portList} entities={entityList} />}
       {active === 'logs' && <DeviceLogs deviceId={d.id} isAdmin={isAdmin} />}
 
       {active === 'alerts' && (

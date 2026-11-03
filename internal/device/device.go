@@ -28,6 +28,12 @@ var (
 	ErrDuplicate = errors.New("device already exists")
 )
 
+// PortVLAN is a VLAN a port belongs to.
+type PortVLAN struct {
+	ID     int  `json:"id"`
+	Tagged bool `json:"tagged"`
+}
+
 // Device is a monitored device as shown to users. Credentials are never part of it.
 type Device struct {
 	ID           string   `json:"id"`
@@ -63,34 +69,35 @@ type Device struct {
 
 // Port is one interface on a device.
 type Port struct {
-	ID               string  `json:"id"`
-	DeviceID         string  `json:"device_id"`
-	DeviceName       string  `json:"device_name,omitempty"`
-	IfIndex          int     `json:"if_index"`
-	Name             string  `json:"name"`
-	Alias            string  `json:"alias"`
-	IfType           int     `json:"if_type"`
-	SpeedBps         int64   `json:"speed_bps"`
-	AdminUp          bool    `json:"admin_up"`
-	OperUp           bool    `json:"oper_up"`
-	InBps            float64 `json:"in_bps"`
-	OutBps           float64 `json:"out_bps"`
-	InErrors         int64   `json:"in_errors"`
-	OutErrors        int64   `json:"out_errors"`
-	MAC              string  `json:"mac"`
-	MTU              int     `json:"mtu"`
-	InPps            float64 `json:"in_pps"`
-	OutPps           float64 `json:"out_pps"`
-	Descr            string  `json:"descr"`
-	Duplex           string  `json:"duplex"`
-	PVID             int     `json:"pvid"`
-	Trunk            bool    `json:"trunk"`
-	InDiscards       int64   `json:"in_discards"`
-	OutDiscards      int64   `json:"out_discards"`
-	InUnknown        int64   `json:"in_unknown"`
-	Promiscuous      bool    `json:"promiscuous"`
-	ConnectorPresent bool    `json:"connector_present"`
-	HasIPv6          bool    `json:"has_ipv6"`
+	ID               string     `json:"id"`
+	DeviceID         string     `json:"device_id"`
+	DeviceName       string     `json:"device_name,omitempty"`
+	IfIndex          int        `json:"if_index"`
+	Name             string     `json:"name"`
+	Alias            string     `json:"alias"`
+	IfType           int        `json:"if_type"`
+	SpeedBps         int64      `json:"speed_bps"`
+	AdminUp          bool       `json:"admin_up"`
+	OperUp           bool       `json:"oper_up"`
+	InBps            float64    `json:"in_bps"`
+	OutBps           float64    `json:"out_bps"`
+	InErrors         int64      `json:"in_errors"`
+	OutErrors        int64      `json:"out_errors"`
+	MAC              string     `json:"mac"`
+	MTU              int        `json:"mtu"`
+	InPps            float64    `json:"in_pps"`
+	OutPps           float64    `json:"out_pps"`
+	Descr            string     `json:"descr"`
+	Duplex           string     `json:"duplex"`
+	PVID             int        `json:"pvid"`
+	Trunk            bool       `json:"trunk"`
+	VLANs            []PortVLAN `json:"vlans"`
+	InDiscards       int64      `json:"in_discards"`
+	OutDiscards      int64      `json:"out_discards"`
+	InUnknown        int64      `json:"in_unknown"`
+	Promiscuous      bool       `json:"promiscuous"`
+	ConnectorPresent bool       `json:"connector_present"`
+	HasIPv6          bool       `json:"has_ipv6"`
 	// LastChangeAt is when the port last changed state, if the device says.
 	LastChangeAt *time.Time `json:"last_change_at"`
 }
@@ -441,7 +448,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT id::text, device_id::text, if_index, name, alias, COALESCE(if_type, 0), speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, in_pps, out_pps, last_change_at,
-				descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6
+				descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6, vlans
 			FROM ports WHERE device_id = $1 ORDER BY if_index`, deviceID)
 		if err != nil {
 			return err
@@ -450,7 +457,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 		for rows.Next() {
 			var p Port
 			if err := rows.Scan(&p.ID, &p.DeviceID, &p.IfIndex, &p.Name, &p.Alias, &p.IfType, &p.SpeedBps, &p.AdminUp, &p.OperUp, &p.InBps, &p.OutBps, &p.InErrors, &p.OutErrors, &p.MAC, &p.MTU, &p.InPps, &p.OutPps, &p.LastChangeAt,
-				&p.Descr, &p.Duplex, &p.PVID, &p.Trunk, &p.InDiscards, &p.OutDiscards, &p.InUnknown, &p.Promiscuous, &p.ConnectorPresent, &p.HasIPv6); err != nil {
+				&p.Descr, &p.Duplex, &p.PVID, &p.Trunk, &p.InDiscards, &p.OutDiscards, &p.InUnknown, &p.Promiscuous, &p.ConnectorPresent, &p.HasIPv6, &p.VLANs); err != nil {
 				return err
 			}
 			out = append(out, p)

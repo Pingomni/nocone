@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
@@ -332,6 +333,7 @@ type PortData struct {
 	PVID       int
 	Trunk      bool
 	VLANsKnown bool
+	VLANs      []device.PortVLAN
 }
 
 // macText formats a port's physical address. Anything but 6 bytes, such as a tunnel's, has none.
@@ -830,13 +832,16 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 			indexes = append(indexes, int32(port.Index))
 			batch.Queue(`
 				INSERT INTO ports (tenant_id, device_id, if_index, name, alias, if_type, speed_bps, admin_up, oper_up, in_bps, out_bps, in_errors, out_errors, mac, mtu, last_change_at, in_pps, out_pps,
-					descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6, updated_at)
+					descr, duplex, pvid, trunk, in_discards, out_discards, in_unknown, promiscuous, connector_present, has_ipv6, vlans, updated_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16, $17, $18, $19, $20,
-					$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, now())
+					$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $32, now())
 				ON CONFLICT (device_id, if_index) DO UPDATE SET name = $4, alias = $5, if_type = $6, speed_bps = $7, admin_up = $8, oper_up = $9,
-					in_bps = $10, out_bps = $11, in_errors = $12, out_errors = $13, mac = $16, mtu = $17, last_change_at = $18, in_pps = $19, out_pps = $20,
+					in_errors = $12, out_errors = $13, mac = $16, mtu = $17, last_change_at = $18,
+					-- The first poll after a restart has nothing to compare with, which doesn't mean the traffic stopped.
+					in_bps = CASE WHEN $14 THEN $10 ELSE ports.in_bps END, out_bps = CASE WHEN $14 THEN $11 ELSE ports.out_bps END,
+					in_pps = CASE WHEN $14 THEN $19 ELSE ports.in_pps END, out_pps = CASE WHEN $14 THEN $20 ELSE ports.out_pps END,
 					descr = $21, duplex = COALESCE(NULLIF($22, ''), ports.duplex), pvid = CASE WHEN $23 > 0 THEN $23 ELSE ports.pvid END,
-					trunk = CASE WHEN $31 THEN $24 ELSE ports.trunk END, in_discards = $25, out_discards = $26, in_unknown = $27,
+					trunk = CASE WHEN $31 THEN $24 ELSE ports.trunk END, vlans = CASE WHEN $31 THEN $32 ELSE ports.vlans END, in_discards = $25, out_discards = $26, in_unknown = $27,
 					promiscuous = $28, connector_present = $29, has_ipv6 = $30, updated_at = now(),
 					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
 					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
@@ -846,7 +851,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,
 				port.MAC, port.MTU, portLastChange(port.LastChangeTicks, data.UptimeSec, now), rate.inPps, rate.outPps,
 				cleanText(port.Descr), port.Duplex, port.PVID, port.Trunk, clampInt64(port.InDiscards), clampInt64(port.OutDiscards), clampInt64(port.InUnknown),
-				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown).
+				port.Promiscuous, port.ConnectorPresent, port.HasIPv6, port.VLANsKnown, portVLANs(port.VLANs)).
 				QueryRow(func(row pgx.Row) error {
 					var id string
 					if err := row.Scan(&id); err != nil {
@@ -1157,4 +1162,12 @@ func appendPortDetailSamples(samples []metrics.Sample, labels map[string]string,
 		}
 	}
 	return samples
+}
+
+// portVLANs is never nil, so that the column always holds a list.
+func portVLANs(list []device.PortVLAN) []device.PortVLAN {
+	if list == nil {
+		return []device.PortVLAN{}
+	}
+	return list
 }

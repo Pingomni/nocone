@@ -721,6 +721,22 @@ func TestPollCollectsPortDetails(t *testing.T) {
 	if one.trunk || !two.trunk {
 		t.Errorf("port 1 is on one VLAN untagged, and port 2 carries tagged VLANs: %v, %v", one.trunk, two.trunk)
 	}
+	memberships := func(index int) string {
+		t.Helper()
+		var out string
+		if err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT vlans::text FROM ports WHERE if_index = $1 AND device_id = $2`, index, d.ID).Scan(&out)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := memberships(1); got != `[{"id": 10, "tagged": false}]` {
+		t.Errorf("port 1 VLANs: %s", got)
+	}
+	if got := memberships(2); got != `[{"id": 10, "tagged": true}, {"id": 20, "tagged": true}]` {
+		t.Errorf("port 2 VLANs: %s", got)
+	}
 	// The detail counters reach the metric store, under the names the graphs ask for.
 	writer := p.writer.(*captureWriter)
 	names := map[string]bool{}
@@ -1040,5 +1056,39 @@ func TestMembersOf(t *testing.T) {
 	}
 	if got := membersOf(nil); len(got) != 0 {
 		t.Errorf("%v", got)
+	}
+}
+
+func TestRestartKeepsPortRatesUntilTheNextReading(t *testing.T) {
+	d, _, p, _ := pollOnce(t, simulator.Config{Name: "restart", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"})
+	ctx := context.Background()
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (inBps, inPps float64) {
+		t.Helper()
+		if err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT in_bps, in_pps FROM ports WHERE if_index = 1 AND device_id = $1`, d.ID).Scan(&inBps, &inPps)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return inBps, inPps
+	}
+	beforeBps, beforePps := read()
+	if beforeBps <= 0 || beforePps <= 0 {
+		t.Fatalf("no rates to keep: %f, %f", beforeBps, beforePps)
+	}
+	// A new poller remembers no counters, as after a restart.
+	restarted := New(p.pool, p.box, &captureWriter{}, Options{Timeout: 500 * time.Millisecond, Retries: 1})
+	if err := restarted.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if afterBps, afterPps := read(); afterBps != beforeBps || afterPps != beforePps {
+		t.Errorf("rates changed from %f, %f to %f, %f", beforeBps, beforePps, afterBps, afterPps)
 	}
 }

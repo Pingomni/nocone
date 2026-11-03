@@ -414,6 +414,16 @@ func TestDeviceGraphsAreForThisDeviceOnly(t *testing.T) {
 	}
 	wait("/metrics?kind=packets&range=1h&port="+port1, 0, near(100))
 	wait("/metrics?kind=unicast&range=1h&port="+port1, 0, near(90))
+	// The graph of every port, for each thing it can show.
+	for _, metric := range []string{"traffic", "unicast", "nonunicast", "discards", "errors"} {
+		status, body := call(t, http.MethodGet, base+"/devices/"+device+"/ports/graphs?range=1h&metric="+metric, "", admin)
+		if status != http.StatusOK || !strings.Contains(body, `"ports"`) {
+			t.Errorf("%s: %d %s", metric, status, body)
+		}
+	}
+	if status, _ := call(t, http.MethodGet, base+"/devices/"+device+"/ports/graphs?range=1h&metric=x", "", admin); status != http.StatusBadRequest {
+		t.Errorf("unknown graph: %d", status)
+	}
 	wait("/metrics?kind=nonunicast&range=1h&port="+port1, 2, near(10))
 	wait("/metrics?kind=discards&range=1h&port="+port1, 0, near(3))
 	wait("/metrics?kind=ipv6&range=1h&port="+port1, 0, near(800))

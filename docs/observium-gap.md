@@ -29,6 +29,36 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 | MAC accounting | No | 3 |
 | ADSL and PAgP port details | No | 3 |
 
+## Page by page
+
+Observium's device and port pages, checked against its page files, and where each is here.
+
+| Observium | NOCOne |
+|---|---|
+| Device: Overview | Overview, with information, graphs, ports, alert log, syslog, events and health |
+| Device: Graphs, Health | Graphs, Health |
+| Device: Ports, Basic and Details | Ports, Basic and Details |
+| Device: Ports, IPv4 and IPv6 addresses, ARP, FDB, Sensors, Neighbours | Ports, the same sections |
+| Device: Ports, Map, Graphs and Minigraphs | Ports, the same sections |
+| Device: Ports, ADSL | No |
+| Device: VLANs, Logs, Alerts | The same names |
+| Device: STP, BFD, SLAs, Radios, WiFi, VMs, Routing, Pseudowires, Load Balancer | Routing and more, or Inventory |
+| Device: Inventory, Printing, Windows Services | Inventory and Health. Windows services through the agent |
+| Device: Ping | Graphs, System |
+| Device: Netflow | Ports, Top talkers |
+| Device: Saved configuration | Logs, Configuration |
+| Device: Notes | Overview |
+| Device tools: Connect, Device Data | Connect menu, Data |
+| Device tools: Performance Data | Partly, whole poll time only |
+| Device: Apps, Packages, Processes, Probes | No, or counts only |
+| Device: Juniper firewall, Collectd, Munin, Show Tech-Support | No |
+| Device edit: device, SNMP, delete | Edit and Delete |
+| Device edit: modules, ports, sensors, alerts, graphs, geo, duplicates, SSH, IPMI, WMI, agent, apps | No |
+| Port: Graphs, Real time, Sensors, ARP, FDB, QoS, Alerts, Alert Log, Eventlog | The same |
+| Port: VLANs, Data | The same |
+| Port: Create Bill | No, bills aren't built |
+| Port: CoS queues, ADSL, PAgP, MAC Accounting, ATM VPs | No |
+
 ## Logs
 
 | Feature | NOCOne | Priority |
