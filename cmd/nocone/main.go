@@ -211,6 +211,27 @@ func runServer(ctx context.Context) error {
 	apiServer.UseDiscovery(finder, library)
 	apiServer.UseChecks(checker)
 	apiServer.UseCollectors(collector.NewStore(pool, box, localPoller))
+	if cfg.LDAPURL != "" {
+		directory, err := auth.NewLDAP(authSvc, auth.LDAPConfig{
+			URL: cfg.LDAPURL, StartTLS: cfg.LDAPStartTLS, CAFile: cfg.LDAPCAFile, BindDN: cfg.LDAPBindDN, BindPassword: cfg.LDAPBindPassword,
+			BaseDN: cfg.LDAPBaseDN, UserFilter: cfg.LDAPUserFilter, AdminGroup: cfg.LDAPAdminGroup, OperatorGroup: cfg.LDAPOperatorGroup,
+			DefaultRole: cfg.LDAPRole, TenantName: cfg.LDAPTenant,
+		})
+		if err != nil {
+			return err
+		}
+		authSvc.UseLDAP(directory)
+	}
+	if cfg.SAMLRootURL != "" {
+		sso, err := auth.NewSAML(ctx, authSvc, auth.SAMLConfig{
+			RootURL: cfg.SAMLRootURL, IDPMetadataURL: cfg.SAMLMetadataURL, IDPMetadataFile: cfg.SAMLMetadataFile, CertFile: cfg.SAMLCert, KeyFile: cfg.SAMLKey,
+			TenantName: cfg.SAMLTenant, DefaultRole: cfg.SAMLRole, Label: cfg.SAMLLabel,
+		})
+		if err != nil {
+			return err
+		}
+		apiServer.UseSAML(sso)
+	}
 	if cfg.OIDCIssuer != "" {
 		sso, err := auth.NewOIDC(ctx, authSvc, auth.OIDCConfig{
 			Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret, RedirectURL: cfg.OIDCRedirectURL,

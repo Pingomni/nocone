@@ -1,9 +1,11 @@
 package main
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -27,13 +29,20 @@ func runCert(args []string) error {
 	certPath := flags.String("cert", "", "certificate file to write")
 	keyPath := flags.String("key", "", "private key file to write")
 	days := flags.Int("days", 825, "days the certificate is valid")
+	useRSA := flags.Bool("rsa", false, "make an RSA key, which SAML signing needs")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if *certPath == "" || *keyPath == "" {
 		return errors.New("--cert and --key are required")
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	var key crypto.Signer
+	var err error
+	if *useRSA {
+		key, err = rsa.GenerateKey(rand.Reader, 3072)
+	} else {
+		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
 	if err != nil {
 		return err
 	}
@@ -58,15 +67,15 @@ func runCert(args []string) error {
 			template.DNSNames = append(template.DNSNames, strings.TrimSpace(name))
 		}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, key.Public(), key)
 	if err != nil {
 		return err
 	}
-	keyDER, err := x509.MarshalECPrivateKey(key)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+	if err := os.WriteFile(*keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
 		return err
 	}
 	if err := os.WriteFile(*certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {

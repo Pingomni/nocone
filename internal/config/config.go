@@ -30,6 +30,11 @@ type Config struct {
 	SyslogUDP, SyslogTCP, SyslogTLS, TrapListen string
 	// Roles chooses what this instance runs, so that busy parts can run on their own servers.
 	Roles map[string]bool
+	// LDAP is set when directory sign-in is configured.
+	LDAPURL, LDAPCAFile, LDAPBindDN, LDAPBindPassword, LDAPBaseDN, LDAPUserFilter, LDAPAdminGroup, LDAPOperatorGroup, LDAPRole, LDAPTenant string
+	LDAPStartTLS                                                                                                                           bool
+	// SAML is set when SAML single sign-on is configured.
+	SAMLRootURL, SAMLMetadataURL, SAMLMetadataFile, SAMLCert, SAMLKey, SAMLTenant, SAMLRole, SAMLLabel string
 	// OIDC is set when single sign-on is configured.
 	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL, OIDCTenant, OIDCRole, OIDCLabel string
 }
@@ -57,6 +62,31 @@ func Load() (Config, error) {
 	if cfg.SyslogTLS != "" && cfg.TLSCert == "" {
 		errs = append(errs, errors.New("NOCONE_SYSLOG_TLS needs NOCONE_TLS_CERT and NOCONE_TLS_KEY"))
 	}
+	cfg.LDAPURL = os.Getenv("NOCONE_LDAP_URL")
+	cfg.LDAPStartTLS = os.Getenv("NOCONE_LDAP_STARTTLS") == "true"
+	cfg.LDAPCAFile = os.Getenv("NOCONE_LDAP_CA_FILE")
+	cfg.LDAPBindDN = os.Getenv("NOCONE_LDAP_BIND_DN")
+	cfg.LDAPBaseDN = os.Getenv("NOCONE_LDAP_BASE_DN")
+	cfg.LDAPUserFilter = os.Getenv("NOCONE_LDAP_USER_FILTER")
+	cfg.LDAPAdminGroup = os.Getenv("NOCONE_LDAP_ADMIN_GROUP")
+	cfg.LDAPOperatorGroup = os.Getenv("NOCONE_LDAP_OPERATOR_GROUP")
+	cfg.LDAPRole = os.Getenv("NOCONE_LDAP_ROLE")
+	cfg.LDAPTenant = envOr("NOCONE_LDAP_TENANT", "Default")
+	if file := os.Getenv("NOCONE_LDAP_BIND_PASSWORD_FILE"); file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("NOCONE_LDAP_BIND_PASSWORD_FILE: %w", err))
+		}
+		cfg.LDAPBindPassword = strings.TrimRight(string(data), "\r\n")
+	}
+	cfg.SAMLRootURL = os.Getenv("NOCONE_SAML_ROOT_URL")
+	cfg.SAMLMetadataURL = os.Getenv("NOCONE_SAML_METADATA_URL")
+	cfg.SAMLMetadataFile = os.Getenv("NOCONE_SAML_METADATA_FILE")
+	cfg.SAMLCert = os.Getenv("NOCONE_SAML_CERT")
+	cfg.SAMLKey = os.Getenv("NOCONE_SAML_KEY")
+	cfg.SAMLTenant = envOr("NOCONE_SAML_TENANT", "Default")
+	cfg.SAMLRole = os.Getenv("NOCONE_SAML_ROLE")
+	cfg.SAMLLabel = os.Getenv("NOCONE_SAML_LABEL")
 	cfg.OIDCIssuer = os.Getenv("NOCONE_OIDC_ISSUER")
 	cfg.OIDCClientID = os.Getenv("NOCONE_OIDC_CLIENT_ID")
 	cfg.OIDCClientSecret = os.Getenv("NOCONE_OIDC_CLIENT_SECRET")

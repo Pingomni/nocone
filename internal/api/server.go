@@ -51,6 +51,7 @@ type Server struct {
 	discovery    *discovery.Service
 	checks       *checks.Service
 	oidc         *auth.OIDC
+	saml         *auth.SAML
 	sites        *collector.Store
 	profiles     *profile.Library
 	cookieSecure bool
@@ -121,6 +122,7 @@ func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Cl
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
+	s.mountSCIM(r)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"), s.limits.middleware)
 		r.Post("/auth/login", s.handleLogin)
@@ -133,6 +135,9 @@ func (s *Server) Handler() http.Handler {
 		})
 		r.Get("/auth/oidc/start", s.handleOIDCStart)
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)
+		r.Get("/auth/saml/metadata", s.handleSAMLMetadata)
+		r.Get("/auth/saml/start", s.handleSAMLStart)
+		r.Post("/auth/saml/acs", s.handleSAMLACS)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/auth/me", s.handleMe)
@@ -329,6 +334,12 @@ func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		// An identity provider posts here across sites by design. The answer is proved by its
+		// signature and by matching the request this browser started, not by where it came from.
+		if r.URL.Path == "/api/v1/auth/saml/acs" {
 			next.ServeHTTP(w, r)
 			return
 		}

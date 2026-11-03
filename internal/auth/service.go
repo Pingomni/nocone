@@ -82,6 +82,7 @@ type Client struct {
 
 // Service implements sign-in and session handling.
 type Service struct {
+	ldap     *LDAP
 	pool     *pgxpool.Pool
 	idle     time.Duration
 	absolute time.Duration
@@ -117,25 +118,41 @@ func (s *Service) Login(ctx context.Context, username, password string, client C
 	}
 
 	var user User
-	var hash string
+	var hash, subject string
+	var scimManaged bool
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, tenant_id::text, username, display_name, role, must_change_password, totp_secret IS NOT NULL, password_hash
+		SELECT id::text, tenant_id::text, username, display_name, role, must_change_password, totp_secret IS NOT NULL, password_hash, COALESCE(oidc_subject, ''), scim_managed
 		FROM users WHERE username = $1 AND disabled_at IS NULL`, name).
-		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &hash)
+		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &hash, &subject, &scimManaged)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return User{}, "", fmt.Errorf("look up user: %w", err)
 	}
-	if !found {
-		hash = s.dummyHash // same work as a real check, so timing doesn't reveal the account exists
-	}
-	ok, err := s.verify(ctx, hash, password)
-	if err != nil {
-		return User{}, "", err
-	}
-	if !found || !ok {
-		s.recordFailure(ctx, name, client, user.TenantID)
-		return User{}, "", ErrInvalidCredentials
+	// A local account always uses its own password, so administrators can still get in when the
+	// directory is down, and a directory entry can't take over a local name.
+	method := "password"
+	if s.ldap != nil && (!found || strings.HasPrefix(subject, ldapSubjectPrefix) || (scimManaged && subject == "")) {
+		method = "ldap"
+		user, err = s.ldap.authenticate(ctx, name, password, client)
+		if errors.Is(err, ErrInvalidCredentials) {
+			s.recordFailure(ctx, name, client, user.TenantID)
+			return User{}, "", ErrInvalidCredentials
+		}
+		if err != nil {
+			return User{}, "", err
+		}
+	} else {
+		if !found {
+			hash = s.dummyHash // same work as a real check, so timing doesn't reveal the account exists
+		}
+		ok, err := s.verify(ctx, hash, password)
+		if err != nil {
+			return User{}, "", err
+		}
+		if !found || !ok {
+			s.recordFailure(ctx, name, client, user.TenantID)
+			return User{}, "", ErrInvalidCredentials
+		}
 	}
 
 	if user.TwoFactorEnabled {
@@ -149,7 +166,7 @@ func (s *Service) Login(ctx context.Context, username, password string, client C
 		}
 		return User{}, "", &TwoFactorRequired{Ticket: ticket}
 	}
-	token, err := s.startSession(ctx, user, client, "password")
+	token, err := s.startSession(ctx, user, client, method)
 	if err != nil {
 		return User{}, "", err
 	}

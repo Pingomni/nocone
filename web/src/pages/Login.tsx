@@ -11,11 +11,11 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const passwordRef = useRef<HTMLInputElement>(null)
   const [ticket, setTicket] = useState('')
   const [code, setCode] = useState('')
-  const [sso, setSso] = useState<{ sso: boolean; label?: string } | null>(null)
+  const [sso, setSso] = useState<{ sso: boolean; label?: string; url?: string } | null>(null)
 
   useEffect(() => {
     document.title = 'Sign in - NOCOne'
-    api.get<{ sso: boolean; label?: string }>('/auth/options').then(setSso, () => setSso(null))
+    api.get<{ sso: boolean; label?: string; url?: string }>('/auth/options').then(setSso, () => setSso(null))
     if (window.location.search.includes('sso_error')) window.history.replaceState(null, '', window.location.pathname)
   }, [])
 
@@ -108,7 +108,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
             </span>
           </label>
           <button className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : <>Sign in <span aria-hidden="true">&rarr;</span></>}</button>
-          {sso?.sso && <a className="btn sso" href="/api/v1/auth/oidc/start">{sso.label}</a>}
+          {sso?.sso && <a className="btn sso" href={sso.url}>{sso.label}</a>}
           <p className="login-help">Need access? Contact your NOCOne administrator.</p>
         </form>
         <p className="login-foot">NOCOne &middot; Secure operator access</p>

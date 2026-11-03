@@ -11,13 +11,19 @@ import (
 	"github.com/Pingomni/nocone/internal/auth"
 )
 
+// UseSAML turns on SAML single sign-on.
+func (s *Server) UseSAML(m *auth.SAML) { s.saml = m }
+
 // UseOIDC turns on single sign-on.
 func (s *Server) UseOIDC(o *auth.OIDC) { s.oidc = o }
 
 func (s *Server) handleAuthOptions(w http.ResponseWriter, _ *http.Request) {
 	out := map[string]any{"sso": false}
-	if s.oidc != nil {
-		out = map[string]any{"sso": true, "label": s.oidc.Label()}
+	switch {
+	case s.saml != nil:
+		out = map[string]any{"sso": true, "label": s.saml.Label(), "url": "/api/v1/auth/saml/start"}
+	case s.oidc != nil:
+		out = map[string]any{"sso": true, "label": s.oidc.Label(), "url": "/api/v1/auth/oidc/start"}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -75,5 +81,75 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.setSessionCookie(w, token, 7*24*3600)
 		http.Redirect(w, r, "/", http.StatusFound)
+	}
+}
+
+const samlCookie = "nocone_saml"
+
+func (s *Server) handleSAMLMetadata(w http.ResponseWriter, _ *http.Request) {
+	if s.saml == nil {
+		writeError(w, http.StatusNotFound, "SAML isn't set up.")
+		return
+	}
+	data, err := s.saml.Metadata()
+	if err != nil {
+		slog.Error("saml metadata", "error", err)
+		writeError(w, http.StatusInternalServerError, "Couldn't build the metadata.")
+		return
+	}
+	w.Header().Set("Content-Type", "application/samlmetadata+xml")
+	if _, err := w.Write(data); err != nil {
+		slog.Debug("write saml metadata", "error", err)
+	}
+}
+
+func (s *Server) handleSAMLStart(w http.ResponseWriter, r *http.Request) {
+	if s.saml == nil {
+		writeError(w, http.StatusNotFound, "SAML isn't set up.")
+		return
+	}
+	redirect, requestID, err := s.saml.Start()
+	if err != nil {
+		slog.Error("start saml", "error", err)
+		writeError(w, http.StatusInternalServerError, "Sign-in is unavailable. Try again shortly.")
+		return
+	}
+	http.SetCookie(w, s.samlRequestCookie(requestID, 600))
+	http.Redirect(w, r, redirect, http.StatusFound)
+}
+
+// samlRequestCookie has to travel on the provider's cross-site POST, which needs SameSite=None and
+// so Secure. SAML therefore needs HTTPS. It holds only the request ID, which is useless elsewhere.
+func (s *Server) samlRequestCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: samlCookie, Value: value, Path: "/api/v1/auth/saml", MaxAge: maxAge, HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode}
+}
+
+func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
+	failed := func(message string) {
+		http.Redirect(w, r, "/?sso_error="+url.QueryEscape(message), http.StatusSeeOther)
+	}
+	if s.saml == nil {
+		writeError(w, http.StatusNotFound, "SAML isn't set up.")
+		return
+	}
+	cookie, err := r.Cookie(samlCookie)
+	if err != nil {
+		failed("Sign-in timed out. Try again.")
+		return
+	}
+	http.SetCookie(w, s.samlRequestCookie("", -1))
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	_, token, err := s.saml.Finish(r.Context(), r, cookie.Value, clientOf(r))
+	switch {
+	case errors.Is(err, auth.ErrSSOConflict):
+		failed("A local account already uses this username. Ask an administrator to resolve it.")
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		failed("This account is disabled.")
+	case err != nil:
+		slog.Warn("finish saml", "error", err)
+		failed("Sign-in failed. Try again, or ask an administrator.")
+	default:
+		s.setSessionCookie(w, token, 7*24*3600)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 	}
 }

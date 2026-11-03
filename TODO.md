@@ -39,7 +39,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 1. 🔌 Poll one real device, then fix what it shows
 2. 👤 Lawyer review, trademark search and business decisions
 3. ~~Remote collectors~~ Done, tested on one machine only
-4. LDAP and AD sign-in, then SAML and SCIM
+4. ~~LDAP and AD sign-in, then SAML and SCIM~~ Built. Needs trying against a real AD and a real provider
 5. Soak test: 500 simulated devices for 7 days
 
 ## Phase 0: Decisions and setup
@@ -137,7 +137,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] API tokens, rate limits, pagination
 - [x] Local login, sessions, Argon2id, CSRF, CSP, two-factor sign-in
 - [x] Roles and device groups enforced in the database, plus audit log
-- [~] OIDC done, tested against a stand-in provider. 🔌 LDAP and AD aren't built
+- [~] OIDC tested against a stand-in provider, SAML against a real in-process provider. 🔌 LDAP and AD built, tested against a stand-in directory over TLS, not a real AD (nested groups especially)
 
 ### Web UI (own original design, React + TypeScript)
 - [~] Vite app, design system and embedded in the Go binary. The API client is hand-written
@@ -228,7 +228,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 
 ### Identity and tenancy
 - [ ] Organisation → site → device group hierarchy, tenant admin UI. Tenants and device groups exist, but creating a tenant still needs the command line
-- [~] MFA done. SAML and SCIM aren't
+- [~] MFA and SAML done. SCIM user provisioning done, without group provisioning. Neither tried with Entra ID, Okta or another real provider
 - [ ] Custom roles with per-action permissions. Three fixed roles exist, with per-group device access
 
 ### Reliability and operations

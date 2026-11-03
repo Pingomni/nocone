@@ -72,6 +72,42 @@ NOCONE_OIDC_ROLE=viewer        # with this role; an administrator can raise it
 
 Accounts are linked by the provider's stable subject. If someone's username already belongs to a local account, sign-in is refused rather than taking that account over.
 
+
+### Directory sign-in (LDAP or Active Directory)
+
+```
+NOCONE_LDAP_URL=ldaps://dc1.example.com        # or ldap:// with NOCONE_LDAP_STARTTLS=true
+NOCONE_LDAP_CA_FILE=/etc/nocone/directory-ca.pem
+NOCONE_LDAP_BASE_DN=dc=example,dc=com
+NOCONE_LDAP_BIND_DN=cn=nocone-search,ou=services,dc=example,dc=com
+NOCONE_LDAP_BIND_PASSWORD_FILE=/etc/nocone/ldap-bind.pass
+NOCONE_LDAP_ADMIN_GROUP=cn=noc-admins,ou=groups,dc=example,dc=com
+NOCONE_LDAP_OPERATOR_GROUP=cn=noc-ops,ou=groups,dc=example,dc=com
+NOCONE_LDAP_ROLE=viewer       # for everyone else, or `none` to refuse them
+NOCONE_LDAP_TENANT=Default
+```
+
+Roles follow the directory's groups at every sign-in. Local accounts keep working when the directory is down, so keep one local administrator. A directory entry can't sign in under a local account's name. Unencrypted connections are refused unless the directory is on the loopback address.
+
+### SAML
+
+```
+NOCONE_SAML_ROOT_URL=https://nocone.example.com
+NOCONE_SAML_METADATA_URL=https://idp.example.com/metadata   # or NOCONE_SAML_METADATA_FILE
+NOCONE_SAML_CERT=/etc/nocone/saml.crt      # from: nocone cert generate --rsa --host nocone.example.com --cert ... --key ...
+NOCONE_SAML_KEY=/etc/nocone/saml.key
+NOCONE_SAML_TENANT=Default
+NOCONE_SAML_ROLE=viewer
+```
+
+Give your identity provider `https://nocone.example.com/api/v1/auth/saml/metadata`, and set it to send a persistent name ID. SAML needs HTTPS. If both SAML and OIDC are set, the sign-in page offers SAML.
+
+### User provisioning (SCIM)
+
+Point your identity provider at `https://nocone.example.com/scim/v2`, and give it a writable API token from a dedicated administrator account. If that account is disabled, provisioning stops.
+
+It manages only accounts it created, so it can't see or change local users, and can't take a local user's name. Those accounts sign in through SSO or the directory, never by password. The `roles` attribute sets `admin`, `operator` or `viewer`, and the default is `viewer`. Groups aren't provisioned.
+
 ## Agent
 
 For what SNMP can't see from inside a Linux host. Create a device in NOCOne and a read-and-write API token, then:

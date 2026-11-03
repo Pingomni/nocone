@@ -77,6 +77,9 @@ paths:
   /collectors/{collectorID}: {delete: {summary: Delete a collector and revoke its token (administrators), parameters: [{name: collectorID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}}
   /collector/claim: {post: {summary: "Collector token: take due devices, with their SNMP credentials", responses: {'200': {description: OK}}}}
   /collector/results: {post: {summary: "Collector token: report poll results. Late and repeated results are safe", responses: {'200': {description: OK}}}}
+  /auth/saml/metadata: {get: {summary: This server's SAML metadata, responses: {'200': {description: OK}}}}
+  /auth/saml/start: {get: {summary: Start SAML sign-in, responses: {'302': {description: Sent to the provider}}}}
+  /auth/saml/acs: {post: {summary: "The provider's signed answer, from the browser", responses: {'303': {description: Sent to the app}}}}
   /groups:
     get: {summary: Device groups (administrators), responses: {'200': {description: OK}}}
     post: {summary: Add a group (administrators), responses: {'204': {description: Created}}}
