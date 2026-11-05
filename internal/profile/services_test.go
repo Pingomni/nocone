@@ -20,6 +20,11 @@ func TestServicesFromExtendLines(t *testing.T) {
 		"packagekit.service|loaded|inactive|dead|static|dbus|success|1793860700|0|0|0",
 		"dnsdist.service|loaded|activating|start|enabled|notify|success||1|0|0",
 		"garbage without bars",
+		"polkit.service|loaded|active|running|static|dbus|success|1793860700|0|2460964|0",
+		"systemd-journald.service|loaded|active|running|static|notify|success|1793860700|0|2460935|0",
+		"php8.3-fpm.service|loaded|active|running|enabled|notify|success|1793860700|0|5000|0",
+		"my-own-app.service|loaded|active|running|enabled|simple|success|1793860700|0|5001|1",
+		"my-other-app.service|loaded|active|running|enabled|simple|success|1793860700|0|5002|0",
 	}
 	index := extendIndex("nocone-services")
 	var vars []snmp.Var
@@ -39,7 +44,8 @@ func TestServicesFromExtendLines(t *testing.T) {
 	for _, e := range got {
 		byName[e.Name] = e
 	}
-	want := map[string]string{"nginx": "ok Running", "mysql": "critical Failed", "redis-server": "critical Not installed", "named": "critical Stopped", "dnsdist": "warning Starting"}
+	// Only main applications and watched services: the system's own units and unknown ones are left out.
+	want := map[string]string{"nginx": "ok Running", "mysql": "critical Failed", "redis-server": "critical Not installed", "named": "critical Stopped", "dnsdist": "warning Starting", "php8.3-fpm": "ok Running", "my-own-app": "ok Running"}
 	if len(byName) != len(want) {
 		t.Fatalf("got %d services: %+v", len(byName), byName)
 	}
@@ -55,5 +61,14 @@ func TestServicesFromExtendLines(t *testing.T) {
 	}
 	if byName["mysql"].Attrs["restarts"] != "3" || byName["named"].Attrs["stopped"] != "1" {
 		t.Errorf("mysql %+v named %+v", byName["mysql"].Attrs, byName["named"].Attrs)
+	}
+}
+
+func TestMainServiceNames(t *testing.T) {
+	for name, want := range map[string]bool{"nginx": true, "postgresql@16-main": true, "php8.3-fpm": true, "wg-quick@wg0": true, "openvpn-server@office": true,
+		"nginx-helper": false, "polkit": false, "systemd-resolved": false, "user@1000": false, "dbus": false, "php": false} {
+		if got := isMainService(name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

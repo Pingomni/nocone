@@ -71,9 +71,10 @@ package installs at `/usr/share/nocone/snmp/nocone-service-states`. On the serve
    ```
 
    Keep the agent's `agentaddress` and `rocommunity` limited to the address NOCOne polls from.
-3. Optionally list services that must always be running in `/etc/snmp/nocone-watched-services`, one per
-   line. A watched service that is missing or never starts shows as down. Other services are watched
-   from the moment they are first seen running.
+3. Well-known applications are found by themselves: web servers, databases and caches, DNS, mail,
+   PHP-FPM, Docker and the like. The operating system's own services aren't listed. Add your own
+   applications to `/etc/snmp/nocone-watched-services`, one per line; a watched service that is
+   missing or never starts shows as down.
 4. Restart snmpd, and add the server in NOCOne with its SNMP community.
 
 The device's Health tab then lists its services. **Service down** alerts when one fails or stops,
