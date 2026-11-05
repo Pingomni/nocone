@@ -23,7 +23,9 @@ type SAMLConfig struct {
 	RootURL           string // this server's public https address
 	IDPMetadataURL    string // or
 	IDPMetadataFile   string
+	IDPMetadataXML    string // or the metadata itself
 	CertFile, KeyFile string // this server's signing identity, from `nocone cert generate`
+	CertPEM, KeyPEM   string // or the identity itself
 	TenantName        string
 	DefaultRole       string
 	Label             string
@@ -51,7 +53,12 @@ func NewSAML(ctx context.Context, svc *Service, cfg SAMLConfig) (*SAML, error) {
 	if cfg.Label == "" {
 		cfg.Label = "Sign in with single sign-on"
 	}
-	pair, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+	var pair tls.Certificate
+	if cfg.CertPEM != "" {
+		pair, err = tls.X509KeyPair([]byte(cfg.CertPEM), []byte(cfg.KeyPEM))
+	} else {
+		pair, err = tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("load SAML signing identity: %w", err)
 	}
@@ -83,6 +90,9 @@ func NewSAML(ctx context.Context, svc *Service, cfg SAMLConfig) (*SAML, error) {
 }
 
 func readSAMLMetadata(ctx context.Context, cfg SAMLConfig) ([]byte, error) {
+	if cfg.IDPMetadataXML != "" {
+		return []byte(cfg.IDPMetadataXML), nil
+	}
 	if cfg.IDPMetadataFile != "" {
 		return os.ReadFile(cfg.IDPMetadataFile)
 	}

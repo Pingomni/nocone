@@ -34,6 +34,7 @@ type LDAPConfig struct {
 	URL                       string // ldaps://, or ldap:// with StartTLS or on the loopback address
 	StartTLS                  bool
 	CAFile                    string // trusts this CA as well as the system's
+	CAPEM                     string // the same, given directly
 	BindDN, BindPassword      string // the account used for searching
 	BaseDN, UserFilter        string // {username} in the filter is replaced, safely escaped
 	AdminGroup, OperatorGroup string // group DNs that give these roles
@@ -48,8 +49,8 @@ type LDAP struct {
 	tls *tls.Config
 }
 
-// UseLDAP turns on directory sign-in.
-func (s *Service) UseLDAP(l *LDAP) { s.ldap = l }
+// UseLDAP turns on directory sign-in, or off with nil. It takes effect at once.
+func (s *Service) UseLDAP(l *LDAP) { s.ldap.Store(l) }
 
 // NewLDAP checks a directory's settings. It doesn't connect, so that a directory outage can't stop the server starting.
 func NewLDAP(svc *Service, cfg LDAPConfig) (*LDAP, error) {
@@ -82,10 +83,13 @@ func NewLDAP(svc *Service, cfg LDAPConfig) (*LDAP, error) {
 		return nil, fmt.Errorf("unknown default role %q", cfg.DefaultRole)
 	}
 	settings := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	if cfg.CAFile != "" {
-		pem, err := os.ReadFile(cfg.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("read directory CA: %w", err)
+	if cfg.CAFile != "" || cfg.CAPEM != "" {
+		pem := []byte(cfg.CAPEM)
+		if cfg.CAFile != "" {
+			var err error
+			if pem, err = os.ReadFile(cfg.CAFile); err != nil {
+				return nil, fmt.Errorf("read directory CA: %w", err)
+			}
 		}
 		pool, err := x509.SystemCertPool()
 		if err != nil {
@@ -97,6 +101,16 @@ func NewLDAP(svc *Service, cfg LDAPConfig) (*LDAP, error) {
 		settings.RootCAs = pool
 	}
 	return &LDAP{svc: svc, cfg: cfg, tls: settings}, nil
+}
+
+// Check connects and signs in as the search account, to prove the settings work.
+func (l *LDAP) Check() error {
+	conn, err := l.connect()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return l.bindService(conn)
 }
 
 func (l *LDAP) connect() (*ldap.Conn, error) {

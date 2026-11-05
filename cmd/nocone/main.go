@@ -44,6 +44,7 @@ import (
 	"github.com/Pingomni/nocone/internal/problem"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
 	"github.com/Pingomni/nocone/web"
@@ -264,6 +265,12 @@ func runServer(ctx context.Context) error {
 		apiServer.UseConfigBackup(configs)
 		start(cfg.Roles["alerts"], func() { configs.Run(ctx) })
 	}
+	system := sysconfig.New(pool, box, sysconfig.Hooks{
+		Auth: authSvc, SetSAML: apiServer.UseSAML, SetOIDC: apiServer.UseOIDC, SetOxidized: apiServer.UseConfigBackup, RunOxidized: cfg.Roles["alerts"],
+		Fixed: map[string]bool{"ldap": cfg.LDAPURL != "", "saml": cfg.SAMLRootURL != "", "oidc": cfg.OIDCIssuer != "", "oxidized": cfg.OxidizedURL != "", "syslog_tls": cfg.SyslogTLS != ""},
+	})
+	apiServer.UseSystemConfig(system)
+	start(true, func() { system.Run(ctx) })
 	apiServer.UseGNMI(gnmi.NewStore(pool, box))
 	streams, err := gnmi.NewCollector(pool, box, writer, cfg.GNMICAFile, cfg.GNMISkipVerify)
 	if err != nil {
@@ -368,9 +375,30 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 		defer workers.Done()
 		manager.Run(ctx)
 	}()
+	collector := flow.NewCollector(pool, resolver.Lookup)
+	traps := ingest.NewTraps(pool, box, resolver)
+	manager.UseExtras(ingest.Extras{
+		TLS: func(c context.Context, addr string) error {
+			settings, _, err := sysconfig.SyslogTLS(c, pool, box)
+			if err != nil {
+				return err
+			}
+			return syslog.ServeTCP(c, addr, settings)
+		},
+		TLSVersion: func(c context.Context) string {
+			_, version, err := sysconfig.SyslogTLS(c, pool, box)
+			if err != nil {
+				return ""
+			}
+			return version
+		},
+		Traps: traps.Serve, Flows: collector.Serve,
+		FixedTLS: cfg.SyslogTLS, FixedTraps: cfg.TrapListen, FixedFlows: cfg.FlowListen,
+	})
 	if cfg.FlowListen != "" {
-		collector := flow.NewCollector(pool, resolver.Lookup)
 		serve("flows", func() error { return collector.Serve(ctx, cfg.FlowListen) })
+	}
+	{
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
@@ -405,7 +433,6 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 		}
 	}
 	if cfg.TrapListen != "" {
-		traps := ingest.NewTraps(pool, box, resolver)
 		serve("traps", func() error { return traps.Serve(ctx, cfg.TrapListen) })
 	}
 	return manager

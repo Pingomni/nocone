@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -90,7 +91,7 @@ type Client struct {
 
 // Service implements sign-in and session handling.
 type Service struct {
-	ldap     *LDAP
+	ldap     atomic.Pointer[LDAP]
 	pool     *pgxpool.Pool
 	idle     time.Duration
 	absolute time.Duration
@@ -139,9 +140,10 @@ func (s *Service) Login(ctx context.Context, username, password string, client C
 	// A local account always uses its own password, so administrators can still get in when the
 	// directory is down, and a directory entry can't take over a local name.
 	method := "password"
-	if s.ldap != nil && (!found || strings.HasPrefix(subject, ldapSubjectPrefix) || (scimManaged && subject == "")) {
+	directory := s.ldap.Load()
+	if directory != nil && (!found || strings.HasPrefix(subject, ldapSubjectPrefix) || (scimManaged && subject == "")) {
 		method = "ldap"
-		user, err = s.ldap.authenticate(ctx, name, password, client)
+		user, err = directory.authenticate(ctx, name, password, client)
 		if errors.Is(err, ErrInvalidCredentials) {
 			s.recordFailure(ctx, name, client, user.TenantID)
 			return User{}, "", ErrInvalidCredentials

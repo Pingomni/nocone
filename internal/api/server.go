@@ -36,6 +36,7 @@ import (
 	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
+	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
 )
@@ -63,9 +64,10 @@ type Server struct {
 	alerts        *alert.Store
 	discovery     *discovery.Service
 	checks        *checks.Service
-	oidc          *auth.OIDC
-	saml          *auth.SAML
-	configs       *configbackup.Store
+	oidc          atomic.Pointer[auth.OIDC]
+	saml          atomic.Pointer[auth.SAML]
+	configs       atomic.Pointer[configbackup.Store]
+	system        *sysconfig.Reloader
 	settings      ServerSettings
 	portReader    PortReader
 	syslogManager *ingest.Manager

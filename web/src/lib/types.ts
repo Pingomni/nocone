@@ -257,6 +257,38 @@ export interface TraceDetail { target: TraceTarget; hops: TraceHop[]; changes: {
 export interface TraceList { targets: TraceTarget[]; times: number[]; latency: Record<string, (number | null)[]> }
 export interface TraceOnce { hops: TraceHop[]; diagnosis: TraceDiagnosis; address: string }
 
+export interface ListenerState { listening: boolean; port: number; error: string; fixed: boolean }
+export interface ListenerValues { udp_enabled: boolean; udp_port: number; tcp_enabled: boolean; tcp_port: number; tls_enabled: boolean; tls_port: number; trap_enabled: boolean; trap_port: number; flow_enabled: boolean; flow_port: number; listen_address: string }
+export interface ServiceView {
+  enabled: boolean
+  has_secret: boolean
+  status: { state: 'off' | 'on' | 'error' | 'fixed'; error: string }
+  url?: string
+  start_tls?: boolean
+  ca_pem?: string
+  bind_dn?: string
+  base_dn?: string
+  user_filter?: string
+  admin_group?: string
+  operator_group?: string
+  root_url?: string
+  metadata_url?: string
+  metadata_xml?: string
+  cert_pem?: string
+  issuer?: string
+  client_id?: string
+  redirect_url?: string
+  tenant?: string
+  role?: string
+  label?: string
+}
+export interface SystemConfig {
+  listeners: ListenerValues
+  receives_here: boolean
+  status?: { udp: ListenerState; tcp: ListenerState; tls: ListenerState; traps: ListenerState; flows: ListenerState }
+  services: Record<string, ServiceView>
+}
+
 export interface Problem {
   id: string
   device_id: string | null

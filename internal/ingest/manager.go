@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/netip"
 	"sort"
 	"strconv"
 	"sync"
@@ -30,12 +32,53 @@ type ListenerSettings struct {
 	UDPPort    int  `json:"udp_port"`
 	TCPEnabled bool `json:"tcp_enabled"`
 	TCPPort    int  `json:"tcp_port"`
+	// These are set from the system settings page, along with the two above.
+	TLSEnabled    bool   `json:"tls_enabled"`
+	TLSPort       int    `json:"tls_port"`
+	TrapEnabled   bool   `json:"trap_enabled"`
+	TrapPort      int    `json:"trap_port"`
+	FlowEnabled   bool   `json:"flow_enabled"`
+	FlowPort      int    `json:"flow_port"`
+	ListenAddress string `json:"listen_address"`
 }
 
 // Validate reports the first problem, in words fit for a form.
 func (l ListenerSettings) Validate() error {
-	if l.UDPPort < 1 || l.UDPPort > 65535 || l.TCPPort < 1 || l.TCPPort > 65535 {
-		return errors.New("ports must be between 1 and 65535")
+	ports := []int{l.UDPPort, l.TCPPort}
+	for _, extra := range []int{l.TLSPort, l.TrapPort, l.FlowPort} {
+		if extra != 0 {
+			ports = append(ports, extra)
+		}
+	}
+	for _, port := range ports {
+		if port < 1 || port > 65535 {
+			return errors.New("ports must be between 1 and 65535")
+		}
+	}
+	return nil
+}
+
+// ValidateAll checks every listener, for the page that sets them all.
+func (l ListenerSettings) ValidateAll() error {
+	for _, port := range []int{l.TLSPort, l.TrapPort, l.FlowPort} {
+		if port < 1 || port > 65535 {
+			return errors.New("ports must be between 1 and 65535")
+		}
+	}
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	// The same port can be shared by UDP and TCP, but not by two listeners of one kind.
+	if l.UDPEnabled && l.TrapEnabled && l.UDPPort == l.TrapPort || l.UDPEnabled && l.FlowEnabled && l.UDPPort == l.FlowPort || l.TrapEnabled && l.FlowEnabled && l.TrapPort == l.FlowPort {
+		return errors.New("two UDP listeners can't share a port")
+	}
+	if l.TCPEnabled && l.TLSEnabled && l.TCPPort == l.TLSPort {
+		return errors.New("syslog over TCP and TLS can't share a port")
+	}
+	if l.ListenAddress != "" {
+		if addr, err := netip.ParseAddr(l.ListenAddress); err != nil || addr.IsMulticast() {
+			return errors.New("the listening address must be one of this server's IP addresses, or empty for all of them")
+		}
 	}
 	return nil
 }
@@ -43,18 +86,29 @@ func (l ListenerSettings) Validate() error {
 // GetListenerSettings reads what's been chosen.
 func GetListenerSettings(ctx context.Context, pool *pgxpool.Pool) (ListenerSettings, error) {
 	var s ListenerSettings
-	err := pool.QueryRow(ctx, `SELECT syslog_udp_enabled, syslog_udp_port, syslog_tcp_enabled, syslog_tcp_port FROM installation_settings`).
-		Scan(&s.UDPEnabled, &s.UDPPort, &s.TCPEnabled, &s.TCPPort)
+	err := pool.QueryRow(ctx, `SELECT syslog_udp_enabled, syslog_udp_port, syslog_tcp_enabled, syslog_tcp_port, syslog_tls_enabled, syslog_tls_port, trap_enabled, trap_port, flow_enabled, flow_port, listen_address FROM installation_settings`).
+		Scan(&s.UDPEnabled, &s.UDPPort, &s.TCPEnabled, &s.TCPPort, &s.TLSEnabled, &s.TLSPort, &s.TrapEnabled, &s.TrapPort, &s.FlowEnabled, &s.FlowPort, &s.ListenAddress)
 	return s, err
 }
 
-// SaveListenerSettings records a choice. Running servers pick it up within seconds.
+// SaveListenerSettings records the two syslog listeners. Running servers pick it up within seconds.
 func SaveListenerSettings(ctx context.Context, pool *pgxpool.Pool, s ListenerSettings) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
 	_, err := pool.Exec(ctx, `UPDATE installation_settings SET syslog_udp_enabled = $1, syslog_udp_port = $2, syslog_tcp_enabled = $3, syslog_tcp_port = $4, updated_at = now()`,
 		s.UDPEnabled, s.UDPPort, s.TCPEnabled, s.TCPPort)
+	return err
+}
+
+// SaveAllListeners records every listener.
+func SaveAllListeners(ctx context.Context, pool *pgxpool.Pool, s ListenerSettings) error {
+	if err := s.ValidateAll(); err != nil {
+		return err
+	}
+	_, err := pool.Exec(ctx, `UPDATE installation_settings SET syslog_udp_enabled = $1, syslog_udp_port = $2, syslog_tcp_enabled = $3, syslog_tcp_port = $4, syslog_tls_enabled = $5, syslog_tls_port = $6,
+		trap_enabled = $7, trap_port = $8, flow_enabled = $9, flow_port = $10, listen_address = $11, updated_at = now()`,
+		s.UDPEnabled, s.UDPPort, s.TCPEnabled, s.TCPPort, s.TLSEnabled, s.TLSPort, s.TrapEnabled, s.TrapPort, s.FlowEnabled, s.FlowPort, s.ListenAddress)
 	return err
 }
 
@@ -78,6 +132,9 @@ type IgnoredSource struct {
 type ListenerStatus struct {
 	UDP      ListenerState   `json:"udp"`
 	TCP      ListenerState   `json:"tcp"`
+	TLS      ListenerState   `json:"tls"`
+	Traps    ListenerState   `json:"traps"`
+	Flows    ListenerState   `json:"flows"`
 	Received int64           `json:"received"`
 	Unknown  int64           `json:"unknown"`
 	Filtered int64           `json:"filtered"`
@@ -86,6 +143,7 @@ type ListenerStatus struct {
 }
 
 type running struct {
+	key    string
 	port   int
 	cancel context.CancelFunc
 	err    string
@@ -103,6 +161,30 @@ type Manager struct {
 	mu  sync.Mutex
 	udp *running
 	tcp *running
+
+	// The other listeners, when this server may run them. Each is empty if the config file sets it.
+	extra Extras
+	tls   *running
+	traps *running
+	flows *running
+}
+
+// Extras are the listeners beyond plain syslog. Serve functions run until ctx ends.
+type Extras struct {
+	// TLS serves syslog over TLS. Version changes when its certificate does, which restarts it.
+	TLS        func(ctx context.Context, addr string) error
+	TLSVersion func(ctx context.Context) string
+	Traps      func(ctx context.Context, addr string) error
+	Flows      func(ctx context.Context, addr string) error
+	// Fixed says which ones the config file sets, as an address.
+	FixedTLS, FixedTraps, FixedFlows string
+}
+
+// UseExtras adds the other listeners.
+func (m *Manager) UseExtras(e Extras) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.extra = e
 }
 
 // NewManager creates a Manager. fixedUDP and fixedTCP are addresses from the configuration, if any.
@@ -161,20 +243,39 @@ func (m *Manager) apply(ctx context.Context) {
 		}
 		return
 	}
+	version := ""
+	m.mu.Lock()
+	versioned := m.extra.TLSVersion
+	m.mu.Unlock()
+	if versioned != nil && wanted.TLSEnabled {
+		version = versioned(ctx)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	host := wanted.ListenAddress
 	if m.fixedUDP == "" {
-		m.udp = m.reconcile(ctx, m.udp, wanted.UDPEnabled, wanted.UDPPort, func(c context.Context, addr string) error { return m.syslog.ServeUDP(c, addr) })
+		m.udp = m.reconcile(ctx, "syslog over UDP", m.udp, wanted.UDPEnabled, host, wanted.UDPPort, "", func(c context.Context, addr string) error { return m.syslog.ServeUDP(c, addr) })
 	}
 	if m.fixedTCP == "" {
-		m.tcp = m.reconcile(ctx, m.tcp, wanted.TCPEnabled, wanted.TCPPort, func(c context.Context, addr string) error { return m.syslog.ServeTCP(c, addr, nil) })
+		m.tcp = m.reconcile(ctx, "syslog over TCP", m.tcp, wanted.TCPEnabled, host, wanted.TCPPort, "", func(c context.Context, addr string) error { return m.syslog.ServeTCP(c, addr, nil) })
+	}
+	if m.extra.TLS != nil && m.extra.FixedTLS == "" {
+		m.tls = m.reconcile(ctx, "syslog over TLS", m.tls, wanted.TLSEnabled, host, wanted.TLSPort, version, m.extra.TLS)
+	}
+	if m.extra.Traps != nil && m.extra.FixedTraps == "" {
+		m.traps = m.reconcile(ctx, "SNMP traps", m.traps, wanted.TrapEnabled, host, wanted.TrapPort, "", m.extra.Traps)
+	}
+	if m.extra.Flows != nil && m.extra.FixedFlows == "" {
+		m.flows = m.reconcile(ctx, "flows", m.flows, wanted.FlowEnabled, host, wanted.FlowPort, "", m.extra.Flows)
 	}
 }
 
 // reconcile starts, stops or moves one listener. One that failed is tried again at the next check,
 // because a port someone else held may have come free.
-func (m *Manager) reconcile(ctx context.Context, cur *running, enabled bool, port int, serve func(context.Context, string) error) *running {
-	if cur != nil && cur.alive && enabled && cur.port == port {
+func (m *Manager) reconcile(ctx context.Context, name string, cur *running, enabled bool, host string, port int, version string, serve func(context.Context, string) error) *running {
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	key := addr + "|" + version
+	if cur != nil && cur.alive && enabled && cur.key == key {
 		return cur
 	}
 	if cur != nil && cur.cancel != nil {
@@ -184,15 +285,15 @@ func (m *Manager) reconcile(ctx context.Context, cur *running, enabled bool, por
 		return nil
 	}
 	child, cancel := context.WithCancel(ctx)
-	next := &running{port: port, cancel: cancel, alive: true}
+	next := &running{key: key, port: port, cancel: cancel, alive: true}
 	go func() {
-		err := serve(child, ":"+strconv.Itoa(port))
+		err := serve(child, addr)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		next.alive = false
 		if err != nil && child.Err() == nil {
 			next.err = err.Error()
-			slog.Error("syslog listener stopped", "port", port, "error", err)
+			slog.Error("listener stopped", "listener", name, "port", port, "error", err)
 		}
 	}()
 	return next
@@ -221,6 +322,9 @@ func (m *Manager) Status() ListenerStatus {
 	return ListenerStatus{
 		UDP:      state(m.udp, m.fixedUDP),
 		TCP:      state(m.tcp, m.fixedTCP),
+		TLS:      state(m.tls, m.extra.FixedTLS),
+		Traps:    state(m.traps, m.extra.FixedTraps),
+		Flows:    state(m.flows, m.extra.FixedFlows),
 		Received: m.syslog.Received.Load(),
 		Unknown:  m.syslog.Unknown.Load(),
 		Filtered: m.syslog.Filtered.Load(),

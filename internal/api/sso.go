@@ -12,18 +12,17 @@ import (
 )
 
 // UseSAML turns on SAML single sign-on.
-func (s *Server) UseSAML(m *auth.SAML) { s.saml = m }
+func (s *Server) UseSAML(m *auth.SAML) { s.saml.Store(m) }
 
 // UseOIDC turns on single sign-on.
-func (s *Server) UseOIDC(o *auth.OIDC) { s.oidc = o }
+func (s *Server) UseOIDC(o *auth.OIDC) { s.oidc.Store(o) }
 
 func (s *Server) handleAuthOptions(w http.ResponseWriter, _ *http.Request) {
 	out := map[string]any{"sso": false}
-	switch {
-	case s.saml != nil:
-		out = map[string]any{"sso": true, "label": s.saml.Label(), "url": "/api/v1/auth/saml/start"}
-	case s.oidc != nil:
-		out = map[string]any{"sso": true, "label": s.oidc.Label(), "url": "/api/v1/auth/oidc/start"}
+	if m := s.saml.Load(); m != nil {
+		out = map[string]any{"sso": true, "label": m.Label(), "url": "/api/v1/auth/saml/start"}
+	} else if o := s.oidc.Load(); o != nil {
+		out = map[string]any{"sso": true, "label": o.Label(), "url": "/api/v1/auth/oidc/start"}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -31,11 +30,12 @@ func (s *Server) handleAuthOptions(w http.ResponseWriter, _ *http.Request) {
 const oidcCookie = "nocone_oidc"
 
 func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
-	if s.oidc == nil {
+	oidc := s.oidc.Load()
+	if oidc == nil {
 		writeError(w, http.StatusNotFound, "Single sign-on isn't set up.")
 		return
 	}
-	redirect, state, nonce, err := s.oidc.Start()
+	redirect, state, nonce, err := oidc.Start()
 	if err != nil {
 		slog.Error("start sso", "error", err)
 		writeError(w, http.StatusInternalServerError, "Sign-in is unavailable. Try again shortly.")
@@ -50,7 +50,8 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	failed := func(message string) {
 		http.Redirect(w, r, "/?sso_error="+url.QueryEscape(message), http.StatusFound)
 	}
-	if s.oidc == nil {
+	oidc := s.oidc.Load()
+	if oidc == nil {
 		writeError(w, http.StatusNotFound, "Single sign-on isn't set up.")
 		return
 	}
@@ -69,7 +70,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		failed("The identity provider refused the sign-in.")
 		return
 	}
-	_, token, err := s.oidc.Finish(r.Context(), r.URL.Query().Get("code"), nonce, clientOf(r))
+	_, token, err := oidc.Finish(r.Context(), r.URL.Query().Get("code"), nonce, clientOf(r))
 	switch {
 	case errors.Is(err, auth.ErrSSOConflict):
 		failed("A local account already uses this username. Ask an administrator to resolve it.")
@@ -87,11 +88,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 const samlCookie = "nocone_saml"
 
 func (s *Server) handleSAMLMetadata(w http.ResponseWriter, _ *http.Request) {
-	if s.saml == nil {
+	saml := s.saml.Load()
+	if saml == nil {
 		writeError(w, http.StatusNotFound, "SAML isn't set up.")
 		return
 	}
-	data, err := s.saml.Metadata()
+	data, err := saml.Metadata()
 	if err != nil {
 		slog.Error("saml metadata", "error", err)
 		writeError(w, http.StatusInternalServerError, "Couldn't build the metadata.")
@@ -104,11 +106,12 @@ func (s *Server) handleSAMLMetadata(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleSAMLStart(w http.ResponseWriter, r *http.Request) {
-	if s.saml == nil {
+	saml := s.saml.Load()
+	if saml == nil {
 		writeError(w, http.StatusNotFound, "SAML isn't set up.")
 		return
 	}
-	redirect, requestID, err := s.saml.Start()
+	redirect, requestID, err := saml.Start()
 	if err != nil {
 		slog.Error("start saml", "error", err)
 		writeError(w, http.StatusInternalServerError, "Sign-in is unavailable. Try again shortly.")
@@ -128,7 +131,8 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 	failed := func(message string) {
 		http.Redirect(w, r, "/?sso_error="+url.QueryEscape(message), http.StatusSeeOther)
 	}
-	if s.saml == nil {
+	saml := s.saml.Load()
+	if saml == nil {
 		writeError(w, http.StatusNotFound, "SAML isn't set up.")
 		return
 	}
@@ -139,7 +143,7 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, s.samlRequestCookie("", -1))
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-	_, token, err := s.saml.Finish(r.Context(), r, cookie.Value, clientOf(r))
+	_, token, err := saml.Finish(r.Context(), r, cookie.Value, clientOf(r))
 	switch {
 	case errors.Is(err, auth.ErrSSOConflict):
 		failed("A local account already uses this username. Ask an administrator to resolve it.")

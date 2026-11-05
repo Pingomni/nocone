@@ -18,15 +18,15 @@ import (
 
 // UseConfigBackup attaches an Oxidized server, which keeps device configuration backups. A nil store
 // leaves the feature off.
-func (s *Server) UseConfigBackup(store *configbackup.Store) { s.configs = store }
+func (s *Server) UseConfigBackup(store *configbackup.Store) { s.configs.Store(store) }
 
 func (s *Server) handleIntegrations(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"config_backup": s.configs != nil})
+	writeJSON(w, http.StatusOK, map[string]bool{"config_backup": s.configs.Load() != nil})
 }
 
 // configDevice checks that the feature is on and the device can be seen.
 func (s *Server) configDevice(w http.ResponseWriter, r *http.Request) (device.Device, bool) {
-	if s.configs == nil {
+	if s.configs.Load() == nil {
 		writeError(w, http.StatusNotFound, "Configuration backup isn't set up.")
 		return device.Device{}, false
 	}
@@ -69,7 +69,7 @@ func (s *Server) handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	config, err := s.configs.Fetch(ctx, d.DisplayName, d.SysName, d.Host)
+	config, err := s.configs.Load().Fetch(ctx, d.DisplayName, d.SysName, d.Host)
 	if errors.Is(err, configbackup.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "The backup server has no configuration for this device.")
 		return
@@ -82,7 +82,7 @@ func (s *Server) handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 	if !s.auditConfigView(w, r, d) {
 		return
 	}
-	if _, err := s.configs.Record(r.Context(), userFrom(r.Context()).TenantID, d.ID, config); err != nil {
+	if _, err := s.configs.Load().Record(r.Context(), userFrom(r.Context()).TenantID, d.ID, config); err != nil {
 		slog.Error("store configuration", "device", d.ID, "error", err)
 	}
 	writeConfigText(w, config)
@@ -95,7 +95,7 @@ func (s *Server) handleConfigVersions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	versions, err := s.configs.Versions(r.Context(), userFrom(r.Context()).TenantID, d.ID)
+	versions, err := s.configs.Load().Versions(r.Context(), userFrom(r.Context()).TenantID, d.ID)
 	if err != nil {
 		s.fail(w, "list configuration versions", err)
 		return
@@ -108,7 +108,7 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	current, previous, hasPrevious, err := s.configs.Text(r.Context(), userFrom(r.Context()).TenantID, d.ID, chi.URLParam(r, "versionID"))
+	current, previous, hasPrevious, err := s.configs.Load().Text(r.Context(), userFrom(r.Context()).TenantID, d.ID, chi.URLParam(r, "versionID"))
 	if errors.Is(err, configbackup.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "That version no longer exists.")
 		return

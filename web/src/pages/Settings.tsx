@@ -1,3 +1,4 @@
+import { SystemServices } from './SystemConfig'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Boxes, Building2, ClipboardList, Cpu, Database, HardDrive, KeyRound, Send, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
@@ -302,23 +303,13 @@ interface ServerSettings {
 
 const onOff = (on: boolean) => (on ? 'On' : 'Off')
 
-function Toggles({ title, items }: { title: string; items: Toggle[] }) {
-  return (
-    <Card className="s4" title={title}>
-      <dl className="facts single">
-        {items.map(item => <div key={item.name}><dt>{item.name}</dt><dd>{onOff(item.on)}</dd></div>)}
-      </dl>
-    </Card>
-  )
-}
-
 export function SystemSettings() {
   usePageTitle('System')
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<ServerSettings>('/platform/settings') })
   const s = settings.data
   return (
     <>
-      <div className="head"><h1>System<span className="sub">How this installation runs. These apply to every tenant and are set in the server's configuration, so they're shown here but not changed here.</span></h1></div>
+      <div className="head"><h1>System<span className="sub">How this installation runs. These apply to every tenant. What the server's config file sets can't be changed here.</span></h1></div>
       {settings.isPending && <p role="status">Loading…</p>}
       {settings.isError && <div className="notice" role="alert">{settings.error.message}</div>}
       {s && (
@@ -336,11 +327,9 @@ export function SystemSettings() {
               <div><dt>Tracing</dt><dd>{onOff(s.tracing)}</dd></div>
             </dl>
           </Card>
-          <Toggles title="Receiving from devices" items={s.listeners} />
-          <Toggles title="Sign-in" items={s.sign_in} />
-          <Toggles title="Integrations" items={s.integrations} />
         </div>
       )}
+      <div className="config-section"><SystemServices /></div>
     </>
   )
 }

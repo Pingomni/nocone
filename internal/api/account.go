@@ -23,6 +23,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(requirePlatformAdmin)
 		r.Get("/platform/settings", s.handleSettings)
+		s.systemConfigRoutes(r)
 		r.Get("/platform/syslog", s.handleSyslogSettings)
 		r.Put("/platform/syslog", s.handleSaveSyslogSettings)
 		r.Get("/platform/tenants", s.handleListTenants)

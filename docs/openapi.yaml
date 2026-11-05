@@ -145,6 +145,14 @@ paths:
     post: {summary: Trace a path now, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /traces/{traceID}/series:
     get: {summary: One hop's latency and loss over time, responses: {'200': {description: Success}}}
+  /platform/config:
+    get: {summary: "Listeners, sign-in and integrations, without secrets (platform administrators)", responses: {'200': {description: Success}}}
+  /platform/config/listeners:
+    put: {summary: "Choose which listeners run (platform administrators)", responses: {'204': {description: Success}, '400': {description: Refused}}}
+  /platform/config/{kind}:
+    put: {summary: "Save a sign-in provider or integration. An empty secret keeps the stored one (platform administrators)", responses: {'204': {description: Success}, '400': {description: Refused}}}
+  /platform/config/{kind}/test:
+    post: {summary: "Try settings without saving them (platform administrators)", responses: {'200': {description: Success}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}

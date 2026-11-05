@@ -1067,3 +1067,27 @@ textarea.input{min-height:auto}
 .range{display:flex;flex-wrap:wrap;gap:4px}
 .range [aria-pressed="true"]{background:var(--accent-solid);color:#fff}
 
+/* System settings */
+.config-section{margin-top:16px}
+.config-rows{display:flex;flex-direction:column}
+.config-row{padding:9px 0;border-bottom:1px solid var(--grid)}
+.config-row:last-child{border:0}
+.config-row-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.config-name{flex:1;min-width:130px;color:var(--ink);font-size:13.5px}
+.config-row .sev{font-size:12.5px}
+.config-error{margin:4px 0 0;color:var(--danger);font-size:12.5px;overflow-wrap:anywhere}
+.config-panel{margin-top:16px}
+.config-gap{margin-top:12px}
+.config-note{margin:6px 0 12px;font-size:12.5px}
+.config-wide{grid-column:1/-1}
+.config-clear{margin:4px 0 0;font-size:12.5px}
+.config-port{width:92px}
+.config-row-check{margin:0;white-space:nowrap;color:var(--ink);font-size:13.5px}
+.config-warn{margin-bottom:12px}
+.config-warn svg{flex:none;color:var(--serious)}
+.config-warn code{font-family:"Roboto Mono",ui-monospace,monospace;font-size:12.5px;overflow-wrap:anywhere}
+.config-copy{margin:0 0 12px;padding:10px 12px;background:var(--raise);border-radius:4px;font-size:13px}
+.config-copy dl{margin:6px 0 0;display:grid;gap:4px}
+.config-copy dt{color:var(--ink2);font-size:12px}
+.config-copy dd{margin:0;overflow-wrap:anywhere}
+
