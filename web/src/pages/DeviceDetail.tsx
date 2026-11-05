@@ -1,3 +1,4 @@
+import { Menu } from '../components/Shell'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -195,28 +196,49 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         </div>
         <div className="device-actions">
           {portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
-          <select className="btn" aria-label="Connect to this device" value="" onChange={e => { if (e.target.value) window.location.href = `${e.target.value}://${d.host.includes(':') ? `[${d.host}]` : d.host}` }}>
-            <option value="">Connect…</option>
-            <option value="ssh">SSH</option>
-            <option value="telnet">Telnet</option>
-            <option value="https">HTTPS</option>
-            <option value="http">HTTP</option>
-          </select>
-          {canPoll && <Link className="btn" to={`/paths?host=${encodeURIComponent(d.host)}`}>Trace path</Link>}
           {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
-          {canWrite && d.snmp_version !== 'none' && <button type="button" className="btn" onClick={() => setPingConfirm(true)}>Ping only</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
-          {canMaintain && (d.maintenance_until
-            ? <button className="btn" disabled={maintenance.isPending} onClick={() => maintenance.mutate(0)}>End maintenance</button>
-            : <select className="btn" aria-label="Start maintenance" value="" disabled={maintenance.isPending} onChange={e => e.target.value && maintenance.mutate(Number(e.target.value))}>
-                <option value="">Maintenance…</option>
-                <option value="60">1 hour</option>
-                <option value="240">4 hours</option>
-                <option value="1440">24 hours</option>
-              </select>)}
-          {canWrite && <button className="btn danger" onClick={() => setConfirming(true)}>Delete</button>}
+          <Menu align="right" label="Actions">
+            <div className="menu-note"><span>Connect</span></div>
+            {['ssh', 'telnet', 'https', 'http'].map(scheme => <a key={scheme} href={`${scheme}://${d.host.includes(':') ? `[${d.host}]` : d.host}`}>{scheme === 'ssh' ? 'SSH' : scheme === 'telnet' ? 'Telnet' : scheme.toUpperCase()}</a>)}
+            {canPoll && <><div className="menu-note"><span>Check</span></div><Link to={`/paths?host=${encodeURIComponent(d.host)}`}>Trace path</Link></>}
+            {canMaintain && (
+              <>
+                <div className="menu-note"><span>Maintenance</span></div>
+                {d.maintenance_until
+                  ? <button type="button" disabled={maintenance.isPending} onClick={() => maintenance.mutate(0)}>End maintenance</button>
+                  : [[60, '1 hour'], [240, '4 hours'], [1440, '24 hours']].map(([minutes, label]) => <button type="button" key={minutes} disabled={maintenance.isPending} onClick={() => maintenance.mutate(Number(minutes))}>{label}</button>)}
+              </>
+            )}
+            {canWrite && (
+              <>
+                <div className="menu-note"><span>Device</span></div>
+                {d.snmp_version !== 'none' && <button type="button" onClick={() => setPingConfirm(true)}>Monitor by ping only</button>}
+                <button type="button" className="menu-danger" onClick={() => setConfirming(true)}>Delete</button>
+              </>
+            )}
+          </Menu>
         </div>
       </header>
+      <div className="device-summary">
+        {d.snmp_version === 'none' ? (
+          <>
+            <div><span>Latency</span><strong>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</strong></div>
+            <div><span>Packet loss</span><strong>{d.ping_loss_avg == null ? '–' : `${d.ping_loss_avg.toFixed(1)}%`}</strong></div>
+            <div><span>Jitter</span><strong>{d.ping_jitter_ms == null ? '–' : `${d.ping_jitter_ms.toFixed(1)} ms`}</strong></div>
+          </>
+        ) : (
+          <>
+            <div><span>Ports up</span><button type="button" className="ipam-link" onClick={() => openTab('ports')}><strong>{count(d.ports_up)} / {count(d.ports_total)}</strong></button></div>
+            <div><span>Traffic</span><strong>{bits(inTotal)} in, {bits(outTotal)} out</strong></div>
+            <div><span>CPU</span><strong>{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</strong></div>
+            <div><span>Latency</span><strong>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</strong></div>
+            <div><span>Uptime</span><strong>{d.status === 'up' ? duration(d.uptime_s) : '–'}</strong></div>
+          </>
+        )}
+        <div><span>Active alerts</span><button type="button" className="ipam-link" onClick={() => openTab('alerts')}><strong className={openAlerts.length ? 'hero-bad' : undefined}>{count(openAlerts.length)}</strong></button></div>
+        <div><span>Last polled</span><strong>{ago(d.last_polled_at)}</strong></div>
+      </div>
       <nav className="device-tabs" aria-label="Device sections">
         {tabs.map(t => <button type="button" key={t.key} aria-current={t.key === active ? 'page' : undefined} onClick={() => openTab(t.key)}><t.icon size={15} aria-hidden="true" />{t.label}</button>)}
       </nav>

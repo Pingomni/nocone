@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Boxes, Check, ChevronDown, ChevronRight, Download, Layers, ListPlus, Pencil, Plus, Radar, Search, SearchCheck, Trash2, Users, Waypoints } from 'lucide-react'
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { DataTable } from '../components/DataTable'
 import { Confirm, Meter, PortStatus, Status, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
@@ -34,6 +35,9 @@ function useLists() {
   const fields = useQuery({ queryKey: ['ipam', 'fields'], queryFn: () => api.get<IpamField[]>('/ipam/fields') })
   return { clients: clients.data ?? [], services: services.data ?? [], vlans: vlans.data ?? [], vrfs: vrfs.data ?? [], fields: fields.data ?? [] }
 }
+
+// Sorts addresses by number rather than as text, so that .9 comes before .10.
+const addressSortKey = (address: string) => (address.includes(':') ? address : address.split('.').map(part => part.padStart(3, '0')).join('.'))
 
 const NEW = '__new__'
 
@@ -608,33 +612,24 @@ function AddressLookup({ address, canWrite }: { address: IpamAddress; canWrite: 
 function AddressRows({ addresses, canWrite, selected, onToggle, onEdit, showSubnet }: { addresses: IpamAddress[]; canWrite: boolean; selected?: Set<string>; onToggle?: (id: string) => void; onEdit?: (a: IpamAddress) => void; showSubnet?: boolean }) {
   const [looking, setLooking] = useState('')
   return (
-    <div className="tbl"><table>
-      <thead><tr>{selected && <th className="ipam-select"><span className="sr-label">Select</span></th>}<th>Address</th>{showSubnet && <th>Subnet</th>}<th>State</th><th>Hostname</th><th>DNS name</th><th>Client</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th>MAC</th><th>On device</th><th>Last seen</th><th><span className="sr-label">nslookup</span></th></tr></thead>
-      <tbody>
-        {addresses.map(a => (
-          <Fragment key={a.id}>
-          <tr>
-            {selected && <td className="ipam-select"><input type="checkbox" aria-label={`Select ${a.address}`} checked={selected.has(a.id)} onChange={() => onToggle?.(a.id)} /></td>}
-            <td className="mono nw">{canWrite && onEdit ? <button type="button" className="ipam-link" onClick={() => onEdit(a)}>{a.address}</button> : <Link to={`/ipam/subnets/${a.subnet_id}`}>{a.address}</Link>}</td>
-            {showSubnet && <td className="mono nw"><Link to={`/ipam/subnets/${a.subnet_id}`}>{a.subnet_cidr}</Link></td>}
-            <td className="nw"><Status kind={a.state === 'active' ? 'good' : a.state === 'offline' ? 'off' : 'warning'}>{stateLabel(a.state)}</Status></td>
-            <td>{a.hostname || <span className="dim">–</span>}</td>
-            <td className="nw"><DnsBadge address={a} /></td>
-            <td className="nw">{a.client_name || <span className="dim">–</span>}</td>
-            <td className="nw">{a.service_name || <span className="dim">–</span>}</td>
-            <td className="nw">{a.vlan_number ?? <span className="dim">–</span>}</td>
-            <td className="nw">{a.vrf_name || <span className="dim">–</span>}</td>
-            <td className="ipam-desc" title={a.description}>{a.description || <span className="dim">–</span>}</td>
-            <td className="mono nw dim">{a.mac || '–'}</td>
-            <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : (a.seen_on ? <span className="dim">Seen on {a.seen_on}</span> : <span className="dim">–</span>)}{a.device_id && a.port && <span className="dim"> {a.port}</span>}</td>
-            <td className="dim nw">{a.last_seen ? ago(a.last_seen) : 'Never'}</td>
-            <td className="nw"><button type="button" className="btn small" aria-expanded={looking === a.id} aria-label={`nslookup ${a.address}`} onClick={() => setLooking(looking === a.id ? '' : a.id)}><SearchCheck size={13} aria-hidden="true" /> nslookup</button></td>
-          </tr>
-          {looking === a.id && <tr className="ipam-lookup-row"><td colSpan={15}><AddressLookup address={a} canWrite={canWrite} /></td></tr>}
-          </Fragment>
-        ))}
-      </tbody>
-    </table></div>
+    <DataTable id={showSubnet ? 'ipam-linked-addresses' : 'ipam-addresses'} exportName="addresses" rows={addresses} rowKey={a => a.id} defaultSort="address" expanded={a => (looking === a.id ? <AddressLookup address={a} canWrite={canWrite} /> : null)} empty="No addresses recorded." columns={[
+      ...(selected ? [{ key: 'select', label: '', fixed: true, className: 'ipam-select', render: (a: IpamAddress) => <input type="checkbox" aria-label={`Select ${a.address}`} checked={selected.has(a.id)} onChange={() => onToggle?.(a.id)} /> }] : []),
+      { key: 'address', label: 'Address', fixed: true, nowrap: true, className: 'mono', value: a => a.address, sortBy: a => addressSortKey(a.address), render: a => (canWrite && onEdit ? <button type="button" className="ipam-link" onClick={() => onEdit(a)}>{a.address}</button> : <Link to={`/ipam/subnets/${a.subnet_id}`}>{a.address}</Link>) },
+      ...(showSubnet ? [{ key: 'subnet', label: 'Subnet', nowrap: true, className: 'mono', value: (a: IpamAddress) => a.subnet_cidr, render: (a: IpamAddress) => <Link to={`/ipam/subnets/${a.subnet_id}`}>{a.subnet_cidr}</Link> }] : []),
+      { key: 'state', label: 'State', nowrap: true, value: a => stateLabel(a.state), render: a => <Status kind={a.state === 'active' ? 'good' : a.state === 'offline' ? 'off' : 'warning'}>{stateLabel(a.state)}</Status> },
+      { key: 'hostname', label: 'Hostname', value: a => a.hostname },
+      { key: 'dns', label: 'DNS name', nowrap: true, value: a => a.dns_name, render: a => <DnsBadge address={a} /> },
+      { key: 'client', label: 'Client', nowrap: true, value: a => a.client_name },
+      { key: 'service', label: 'Service', nowrap: true, value: a => a.service_name },
+      { key: 'vlan', label: 'VLAN', nowrap: true, value: a => a.vlan_number },
+      { key: 'vrf', label: 'VRF', nowrap: true, hidden: true, value: a => a.vrf_name },
+      { key: 'owner', label: 'Owner', hidden: true, value: a => a.owner },
+      { key: 'description', label: 'Description', className: 'ipam-desc', value: a => a.description },
+      { key: 'mac', label: 'MAC', nowrap: true, className: 'mono dim', value: a => a.mac },
+      { key: 'device', label: 'On device', nowrap: true, value: a => a.device_name || a.seen_on, render: a => <>{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : (a.seen_on ? <span className="dim">Seen on {a.seen_on}</span> : <span className="dim">–</span>)}{a.device_id && a.port && <span className="dim"> {a.port}</span>}</> },
+      { key: 'seen', label: 'Last seen', nowrap: true, value: a => a.last_seen, render: a => <span className="dim">{a.last_seen ? ago(a.last_seen) : 'Never'}</span> },
+      { key: 'nslookup', label: '', fixed: true, nowrap: true, render: a => <button type="button" className="btn small" aria-expanded={looking === a.id} aria-label={`nslookup ${a.address}`} onClick={() => setLooking(looking === a.id ? '' : a.id)}><SearchCheck size={13} aria-hidden="true" /> nslookup</button> },
+    ]} />
   )
 }
 
@@ -654,9 +649,11 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
   const [using, setUsing] = useState<string | null>(null)
   const [picking, setPicking] = useState<{ address?: IpamAddress; start?: string } | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const [filter, setFilter] = useState('')
   const [given, setGiven] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [tabParams, setTabParams] = useSearchParams()
+  const tab = tabParams.get('tab') ?? 'overview'
+  const openTab = (next: string) => setTabParams(next === 'overview' ? {} : { tab: next }, { replace: true })
   const scan = useMutation({ mutationFn: () => api.post(`/ipam/subnets/${id}/scan`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['ipam'] }) })
   const next = useMutation({
     mutationFn: () => api.post<{ address: string }>(`/ipam/subnets/${id}/next`, {}),
@@ -667,8 +664,7 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
   if (detail.isPending) return <p role="status" className="loading">Loading…</p>
   if (detail.isError) return <div className="notice" role="alert">{detail.error.message}</div>
   const d = detail.data
-  const needle = filter.trim().toLowerCase()
-  const addresses = d.addresses.filter(a => !needle || [a.address, a.hostname, a.dns_name, a.description, a.owner, a.mac, a.device_name, a.port, a.seen_on, a.client_name, a.service_name, a.vrf_name, String(a.vlan_number ?? '')].some(v => v.toLowerCase().includes(needle)))
+  const addresses = d.addresses
   const pick = (address: string) => {
     if (!canWrite) return
     const known = d.addresses.find(a => a.address === address)
@@ -711,9 +707,12 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
         <Tile label="Free IPs" value={bigCount(d.free_count)} detail={d.next_free ? `Next free: ${d.next_free}` : 'This subnet is full'} />
         <Tile label="Last scan" value={d.last_scan_at ? ago(d.last_scan_at) : d.scan ? 'Waiting' : 'Off'} detail={d.last_scan_at ? `${count(d.last_scan_alive ?? 0)} answered` : d.scan ? 'Every 30 minutes' : 'Not scanned by schedule'} />
       </div>
-      <FreeSubnets subnet={d} canWrite={canWrite} onUse={use} />
-      <AddressMap cidr={d.cidr} addresses={d.addresses} childrenList={d.children} onPick={pick} onChild={childId => navigate(`/ipam/subnets/${childId}`)} />
-      {d.children.length > 0 && (
+      <nav className="subtabs" aria-label="Subnet sections">
+        {([['overview', 'Overview'], ['addresses', `Addresses (${count(d.addresses.length)})`], ['free', 'Free space'], ['history', 'History']] as const).map(([key, label]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => openTab(key)}>{label}</button>)}
+      </nav>
+      {tab === 'free' && <FreeSubnets subnet={d} canWrite={canWrite} onUse={use} />}
+      {tab === 'overview' && <AddressMap cidr={d.cidr} addresses={d.addresses} childrenList={d.children} onPick={pick} onChild={childId => navigate(`/ipam/subnets/${childId}`)} />}
+      {tab === 'overview' && d.children.length > 0 && (
         <section className="card ipam-section">
           <h2 className="panel-title">Subnets inside this one</h2>
           <div className="tbl"><table>
@@ -722,12 +721,12 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
           </table></div>
         </section>
       )}
+      {tab === 'addresses' && (
       <section className="card ipam-section">
         <div className="ipam-map-head">
           <h2 className="panel-title">Addresses</h2>
           <div className="ipam-buttons">
-            <label><span className="sr-label">Filter addresses</span><input className="input" type="search" placeholder="Filter…" value={filter} onChange={e => setFilter(e.target.value)} /></label>
-            {canWrite && addresses.length > 0 && <button type="button" className="btn small" onClick={() => setSelected(selected.size === addresses.length ? new Set() : new Set(addresses.map(a => a.id)))}>{selected.size === addresses.length ? 'Select none' : 'Select all'}</button>}
+                        {canWrite && addresses.length > 0 && <button type="button" className="btn small" onClick={() => setSelected(selected.size === addresses.length ? new Set() : new Set(addresses.map(a => a.id)))}>{selected.size === addresses.length ? 'Select none' : 'Select all'}</button>}
             {canWrite && d.addresses.length > 0 && <button type="button" className="btn small" disabled={lookupAll.isPending} onClick={() => lookupAll.mutate()}><SearchCheck size={13} aria-hidden="true" /> {lookupAll.isPending ? 'Looking up…' : 'nslookup all'}</button>}
             {canWrite && <button type="button" className="btn small" onClick={() => setPicking({ start: d.next_free })}><Plus size={13} aria-hidden="true" /> Record address</button>}
           </div>
@@ -738,8 +737,9 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
         {d.truncated && <p className="dim">Showing the first 5,000 addresses. Export to see them all.</p>}
         {d.addresses.length === 0 ? <p className="dim">No addresses recorded directly in this subnet.</p> : <AddressRows addresses={addresses} canWrite={canWrite} selected={canWrite ? selected : undefined} onToggle={toggle} onEdit={a => setPicking({ address: a })} />}
       </section>
-      <div className="grid ipam-section">
-        <section className="card s6">
+      )}
+      {tab === 'free' && (
+        <section className="card ipam-section">
           <h2 className="panel-title">Free address ranges</h2>
           {d.free.length === 0 ? <p className="dim">This subnet is full.</p> : (
             <div className="tbl ipam-scroll"><table>
@@ -748,7 +748,9 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
             </table></div>
           )}
         </section>
-        <section className="card s6">
+      )}
+      {tab === 'history' && (
+        <section className="card ipam-section">
           <h2 className="panel-title">History</h2>
           {(changes.data ?? []).length === 0 ? <p className="dim">No changes by people yet.</p> : (
             <ul className="events ipam-scroll">
@@ -756,7 +758,7 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
             </ul>
           )}
         </section>
-      </div>
+      )}
       <Confirm open={confirming} title={`Delete ${d.cidr}?`} body={d.parent_id ? `Its ${count(d.addresses.length)} recorded addresses move to the subnet around it.` : `This also deletes its ${count(d.addresses.length)} recorded addresses, including any notes on them. Subnets inside it stay.`} confirm="Delete" onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)} busy={remove.isPending} />
     </>
   )
@@ -848,9 +850,6 @@ export function IpamClients({ canWrite }: { canWrite: boolean }) {
   const navigate = useNavigate()
   const { clients } = useLists()
   const [adding, setAdding] = useState(false)
-  const [filter, setFilter] = useState('')
-  const needle = filter.trim().toLowerCase()
-  const shown = clients.filter(c => !needle || [c.name, c.contact, c.email, c.phone, c.notes].some(v => v.toLowerCase().includes(needle)))
   return (
     <>
       <div className="head">
@@ -859,13 +858,15 @@ export function IpamClients({ canWrite }: { canWrite: boolean }) {
       </div>
       {adding && <ClientForm onClose={id => { setAdding(false); if (id) navigate(`/ipam/clients/${id}`) }} />}
       <section className="card">
-        <label><span className="sr-label">Filter clients</span><input className="input ipam-filter" type="search" placeholder="Filter…" value={filter} onChange={e => setFilter(e.target.value)} /></label>
-        {shown.length === 0 ? <p className="dim">No clients to show.</p> : (
-          <div className="tbl"><table>
-            <thead><tr><th>Name</th><th>Contact</th><th>Email</th><th>Phone</th><th className="num">Subnets</th><th className="num">IPs</th><th className="num">VLANs</th></tr></thead>
-            <tbody>{shown.map(c => <tr key={c.id} className="row-link"><td className="nw"><Link to={`/ipam/clients/${c.id}`}>{c.name}</Link></td><td>{c.contact || <span className="dim">–</span>}</td><td>{c.email || <span className="dim">–</span>}</td><td className="nw">{c.phone || <span className="dim">–</span>}</td><td className="num">{count(c.subnets)}</td><td className="num">{count(c.addresses)}</td><td className="num">{count(c.vlans)}</td></tr>)}</tbody>
-          </table></div>
-        )}
+        <DataTable id="ipam-clients" exportName="clients" rows={clients} rowKey={c => c.id} rowClass={() => 'row-link'} defaultSort="name" empty="No clients yet. They appear here as you add them, or from port descriptions like “Cust: Name”." columns={[
+          { key: 'name', label: 'Name', fixed: true, nowrap: true, value: c => c.name, render: c => <Link to={`/ipam/clients/${c.id}`}>{c.name}</Link> },
+          { key: 'contact', label: 'Contact', value: c => c.contact },
+          { key: 'email', label: 'Email', value: c => c.email },
+          { key: 'phone', label: 'Phone', nowrap: true, value: c => c.phone },
+          { key: 'subnets', label: 'Subnets', num: true, value: c => c.subnets, render: c => count(c.subnets) },
+          { key: 'addresses', label: 'IPs', num: true, value: c => c.addresses, render: c => count(c.addresses) },
+          { key: 'vlans', label: 'VLANs', num: true, value: c => c.vlans, render: c => count(c.vlans) },
+        ]} />
       </section>
     </>
   )
@@ -933,12 +934,13 @@ export function IpamServices({ canWrite }: { canWrite: boolean }) {
       </div>
       {adding && <ServiceForm onClose={() => setAdding(false)} />}
       <section className="card">
-        {services.length === 0 ? <p className="dim">No services yet. Add ones like Internet, MPLS or Colocation to link them to subnets and IPs.</p> : (
-          <div className="tbl"><table>
-            <thead><tr><th>Name</th><th>Description</th><th className="num">Subnets</th><th className="num">IPs</th><th className="num">VLANs</th></tr></thead>
-            <tbody>{services.map(c => <tr key={c.id} className="row-link"><td className="nw"><Link to={`/ipam/services/${c.id}`}>{c.name}</Link></td><td>{c.description || <span className="dim">–</span>}</td><td className="num">{count(c.subnets)}</td><td className="num">{count(c.addresses)}</td><td className="num">{count(c.vlans)}</td></tr>)}</tbody>
-          </table></div>
-        )}
+        <DataTable id="ipam-services" exportName="services" rows={services} rowKey={c => c.id} rowClass={() => 'row-link'} defaultSort="name" empty="No services yet. Add ones like Internet, MPLS or Colocation to link them to subnets and IPs." columns={[
+          { key: 'name', label: 'Name', fixed: true, nowrap: true, value: c => c.name, render: c => <Link to={`/ipam/services/${c.id}`}>{c.name}</Link> },
+          { key: 'description', label: 'Description', value: c => c.description },
+          { key: 'subnets', label: 'Subnets', num: true, value: c => c.subnets, render: c => count(c.subnets) },
+          { key: 'addresses', label: 'IPs', num: true, value: c => c.addresses, render: c => count(c.addresses) },
+          { key: 'vlans', label: 'VLANs', num: true, value: c => c.vlans, render: c => count(c.vlans) },
+        ]} />
       </section>
     </>
   )
@@ -1007,9 +1009,6 @@ export function IpamVlans({ canWrite }: { canWrite: boolean }) {
   usePageTitle('VLANs')
   const { vlans } = useLists()
   const [adding, setAdding] = useState(false)
-  const [filter, setFilter] = useState('')
-  const needle = filter.trim().toLowerCase()
-  const shown = vlans.filter(v => !needle || String(v.number).includes(needle) || [v.name, v.description, v.client_name, v.service_name].some(t => t.toLowerCase().includes(needle)))
   return (
     <>
       <div className="head">
@@ -1018,13 +1017,16 @@ export function IpamVlans({ canWrite }: { canWrite: boolean }) {
       </div>
       {adding && <VlanForm onClose={() => setAdding(false)} />}
       <section className="card">
-        <label><span className="sr-label">Filter VLANs</span><input className="input ipam-filter" type="search" placeholder="Filter…" value={filter} onChange={e => setFilter(e.target.value)} /></label>
-        {shown.length === 0 ? <p className="dim">No VLANs to show.</p> : (
-          <div className="tbl"><table>
-            <thead><tr><th className="num">VLAN</th><th>Name</th><th>Client</th><th>Service</th><th>Description</th><th className="num">Subnets</th><th className="num">Devices</th><th>Source</th></tr></thead>
-            <tbody>{shown.map(v => <tr key={v.id} className="row-link"><td className="num mono"><Link to={`/ipam/vlans/${v.id}`}>{v.number}</Link></td><td>{v.name || <span className="dim">–</span>}</td><td className="nw">{v.client_name || <span className="dim">–</span>}</td><td className="nw">{v.service_name || <span className="dim">–</span>}</td><td className="ipam-desc">{v.description || <span className="dim">–</span>}</td><td className="num">{count(v.subnets)}</td><td className="num">{count(v.devices)}</td><td className="dim nw">{v.source === 'discovered' ? 'Found on a device' : 'Added by hand'}</td></tr>)}</tbody>
-          </table></div>
-        )}
+        <DataTable id="ipam-vlans" exportName="vlans" rows={vlans} rowKey={v => v.id} rowClass={() => 'row-link'} defaultSort="number" empty="No VLANs yet." columns={[
+          { key: 'number', label: 'VLAN', fixed: true, num: true, className: 'mono', value: v => v.number, render: v => <Link to={`/ipam/vlans/${v.id}`}>{v.number}</Link> },
+          { key: 'name', label: 'Name', value: v => v.name },
+          { key: 'client', label: 'Client', nowrap: true, value: v => v.client_name },
+          { key: 'service', label: 'Service', nowrap: true, value: v => v.service_name },
+          { key: 'description', label: 'Description', className: 'ipam-desc', value: v => v.description },
+          { key: 'subnets', label: 'Subnets', num: true, value: v => v.subnets, render: v => count(v.subnets) },
+          { key: 'devices', label: 'Devices', num: true, value: v => v.devices, render: v => count(v.devices) },
+          { key: 'source', label: 'Source', nowrap: true, value: v => (v.source === 'discovered' ? 'Found on a device' : 'Added by hand'), render: v => <span className="dim">{v.source === 'discovered' ? 'Found on a device' : 'Added by hand'}</span> },
+        ]} />
       </section>
     </>
   )
@@ -1101,12 +1103,14 @@ export function IpamVrfs({ canWrite }: { canWrite: boolean }) {
       </div>
       {adding && <VrfForm onClose={() => setAdding(false)} />}
       <section className="card">
-        {vrfs.length === 0 ? <p className="dim">No VRFs yet.</p> : (
-          <div className="tbl"><table>
-            <thead><tr><th>Name</th><th>Route distinguisher</th><th>Client</th><th>Description</th><th className="num">Subnets</th><th>Source</th></tr></thead>
-            <tbody>{vrfs.map(v => <tr key={v.id} className="row-link"><td className="nw"><Link to={`/ipam/vrfs/${v.id}`}>{v.name}</Link></td><td className="mono">{v.rd || <span className="dim">–</span>}</td><td className="nw">{v.client_name || <span className="dim">–</span>}</td><td>{v.description || <span className="dim">–</span>}</td><td className="num">{count(v.subnets)}</td><td className="dim nw">{v.source === 'discovered' ? 'Found on a device' : 'Added by hand'}</td></tr>)}</tbody>
-          </table></div>
-        )}
+        <DataTable id="ipam-vrfs" exportName="vrfs" rows={vrfs} rowKey={v => v.id} rowClass={() => 'row-link'} defaultSort="name" empty="No VRFs yet." columns={[
+          { key: 'name', label: 'Name', fixed: true, nowrap: true, value: v => v.name, render: v => <Link to={`/ipam/vrfs/${v.id}`}>{v.name}</Link> },
+          { key: 'rd', label: 'Route distinguisher', className: 'mono', value: v => v.rd },
+          { key: 'client', label: 'Client', nowrap: true, value: v => v.client_name },
+          { key: 'description', label: 'Description', value: v => v.description },
+          { key: 'subnets', label: 'Subnets', num: true, value: v => v.subnets, render: v => count(v.subnets) },
+          { key: 'source', label: 'Source', nowrap: true, value: v => (v.source === 'discovered' ? 'Found on a device' : 'Added by hand'), render: v => <span className="dim">{v.source === 'discovered' ? 'Found on a device' : 'Added by hand'}</span> },
+        ]} />
       </section>
     </>
   )

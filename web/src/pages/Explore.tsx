@@ -2,13 +2,14 @@ import { VendorLogo } from '../components/VendorLogo'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { DataTable } from '../components/DataTable'
 import { Card, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
 import { ifTypeName } from '../lib/ports'
 import type { DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
 
-const use = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
+const portUse = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 
 export function Ports() {
   usePageTitle('Ports')
@@ -49,30 +50,21 @@ export function Ports() {
         {ports.isError && <div className="notice" role="alert">{ports.error.message}</div>}
         {ports.data?.length === 0 && <p className="dim">No ports match.</p>}
         {!!ports.data?.length && (
-          <div className="tbl">
-            <table>
-              <thead><tr><th>Device</th><th>Port</th><th>Description</th><th>Status</th><th>Type</th><th className="num">VLAN</th><th className="num">Speed</th><th className="num">In</th><th className="num">Out</th><th className="num">Use</th><th /><th className="num">Errors</th><th className="num">Discards</th></tr></thead>
-              <tbody>
-                {ports.data.map(p => (
-                  <tr key={p.id}>
-                    <td className="nw"><Link to={`/devices/${p.device_id}`}>{p.device_name}</Link></td>
-                    <td className="mono nw"><Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.name || `#${p.if_index}`}</Link></td>
-                    <td className="dim">{p.alias || '–'}</td>
-                    <td><PortStatus port={p} /></td>
-                    <td className="nw">{ifTypeName(p.if_type)}</td>
-                    <td className="num nw"><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</td>
-                    <td className="num nw"><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</td>
-                    <td className="num nw">{bits(p.in_bps)}</td>
-                    <td className="num nw">{bits(p.out_bps)}</td>
-                    <td className="num">{p.speed_bps > 0 ? `${use(p).toFixed(0)}%` : '–'}</td>
-                    <td style={{ width: 100 }}>{p.speed_bps > 0 && <Meter percent={use(p)} />}</td>
-                    <td className="num">{count(p.in_errors + p.out_errors)}</td>
-                    <td className="num">{count(p.in_discards + p.out_discards)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable id="all-ports" exportName="ports" rows={ports.data} rowKey={p => p.id} defaultSort="use" defaultDesc columns={[
+            { key: 'device', label: 'Device', nowrap: true, value: p => p.device_name, render: p => <Link to={`/devices/${p.device_id}`}>{p.device_name}</Link> },
+            { key: 'port', label: 'Port', fixed: true, nowrap: true, className: 'mono', value: p => p.name || `#${p.if_index}`, render: p => <Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.name || `#${p.if_index}`}</Link> },
+            { key: 'alias', label: 'Description', value: p => p.alias, render: p => <span className="dim">{p.alias || '–'}</span> },
+            { key: 'status', label: 'Status', value: p => (!p.admin_up ? 'Disabled' : p.oper_up ? 'Up' : 'Down'), render: p => <PortStatus port={p} /> },
+            { key: 'type', label: 'Type', nowrap: true, value: p => ifTypeName(p.if_type) },
+            { key: 'vlan', label: 'VLAN', num: true, nowrap: true, value: p => (p.pvid > 0 ? p.pvid : null), render: p => <><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</> },
+            { key: 'speed', label: 'Speed', num: true, nowrap: true, value: p => p.speed_bps, render: p => <><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</> },
+            { key: 'in', label: 'In', num: true, nowrap: true, value: p => p.in_bps, render: p => bits(p.in_bps) },
+            { key: 'out', label: 'Out', num: true, nowrap: true, value: p => p.out_bps, render: p => bits(p.out_bps) },
+            { key: 'use', label: 'Use', num: true, value: p => (p.speed_bps > 0 ? portUse(p) : null), render: p => (p.speed_bps > 0 ? `${portUse(p).toFixed(0)}%` : '–') },
+            { key: 'meter', label: 'Use bar', render: p => (p.speed_bps > 0 ? <div style={{ width: 90 }}><Meter percent={portUse(p)} /></div> : null) },
+            { key: 'errors', label: 'Errors', num: true, value: p => p.in_errors + p.out_errors, render: p => count(p.in_errors + p.out_errors) },
+            { key: 'discards', label: 'Discards', num: true, value: p => p.in_discards + p.out_discards, render: p => count(p.in_discards + p.out_discards) },
+          ]} />
         )}
       </section>
     </>

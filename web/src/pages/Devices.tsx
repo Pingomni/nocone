@@ -1,6 +1,7 @@
 import { VendorLogo } from '../components/VendorLogo'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { DataTable } from '../components/DataTable'
 import { DeviceStatus, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count, duration } from '../lib/format'
@@ -20,30 +21,23 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
       {devices.isPending && <p role="status" className="loading">Loading…</p>}
       {devices.isError && <div className="notice" role="alert">{devices.error.message}</div>}
       {devices.data?.length === 0 && (
-        <div className="card empty"><h2>No devices yet</h2><p>Add a router or switch to start monitoring.</p></div>
+        <div className="card empty"><h2>No devices yet</h2><p>Add a router or switch to start monitoring.</p>{canWrite && <Link className="btn primary" to="/devices/new">Add your first device</Link>}</div>
       )}
       {!!devices.data?.length && (
         <section className="card">
-          <div className="tbl">
-            <table>
-              <thead><tr><th>Device</th><th>Status</th><th>Address</th><th>Type</th><th>Location</th><th className="num">Ports up</th><th className="num">CPU</th><th className="num">Uptime</th><th className="num">Last poll</th></tr></thead>
-              <tbody>
-                {devices.data.map(d => (
-                  <tr key={d.id} className="row-link">
-                    <td><Link to={`/devices/${d.id}`}>{deviceName(d)}</Link></td>
-                    <td><DeviceStatus device={d} /></td>
-                    <td className="mono nw">{d.host}{d.port !== 161 && `:${d.port}`}</td>
-                    <td className="dim nw"><span className="vendor-cell"><VendorLogo identity={d} size={16} withInitial />{d.vendor || (d.snmp_version === 'none' ? 'Ping only' : '–')}</span></td>
-                    <td className="dim">{d.sys_location || '–'}</td>
-                    <td className="num">{count(d.ports_up)} / {count(d.ports_total)}</td>
-                    <td className="num">{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</td>
-                    <td className="num nw">{d.status === 'up' && d.snmp_version !== 'none' ? duration(d.uptime_s) : '–'}</td>
-                    <td className="num nw">{ago(d.last_polled_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable id="devices" exportName="devices" rows={devices.data} rowKey={d => d.id} rowClass={() => 'row-link'} defaultSort="status" columns={[
+            { key: 'name', label: 'Device', fixed: true, value: deviceName, render: d => <Link to={`/devices/${d.id}`}>{deviceName(d)}</Link> },
+            // Trouble sorts first.
+            { key: 'status', label: 'Status', value: d => d.status, sortBy: d => (d.status === 'up' ? `9${d.status}` : `0${d.status}`), render: d => <DeviceStatus device={d} /> },
+            { key: 'host', label: 'Address', nowrap: true, className: 'mono', value: d => (d.port !== 161 ? `${d.host}:${d.port}` : d.host) },
+            { key: 'type', label: 'Type', nowrap: true, value: d => d.vendor || (d.snmp_version === 'none' ? 'Ping only' : ''), render: d => <span className="vendor-cell dim"><VendorLogo identity={d} size={16} withInitial />{d.vendor || (d.snmp_version === 'none' ? 'Ping only' : '–')}</span> },
+            { key: 'location', label: 'Location', value: d => d.sys_location, render: d => <span className="dim">{d.sys_location || '–'}</span> },
+            { key: 'ports', label: 'Ports up', num: true, value: d => d.ports_up, render: d => `${count(d.ports_up)} / ${count(d.ports_total)}` },
+            { key: 'cpu', label: 'CPU', num: true, value: d => d.cpu_percent, render: d => (d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`) },
+            { key: 'latency', label: 'Latency', num: true, nowrap: true, hidden: true, value: d => d.latency_ms, render: d => (d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`) },
+            { key: 'uptime', label: 'Uptime', num: true, nowrap: true, value: d => d.uptime_s, render: d => (d.status === 'up' && d.snmp_version !== 'none' ? duration(d.uptime_s) : '–') },
+            { key: 'polled', label: 'Last poll', num: true, nowrap: true, value: d => d.last_polled_at, render: d => ago(d.last_polled_at) },
+          ]} />
         </section>
       )}
     </>

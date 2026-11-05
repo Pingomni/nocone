@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
+import { DataTable } from '../components/DataTable'
 import { PortHeatmap } from '../components/PortHeatmap'
 import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
@@ -42,26 +43,20 @@ function PortName({ deviceId, port }: { deviceId: string; port: Port }) {
 
 function BasicTable({ deviceId, ports }: { deviceId: string; ports: Port[] }) {
   return (
-    <div className="tbl">
-      <table className="ports-table">
-        <thead><tr><th>Port</th><th className="num">Traffic</th><th className="num">Use</th><th className="num">Packets</th><th className="num">Speed</th><th>Type</th><th className="num">VLAN</th><th>MAC address</th><th className="num">Errors</th><th className="num">Discards</th></tr></thead>
-        <tbody>
-          {ports.map(p => (
-            <tr key={p.id} className={`port-row ${stateOf(p)}`}>
-              <td><PortName deviceId={deviceId} port={p} /><span className="sr-only">{STATE_LABEL[stateOf(p)]}</span></td>
-              <td className="num nw"><div><Arrow dir="in" />{bits(p.in_bps)}</div><div><Arrow dir="out" />{bits(p.out_bps)}</div></td>
-              <td className="num nw"><div>{share(p.in_bps, p)}</div><div>{share(p.out_bps, p)}</div></td>
-              <td className="num nw"><div>{pps(p.in_pps)}</div><div>{pps(p.out_pps)}</div></td>
-              <td className="num nw"><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</td>
-              <td className="nw"><div>{ifTypeName(p.if_type)}</div>{p.mtu > 0 && <div className="dim">MTU {p.mtu}</div>}</td>
-              <td className="num nw"><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</td>
-              <td className="mono nw">{p.mac || '–'}</td>
-              <td className={`num${p.in_errors + p.out_errors > 0 ? ' hero-bad' : ''}`}>{count(p.in_errors + p.out_errors)}</td>
-              <td className={`num${p.in_discards + p.out_discards > 0 ? ' hero-warn' : ''}`}>{count(p.in_discards + p.out_discards)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="ports-table">
+      <DataTable id="device-ports" exportName="ports" rows={ports} rowKey={p => p.id} rowClass={p => `port-row ${stateOf(p)}`} columns={[
+        { key: 'port', label: 'Port', fixed: true, value: p => p.name || `#${p.if_index}`, render: p => <><PortName deviceId={deviceId} port={p} /><span className="sr-only">{STATE_LABEL[stateOf(p)]}</span></> },
+        { key: 'alias', label: 'Description', hidden: true, value: p => p.alias },
+        { key: 'traffic', label: 'Traffic', num: true, nowrap: true, value: p => Math.max(p.in_bps, p.out_bps), render: p => <><div><Arrow dir="in" />{bits(p.in_bps)}</div><div><Arrow dir="out" />{bits(p.out_bps)}</div></> },
+        { key: 'use', label: 'Use', num: true, nowrap: true, value: p => (p.speed_bps > 0 ? Math.max(p.in_bps, p.out_bps) / p.speed_bps : null), render: p => <><div>{share(p.in_bps, p)}</div><div>{share(p.out_bps, p)}</div></> },
+        { key: 'packets', label: 'Packets', num: true, nowrap: true, value: p => Math.max(p.in_pps, p.out_pps), render: p => <><div>{pps(p.in_pps)}</div><div>{pps(p.out_pps)}</div></> },
+        { key: 'speed', label: 'Speed', num: true, nowrap: true, value: p => p.speed_bps, render: p => <><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</> },
+        { key: 'type', label: 'Type', nowrap: true, value: p => ifTypeName(p.if_type), render: p => <><div>{ifTypeName(p.if_type)}</div>{p.mtu > 0 && <div className="dim">MTU {p.mtu}</div>}</> },
+        { key: 'vlan', label: 'VLAN', num: true, nowrap: true, value: p => (p.pvid > 0 ? p.pvid : null), render: p => <><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</> },
+        { key: 'mac', label: 'MAC', nowrap: true, className: 'mono', value: p => p.mac },
+        { key: 'errors', label: 'Errors', num: true, value: p => p.in_errors + p.out_errors, render: p => <span className={p.in_errors + p.out_errors > 0 ? 'hero-bad' : undefined}>{count(p.in_errors + p.out_errors)}</span> },
+        { key: 'discards', label: 'Discards', num: true, value: p => p.in_discards + p.out_discards, render: p => <span className={p.in_discards + p.out_discards > 0 ? 'hero-warn' : undefined}>{count(p.in_discards + p.out_discards)}</span> },
+      ]} />
     </div>
   )
 }
@@ -249,9 +244,9 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
             {shown.length === 0
               ? <p className="dim">{ports.length ? 'No ports match that.' : 'No ports found yet.'}</p>
               : active === 'basic'
-                ? <BasicTable deviceId={deviceId} ports={shown.slice(0, limit)} />
+                ? <BasicTable deviceId={deviceId} ports={shown} />
                 : <DetailRows deviceId={deviceId} ports={shown.slice(0, limit)} duplex={duplex} />}
-            {shown.length > limit && <button type="button" className="btn small" style={{ marginTop: 10 }} onClick={() => setLimit(limit + PAGE)}>Show more</button>}
+            {active !== 'basic' && shown.length > limit && <button type="button" className="btn small" style={{ marginTop: 10 }} onClick={() => setLimit(limit + PAGE)}>Show more</button>}
           </section>
         </>
       )}

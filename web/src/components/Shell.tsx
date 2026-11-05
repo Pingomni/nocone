@@ -32,7 +32,7 @@ interface MenuItem {
 }
 
 // Opens on click rather than hover, so it behaves the same with a mouse, a keyboard and a finger.
-function Menu({ label, align, active, children }: { label: ReactNode; align?: 'right'; active?: boolean; children: ReactNode }) {
+export function Menu({ label, align, active, children }: { label: ReactNode; align?: 'right'; active?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const location = useLocation()

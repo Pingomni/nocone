@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { UPlotChart } from '../charts/UPlotChart'
+import { DataTable } from '../components/DataTable'
 import { Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
@@ -161,25 +162,18 @@ export function Paths({ canWrite }: { canWrite: boolean }) {
         <div className="card empty"><h2>No paths yet</h2><p>Add a destination your customers rely on, such as an upstream, a DNS server or a website. NOCOne will trace to it continually and show where trouble starts.</p></div>
       ) : (
         <section className="card">
-          <div className="tbl"><table>
-            <thead><tr><th>Path</th><th>Status</th><th>Trace to</th><th>Packet</th><th className="num">Hops</th><th className="num">Latest</th><th className="num">Average</th><th className="num">Loss</th><th className="path-spark">Latency, last hour</th><th>Last trace</th></tr></thead>
-            <tbody>
-              {targets.map(t => (
-                <tr key={t.id} className="row-link">
-                  <td className="nw"><Link to={`/paths/${t.id}`}>{t.name}</Link></td>
-                  <td className="nw">{t.enabled ? <Status kind={(STATE[t.state] ?? STATE.waiting).kind}>{(STATE[t.state] ?? STATE.waiting).label}</Status> : <Status kind="off">Paused</Status>}</td>
-                  <td className="mono nw">{t.host}</td>
-                  <td className="dim nw">{t.method.toUpperCase()}{t.method === 'tcp' ? ` ${t.port}` : ''}</td>
-                  <td className="num">{count(t.hops)}</td>
-                  <td className="num nw">{ms(t.final_ms)}</td>
-                  <td className="num nw"><strong>{ms(t.final_avg_ms)}</strong></td>
-                  <td className={`num${t.final_loss >= Math.max(t.loss_warn, 1) ? ' path-loss' : ''}`}>{t.samples ? percent(t.final_loss) : '–'}</td>
-                  <td className="path-spark"><Sparkline data={spark(t.id)} label={`Latency to ${t.name} over the last hour`} /></td>
-                  <td className="dim nw">{t.last_run_at ? ago(t.last_run_at) : 'Not yet'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
+          <DataTable id="paths" exportName="paths" rows={targets} rowKey={t => t.id} rowClass={() => 'row-link'} defaultSort="status" columns={[
+            { key: 'name', label: 'Path', fixed: true, nowrap: true, value: t => t.name, render: t => <Link to={`/paths/${t.id}`}>{t.name}</Link> },
+            { key: 'status', label: 'Status', nowrap: true, value: t => (t.enabled ? (STATE[t.state] ?? STATE.waiting).label : 'Paused'), sortBy: t => (t.enabled ? (STATE[t.state] ?? STATE.waiting).label.replace('Healthy', 'zHealthy') : 'zzPaused'), render: t => (t.enabled ? <Status kind={(STATE[t.state] ?? STATE.waiting).kind}>{(STATE[t.state] ?? STATE.waiting).label}</Status> : <Status kind="off">Paused</Status>) },
+            { key: 'host', label: 'Trace to', nowrap: true, className: 'mono', value: t => t.host },
+            { key: 'packet', label: 'Packet', nowrap: true, value: t => `${t.method.toUpperCase()}${t.method === 'tcp' ? ` ${t.port}` : ''}`, render: t => <span className="dim">{t.method.toUpperCase()}{t.method === 'tcp' ? ` ${t.port}` : ''}</span> },
+            { key: 'hops', label: 'Hops', num: true, value: t => t.hops, render: t => count(t.hops) },
+            { key: 'latest', label: 'Latest', num: true, nowrap: true, value: t => t.final_ms, render: t => ms(t.final_ms) },
+            { key: 'average', label: 'Average', num: true, nowrap: true, value: t => t.final_avg_ms, render: t => <strong>{ms(t.final_avg_ms)}</strong> },
+            { key: 'loss', label: 'Loss', num: true, value: t => t.final_loss, render: t => <span className={t.final_loss >= Math.max(t.loss_warn, 1) ? 'path-loss' : undefined}>{t.samples ? percent(t.final_loss) : '–'}</span> },
+            { key: 'spark', label: 'Latency, last hour', className: 'path-spark', render: t => <Sparkline data={spark(t.id)} label={`Latency to ${t.name} over the last hour`} /> },
+            { key: 'last', label: 'Last trace', nowrap: true, value: t => t.last_run_at, render: t => <span className="dim">{t.last_run_at ? ago(t.last_run_at) : 'Not yet'}</span> },
+          ]} />
         </section>
       )}
       <QuickTrace canWrite={canWrite} onMonitor={host => { setFormHost(host); setAdding(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
