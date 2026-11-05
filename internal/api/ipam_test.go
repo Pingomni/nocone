@@ -25,7 +25,11 @@ func TestAddressPlan(t *testing.T) {
 		pool = p
 		// Only .1 and .9 answer.
 		s.ipamProbe = func(_ context.Context, host string) (bool, time.Duration) {
-			return host == "10.50.0.1" || host == "10.50.0.9", time.Millisecond
+			switch host {
+			case "10.50.0.1", "10.50.0.9", "10.52.0.1", "10.52.0.15", "10.52.0.20":
+				return true, time.Millisecond
+			}
+			return false, 0
 		}
 	})
 	ctx := context.Background()
@@ -264,6 +268,20 @@ func TestAddressPlan(t *testing.T) {
 		t.Fatalf("scan: %+v", s.Subnet)
 	}
 
+	// Scanning a subnet files each host in the smallest subnet holding it, and counts it once.
+	wide := addSubnet("10.52.0.0/24", ``)
+	narrow := addSubnet("10.52.0.0/28", ``)
+	send(http.MethodPost, "/ipam/subnets/"+wide+"/scan", "", 202)
+	for get(wide).LastScanAt == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("scan didn't finish")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if w, n := get(wide), get(narrow); len(w.Addresses) != 1 || w.Addresses[0].Address != "10.52.0.20" || len(n.Addresses) != 1 || n.Addresses[0].Address != "10.52.0.1" || w.Used != 2 {
+		t.Fatalf("scan filing: wide %+v narrow %+v used %d", w.Addresses, n.Addresses, w.Used)
+	}
+
 	// Import keeps the good rows and says what was wrong with the others.
 	importCSV := func(text string) ipam.ImportResult {
 		t.Helper()
@@ -307,6 +325,38 @@ func TestAddressPlan(t *testing.T) {
 	}
 	if found := send(http.MethodGet, "/problems", "", 200); !strings.Contains(found, "ipam_full") || !strings.Contains(found, "10.91.0.0/28: 13 of 14 used") {
 		t.Fatalf("problems: %s", found)
+	}
+
+	// An address conflict needs two devices to disagree, with one having resolved it.
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.132","force":true,"snmp":{"version":"2c","community":"x"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, body)
+	}
+	second := idOf(body)
+	arp := func(device, address, mac, kind, port string) string {
+		return fmt.Sprintf(`INSERT INTO entities (tenant_id, device_id, kind, key, name, attrs, first_seen, last_seen) VALUES ('%s', '%s', 'arp', 'arp:%s:%s', '%s', '{"mac":"%s","port":"%s","type":"%s","address":"%s"}', now(), now());`, tenant, device, port, address, address, mac, port, kind, address)
+	}
+	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET status = 'up'`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, arp(device, "10.60.0.1", "aa:00:00:00:00:01", "static", "irb.1")+arp(second, "10.60.0.1", "aa:00:00:00:00:02", "static", "irb.1")+ // Configured on both.
+			arp(device, "128.0.0.1", "02:00:00:00:00:04", "static", "em0.0")+arp(device, "128.0.0.1", "02:00:01:00:00:04", "static", "em1.0")+ // One router's internal links.
+			arp(device, "10.60.0.2", "aa:00:00:00:00:01", "static", "irb.1")+arp(second, "10.60.0.2", "bb:00:00:00:00:02", "dynamic", "irb.1")) // A real disagreement.
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now()
+	for range 2 {
+		if _, err := problem.NewStore(pool).Scan(ctx, tenant, "", later); err != nil {
+			t.Fatal(err)
+		}
+		later = later.Add(31 * time.Minute)
+	}
+	found2 := send(http.MethodGet, "/problems", "", 200)
+	if !strings.Contains(found2, "ipam_conflict") || !strings.Contains(found2, "10.60.0.2:") || strings.Contains(found2, "10.60.0.1:") || strings.Contains(found2, "128.0.0.1:") {
+		t.Fatalf("conflicts: %s", found2)
 	}
 
 	// A section with subnets stays until they've gone.

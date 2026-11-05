@@ -180,7 +180,7 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	// A plan's point-to-point links are full by design, so only real networks count.
 	rows, err = tx.Query(ctx, `
 		SELECT n.cidr::text, n.description, used.n, (2 ^ (32 - masklen(n.cidr)))::int - 2, n.threshold
-		FROM ipam_subnets n, LATERAL (SELECT count(*)::int AS n FROM ipam_addresses a JOIN ipam_subnets o ON o.id = a.subnet_id WHERE a.address <<= n.cidr AND o.vrf_id IS NOT DISTINCT FROM n.vrf_id) used
+		FROM ipam_subnets n, LATERAL (SELECT count(DISTINCT a.address)::int AS n FROM ipam_addresses a JOIN ipam_subnets o ON o.id = a.subnet_id WHERE a.address <<= n.cidr AND o.vrf_id IS NOT DISTINCT FROM n.vrf_id) used
 		WHERE family(n.cidr) = 4 AND masklen(n.cidr) BETWEEN 16 AND 28 AND n.threshold > 0 AND used.n * 100 >= n.threshold * ((2 ^ (32 - masklen(n.cidr)))::int - 2)
 		ORDER BY n.cidr`)
 	if err != nil {
@@ -198,7 +198,12 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 		SELECT e.attrs->>'address', array_agg(DISTINCT (e.attrs->>'mac') || ' on ' || COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host))
 		FROM entities e JOIN devices d ON d.id = e.device_id
 		WHERE e.kind = 'arp' AND d.status = 'up' AND COALESCE(e.attrs->>'mac', '') <> '' AND COALESCE(e.attrs->>'type', '') <> 'invalid' AND NOT e.ignored
-		GROUP BY 1 HAVING count(DISTINCT e.attrs->>'mac') > 1 ORDER BY 1 LIMIT 50`)
+		GROUP BY 1
+		-- Two devices must disagree, and one must have actually resolved it. A device's own interfaces are
+		-- listed as static, so the same address configured on two routers says nothing by itself, and neither
+		-- does one router's internal links.
+		HAVING count(DISTINCT e.attrs->>'mac') > 1 AND count(DISTINCT e.device_id) > 1 AND bool_or(e.attrs->>'type' = 'dynamic')
+		ORDER BY 1 LIMIT 50`)
 	if err != nil {
 		return snap, fmt.Errorf("read conflicts: %w", err)
 	}

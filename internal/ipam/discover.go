@@ -341,15 +341,42 @@ send:
 	defer done()
 	return db.InTenant(save, s.pool, tenantID, func(tx pgx.Tx) error {
 		now := time.Now()
+		// Each host belongs in the smallest subnet holding it, which may be inside this one.
+		rows, err := tx.Query(save, `SELECT n.id::text, n.cidr::text FROM ipam_subnets n JOIN ipam_subnets me ON me.id = $1
+			WHERE n.cidr <<= me.cidr AND n.vrf_id IS NOT DISTINCT FROM me.vrf_id ORDER BY masklen(n.cidr) DESC`, id)
+		if err != nil {
+			return err
+		}
+		type target struct {
+			id     string
+			prefix netip.Prefix
+		}
+		targets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
+			var t target
+			var text string
+			if err := r.Scan(&t.id, &text); err != nil {
+				return t, err
+			}
+			t.prefix, err = netip.ParsePrefix(text)
+			return t, err
+		})
+		if err != nil {
+			return err
+		}
 		batch := &pgx.Batch{}
 		for addr, name := range alive {
+			place, ok := longestMatch(addr, targets, func(t target) netip.Prefix { return t.prefix })
+			// A smaller subnet's network or broadcast address answering isn't a host.
+			if !ok || !Usable(place.prefix, addr) {
+				continue
+			}
 			batch.Queue(`INSERT INTO ipam_addresses AS x (tenant_id, subnet_id, address, hostname, source, last_seen) VALUES ($1, $2, $3::inet, $4, 'scan', $5)
-				ON CONFLICT (subnet_id, address) DO UPDATE SET last_seen = EXCLUDED.last_seen, hostname = CASE WHEN x.hostname = '' THEN EXCLUDED.hostname ELSE x.hostname END`, tenantID, id, addr.String(), name, now)
+				ON CONFLICT (subnet_id, address) DO UPDATE SET last_seen = EXCLUDED.last_seen, hostname = CASE WHEN x.hostname = '' THEN EXCLUDED.hostname ELSE x.hostname END`, tenantID, place.id, addr.String(), name, now)
 		}
 		if err := tx.SendBatch(save, batch).Close(); err != nil {
 			return err
 		}
-		_, err := tx.Exec(save, `UPDATE ipam_subnets SET scan_started_at = NULL, last_scan_at = $2, last_scan_alive = $3 WHERE id = $1`, id, now, len(alive))
+		_, err = tx.Exec(save, `UPDATE ipam_subnets SET scan_started_at = NULL, last_scan_at = $2, last_scan_alive = $3 WHERE id = $1`, id, now, len(alive))
 		return err
 	})
 }
