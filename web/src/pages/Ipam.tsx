@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Calculator, Check, ChevronDown, ChevronRight, Download, FileUp, Layers, ListPlus, Network, Pencil, Plus, Radar, Search, SearchCheck, SlidersHorizontal, Trash2, Users, Waypoints } from 'lucide-react'
+import { Boxes, Check, ChevronDown, ChevronRight, Download, Layers, ListPlus, Pencil, Plus, Radar, Search, SearchCheck, Trash2, Users, Waypoints } from 'lucide-react'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Confirm, Meter, PortStatus, Status, Tile, usePageTitle } from '../components/ui'
@@ -23,21 +23,6 @@ const bigCount = (text: string) => (text.length > 12 ? text : count(Number(text)
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return <label className="ipam-field"><span>{label}</span>{children}{hint && <small className="dim">{hint}</small>}</label>
-}
-
-function Tabs({ active }: { active: string }) {
-  const tabs = [
-    { to: '/ipam', key: 'subnets', label: 'Subnets', icon: Network },
-    { to: '/ipam/clients', key: 'clients', label: 'Clients', icon: Users },
-    { to: '/ipam/services', key: 'services', label: 'Services', icon: Boxes },
-    { to: '/ipam/vlans', key: 'vlans', label: 'VLANs', icon: Layers },
-    { to: '/ipam/vrfs', key: 'vrfs', label: 'VRFs', icon: Waypoints },
-    { to: '/ipam/calculator', key: 'calculator', label: 'Calculator', icon: Calculator },
-    { to: '/ipam/dns', key: 'dns', label: 'DNS lookup', icon: SearchCheck },
-    { to: '/ipam/import', key: 'import', label: 'Import', icon: FileUp },
-    { to: '/ipam/fields', key: 'fields', label: 'Custom fields', icon: SlidersHorizontal },
-  ]
-  return <nav className="subtabs ipam-tabs" aria-label="IP address management">{tabs.map(t => <Link key={t.key} to={t.to} aria-current={t.key === active ? 'page' : undefined}><t.icon size={15} aria-hidden="true" />{t.label}</Link>)}</nav>
 }
 
 // Everything forms link to, cached between them.
@@ -253,7 +238,6 @@ export function IpamSubnets({ canWrite }: { canWrite: boolean }) {
           {canWrite && <button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add subnet</button>}
         </div>
       </div>
-      <Tabs active="subnets" />
       {subnets.isError && <div className="notice" role="alert">{subnets.error.message}</div>}
       {discover.isError && <div className="notice" role="alert">{discover.error.message}</div>}
       {adding && <SubnetForm onClose={id => { setAdding(false); if (id) navigate(`/ipam/subnets/${id}`) }} />}
@@ -873,7 +857,6 @@ export function IpamClients({ canWrite }: { canWrite: boolean }) {
         <h1>Clients<span className="sub">Who each subnet, IP and VLAN is for. Those named in port descriptions like “Cust: Name” are added for you.</span></h1>
         {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add client</button></div>}
       </div>
-      <Tabs active="clients" />
       {adding && <ClientForm onClose={id => { setAdding(false); if (id) navigate(`/ipam/clients/${id}`) }} />}
       <section className="card">
         <label><span className="sr-label">Filter clients</span><input className="input ipam-filter" type="search" placeholder="Filter…" value={filter} onChange={e => setFilter(e.target.value)} /></label>
@@ -948,7 +931,6 @@ export function IpamServices({ canWrite }: { canWrite: boolean }) {
         <h1>Services<span className="sub">What you deliver over each subnet, IP and VLAN</span></h1>
         {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add service</button></div>}
       </div>
-      <Tabs active="services" />
       {adding && <ServiceForm onClose={() => setAdding(false)} />}
       <section className="card">
         {services.length === 0 ? <p className="dim">No services yet. Add ones like Internet, MPLS or Colocation to link them to subnets and IPs.</p> : (
@@ -1034,7 +1016,6 @@ export function IpamVlans({ canWrite }: { canWrite: boolean }) {
         <h1>VLANs<span className="sub">Found on your devices, and any you add. Open one to see its subnets and IPs.</span></h1>
         {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add VLAN</button></div>}
       </div>
-      <Tabs active="vlans" />
       {adding && <VlanForm onClose={() => setAdding(false)} />}
       <section className="card">
         <label><span className="sr-label">Filter VLANs</span><input className="input ipam-filter" type="search" placeholder="Filter…" value={filter} onChange={e => setFilter(e.target.value)} /></label>
@@ -1118,7 +1099,6 @@ export function IpamVrfs({ canWrite }: { canWrite: boolean }) {
         <h1>VRFs<span className="sub">Separate routing tables, in which the same addresses can be used again</span></h1>
         {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add VRF</button></div>}
       </div>
-      <Tabs active="vrfs" />
       {adding && <VrfForm onClose={() => setAdding(false)} />}
       <section className="card">
         {vrfs.length === 0 ? <p className="dim">No VRFs yet.</p> : (
@@ -1200,7 +1180,6 @@ export function IpamFields({ canWrite }: { canWrite: boolean }) {
         <h1>Custom fields<span className="sub">Add your own information to subnets, IPs, VLANs, VRFs, clients and services</span></h1>
         {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setEditing('new')}><Plus size={15} aria-hidden="true" /> Add field</button></div>}
       </div>
-      <Tabs active="fields" />
       {editing && <FieldForm key={editing === 'new' ? 'new' : editing.id} field={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       {remove.isError && <div className="notice" role="alert">{errorText(remove.error)}</div>}
       <section className="card">
@@ -1229,7 +1208,6 @@ export function IpamCalculator() {
   return (
     <>
       <div className="head"><h1>Subnet calculator<span className="sub">IPv4 and IPv6. Nothing you type here is saved.</span></h1></div>
-      <Tabs active="calculator" />
       <section className="card ipam-form">
         <Field label="Address and prefix"><input className="input mono ipam-calc" value={input} onChange={e => setInput(e.target.value)} placeholder="192.0.2.10/24" /></Field>
         {input.trim() && !result && <p className="dim" role="status">Enter an address like 192.0.2.10/24 or 2001:db8::1/64.</p>}
@@ -1270,7 +1248,6 @@ export function IpamDns({ canWrite }: { canWrite: boolean }) {
   return (
     <>
       <div className="head"><h1>DNS lookup<span className="sub">nslookup for any IP address or name</span></h1></div>
-      <Tabs active="dns" />
       <form className="card ipam-form ipam-inline" onSubmit={e => { e.preventDefault(); run() }}>
         <Field label="IP address or name"><input className="input mono ipam-calc" required autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="192.0.2.1 or example.com" /></Field>
         {canWrite && <Field label="DNS server (optional)"><input className="input mono" value={server} onChange={e => setServer(e.target.value)} placeholder="This server's DNS" /></Field>}
@@ -1294,7 +1271,6 @@ export function IpamImport() {
   return (
     <>
       <div className="head"><h1>Import<span className="sub">From a CSV file, such as one saved from a spreadsheet</span></h1></div>
-      <Tabs active="import" />
       <section className="card ipam-form">
         <p>The first row names the columns. Only <code>cidr</code> or <code>address</code> is required, and columns can be in any order. New clients, services, VLANs and VRFs are added as needed, and a column named like a custom field fills that field.</p>
         <div className="ipam-examples">

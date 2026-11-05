@@ -119,6 +119,10 @@ func reverse(ctx context.Context, r Resolver, addr netip.Addr) (names []ForwardN
 	status = "none"
 	for _, name := range found {
 		name = trimDot(name)
+		// This server's own resolver makes this name up for its gateway. It isn't in anyone's DNS.
+		if strings.EqualFold(name, "_gateway") {
+			continue
+		}
 		row := ForwardName{Name: name, Addresses: []string{}}
 		ips, err := r.LookupIPAddr(ctx, name)
 		if problem := lookupFailure(err); problem != "" {

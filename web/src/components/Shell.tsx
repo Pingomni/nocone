@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Receipt, Activity, Bell, BellRing, Binary, Cable, ChartColumn, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Stethoscope, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Receipt, Activity, Bell, BellRing, Binary, Cable, ChartColumn, ChevronRight, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Stethoscope, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
 import { api, type User } from '../lib/api'
 import type { Alert } from '../lib/types'
@@ -18,7 +18,7 @@ function SearchBox() {
 }
 
 function Chevron() {
-  return <svg className="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  return <svg className="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
 interface MenuItem {
@@ -57,13 +57,67 @@ function Menu({ label, align, active, children }: { label: ReactNode; align?: 'r
   )
 }
 
-function NavMenu({ label, icon: Icon, items, badge }: { label: string; icon: LucideIcon; items: MenuItem[]; badge?: ReactNode }) {
+const remember = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // It just won't be remembered.
+  }
+}
+
+const recall = (key: string) => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const matches = (pathname: string, item: MenuItem) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))
+
+function SideGroup({ label, icon: Icon, items, badge, tight, onOpenMenu }: { label: string; icon: LucideIcon; items: MenuItem[]; badge?: ReactNode; tight: boolean; onOpenMenu: () => void }) {
   const { pathname } = useLocation()
-  const matches = (item: MenuItem) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))
+  const active = items.some(item => matches(pathname, item))
+  const [wanted, setWanted] = useState<boolean | null>(null)
+  const open = wanted ?? active
   return (
-    <Menu label={<><Icon size={16} aria-hidden="true" />{label}{badge}</>} active={items.some(matches)}>
-      {items.map(item => <NavLink key={item.to} to={item.to} end={item.end}><item.icon size={15} aria-hidden="true" />{item.label}</NavLink>)}
-    </Menu>
+    <div className="side-group">
+      <button type="button" className={`side-head${active && tight ? ' side-link active' : ''}`} title={tight ? label : undefined} aria-label={tight ? label : undefined} aria-expanded={!tight && open} onClick={() => { if (tight) { onOpenMenu(); setWanted(true) } else setWanted(!open) }}>
+        <Icon size={17} aria-hidden="true" /><span className="side-text">{label}</span>{badge}<ChevronRight className="chev" size={14} aria-hidden="true" />
+      </button>
+      {open && !tight && <div className="side-sub">{items.map(item => <NavLink key={item.to} to={item.to} end={item.end}>{item.label}</NavLink>)}</div>}
+    </div>
+  )
+}
+
+function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string; icon: LucideIcon; tight: boolean }) {
+  return <NavLink className="side-link" to={to} title={tight ? label : undefined} aria-label={tight ? label : undefined}><Icon size={17} aria-hidden="true" /><span className="side-text">{label}</span></NavLink>
+}
+
+const CRUMB_NAMES: Record<string, string> = {
+  dashboard: 'Dashboards', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Services', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover',
+  alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
+  ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields',
+}
+const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
+
+// Where you are, from the address. IPAM's Services aren't the same as the monitored ones, but the words match.
+function Breadcrumbs() {
+  const { pathname } = useLocation()
+  const parts = pathname.split('/').filter(Boolean)
+  const crumbs = parts.map((part, i) => {
+    const under = parts.slice(0, i + 1).join('/')
+    // An address like /ipam/subnets only exists as the IPAM list itself.
+    const to = under === 'ipam/subnets' ? '/ipam' : `/${under}`
+    return { to, label: IS_ID.test(part) ? 'Details' : CRUMB_NAMES[part] ?? part.charAt(0).toUpperCase() + part.slice(1) }
+  })
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li>{parts.length ? <Link to="/">Overview</Link> : <span aria-current="page">Network overview</span>}</li>
+        {crumbs.map((c, i) => <li key={c.to}>{i === crumbs.length - 1 ? <span aria-current="page">{c.label}</span> : <Link to={c.to}>{c.label}</Link>}</li>)}
+      </ol>
+    </nav>
   )
 }
 
@@ -72,6 +126,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   const location = useLocation()
   const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme as Theme)
   const [drawer, setDrawer] = useState(false)
+  const [tight, setTight] = useState(() => recall('nocone-side-tight') === '1')
   useEffect(() => { setDrawer(false) }, [location.pathname])
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
   const version = useQuery({ queryKey: ['version'], queryFn: () => api.get<{ version: string }>('/version'), refetchInterval: 300_000 })
@@ -101,30 +156,25 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     { to: '/bills', label: 'Traffic accounting', icon: Receipt },
     ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device', icon: Plus }, { to: '/devices/discover', label: 'Discover devices', icon: Radar }] : []),
   ]
+  const toggleSide = () => {
+    if (window.matchMedia('(max-width:900px)').matches) { setDrawer(!drawer); return }
+    setTight(!tight)
+    remember('nocone-side-tight', tight ? '0' : '1')
+  }
+  const openSide = () => { setTight(false); remember('nocone-side-tight', '0') }
+  const ipamItems: MenuItem[] = [
+    { to: '/ipam', label: 'Subnets', icon: Binary, end: true }, { to: '/ipam/subnets', label: '', icon: Binary },
+    { to: '/ipam/clients', label: 'Clients', icon: Binary }, { to: '/ipam/services', label: 'Services', icon: Binary }, { to: '/ipam/vlans', label: 'VLANs', icon: Binary }, { to: '/ipam/vrfs', label: 'VRFs', icon: Binary },
+    { to: '/ipam/calculator', label: 'Calculator', icon: Binary }, { to: '/ipam/dns', label: 'DNS lookup', icon: Binary }, { to: '/ipam/import', label: 'Import', icon: Binary }, { to: '/ipam/fields', label: 'Custom fields', icon: Binary },
+  ].filter(item => item.label)
   return (
     <>
       <header className="top">
+        <button type="button" className="top-toggle" aria-label={tight ? 'Expand the menu' : 'Collapse the menu'} aria-expanded={drawer || !tight} onClick={toggleSide}><MenuIcon size={18} aria-hidden="true" /></button>
         <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
         {version.data && <span className="brand-version" title="NOCOne version">{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
-        <button type="button" className="menu-toggle" aria-expanded={drawer} aria-label="Menu" onClick={() => setDrawer(!drawer)}>
-          <MenuIcon aria-hidden="true" />
-        </button>
-        <nav className={`nav${drawer ? ' open' : ''}`} aria-label="Main">
-          <NavMenu label="Overview" icon={LayoutDashboard} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
-          <NavMenu label="Devices" icon={Server} items={deviceItems} />
-          <NavMenu
-            label="Alerts"
-            icon={Bell}
-            badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
-            items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/problems', label: 'Problems', icon: Stethoscope }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]}
-          />
-          <NavLink className="nav-link" to="/map"><Network size={16} aria-hidden="true" />Map</NavLink>
-          {!user.scoped && <NavLink className="nav-link" to="/ipam"><Binary size={16} aria-hidden="true" />IPAM</NavLink>}
-          <NavLink className="nav-link" to="/reports"><ChartColumn size={16} aria-hidden="true" />Reports</NavLink>
-          {isAdmin && <NavLink className="nav-link nav-settings" to="/settings"><Settings size={16} aria-hidden="true" />Settings</NavLink>}
-        </nav>
         <SearchBox />
-        <Menu align="right" label={<><CircleUser size={16} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
+        <Menu align="right" label={<><CircleUser size={18} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
           <div className="menu-note">
             <strong>{user.display_name || user.username}</strong>
             {user.organization && <span>{user.organization}</span>}
@@ -134,9 +184,25 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
         </Menu>
       </header>
-      <ThemeContext.Provider value={theme}>
-        <main>{children}</main>
-      </ThemeContext.Provider>
+      <div className="app-frame">
+        <nav className={`side${tight ? ' tight' : ''}${drawer ? ' open' : ''}`} aria-label="Main">
+          <SideGroup label="Overview" icon={LayoutDashboard} tight={tight} onOpenMenu={openSide} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
+          <SideGroup label="Devices" icon={Server} tight={tight} onOpenMenu={openSide} items={deviceItems} />
+          <SideGroup label="Alerts" icon={Bell} tight={tight} onOpenMenu={openSide} badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
+            items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/problems', label: 'Problems', icon: Stethoscope }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]} />
+          <SideLink to="/map" label="Map" icon={Network} tight={tight} />
+          {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}
+          <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />
+          {isAdmin && <div className="side-foot"><SideLink to="/settings" label="Settings" icon={Settings} tight={tight} /></div>}
+        </nav>
+        {drawer && <button type="button" className="side-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
+        <div className="app-main">
+          <Breadcrumbs />
+          <ThemeContext.Provider value={theme}>
+            <main>{children}</main>
+          </ThemeContext.Provider>
+        </div>
+      </div>
     </>
   )
 }

@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ApiError } from './lib/api'
+import '@fontsource-variable/inter'
+import '@fontsource/roboto-mono/latin-400.css'
 import './index.css'
 import { applyTheme, initialTheme } from './theme'
 

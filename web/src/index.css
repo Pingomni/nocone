@@ -1,5 +1,5 @@
-:root{color-scheme:light;--page:#f3f4f6;--surface:#ffffff;--raise:#f2f6fc;--ink:#0f141a;--ink2:#525d6b;--muted:#646e7c;--axis:#646e7c;--grid:#e3e6eb;--base:#cdd3db;--ring:rgba(15,20,26,.10);--up:#127a3f;--series-1:#0d9488;--series-2:#eb6834;--series-3:#6250d6;--series-4:#7f9a12;--series-5:#d6409f;--track:#b3e3dd;--accent:#0d7f78;--accent-wash:#e6f6f4;--neutral:#cdd3db;--good:#16a34a;--warning:#eab55a;--serious:#d97706;--critical:#c8281d;--accent-solid:#0d7f78;--accent-solid-hover:#0a6a64;--accent-ring:rgba(13,127,120,.28);--danger:#b42318;--danger-bg:#fdeceb;--danger-line:#f3c3be}
-:root[data-theme="dark"]{color-scheme:dark;--page:#0f1318;--surface:#171c23;--raise:#212833;--ink:#eef1f5;--ink2:#a3adbb;--muted:#848f9e;--axis:#848f9e;--grid:#2a313b;--base:#3a4350;--ring:rgba(255,255,255,.10);--up:#5ccf8c;--series-1:#14a899;--series-2:#d95926;--series-3:#9085e9;--series-4:#859a18;--series-5:#d9609f;--track:#0f4f4b;--accent:#2dd4bf;--accent-wash:rgba(45,212,191,.14);--neutral:#3a4350;--good:#22a05a;--warning:#eab55a;--serious:#d97706;--critical:#c9372c;--accent-solid:#0f766e;--accent-solid-hover:#0d8a80;--accent-ring:rgba(45,212,191,.35);--danger:#f28b82;--danger-bg:rgba(242,139,130,.12);--danger-line:rgba(242,139,130,.4)}
+:root{color-scheme:light;--page:#F6F9FC;--surface:#FFFFFF;--raise:#ECF1F9;--ink:#1D2A3E;--ink2:#516381;--muted:#5F7392;--axis:#5F7392;--grid:#E3E8F2;--base:#CAD3E2;--ring:#E3E8F2;--up:#008A5E;--series-1:#008F8A;--series-2:#D0651B;--series-3:#6B4BC8;--series-4:#8F7A00;--series-5:#C2357F;--track:#E3E8F2;--accent:#0B64DD;--accent-wash:#E8F1FF;--neutral:#CAD3E2;--good:#008A5E;--warning:#FACB3D;--serious:#D97706;--critical:#C61E25;--accent-solid:#0B64DD;--accent-solid-hover:#0A55BC;--accent-ring:rgba(11,100,221,.25);--danger:#A71627;--danger-bg:#FFECEC;--danger-line:#F6B8B5;--header:#FFFFFF;--nav:#FFFFFF;--nav-hover:#ECF1F9;--shadow:0 1px 2px rgba(7,16,31,.06),0 4px 12px rgba(7,16,31,.06)}
+:root[data-theme="dark"]{color-scheme:dark;--page:#07101F;--surface:#111C2C;--raise:#1B2940;--ink:#E7ECF4;--ink2:#B4C1D5;--muted:#98A8C3;--axis:#98A8C3;--grid:#26354B;--base:#3B4C66;--ring:#26354B;--up:#24C292;--series-1:#0E9F9A;--series-2:#D4752B;--series-3:#9478E6;--series-4:#A98E10;--series-5:#D95CA2;--track:#26354B;--accent:#61A2FF;--accent-wash:rgba(97,162,255,.15);--neutral:#3B4C66;--good:#24C292;--warning:#FACB3D;--serious:#E8912D;--critical:#F6726A;--accent-solid:#1750BA;--accent-solid-hover:#1D5FD6;--accent-ring:rgba(97,162,255,.35);--danger:#F6726A;--danger-bg:rgba(246,114,106,.13);--danger-line:rgba(246,114,106,.4);--header:#111C2C;--nav:#111C2C;--nav-hover:#1B2940;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.35)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,Roboto,"Helvetica Neue",Arial,sans-serif}
 button,select{font:inherit;color:inherit}
@@ -270,7 +270,7 @@ select.btn{appearance:auto}
 .settings{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;align-items:start}
 .settings-nav{position:sticky;top:76px}
 .settings-nav h1{font-size:22px;font-weight:620;letter-spacing:-.015em;margin:0 0 14px}
-.settings-nav h2{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin:16px 0 5px 10px}
+.settings-nav h2{font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--muted);margin:16px 0 5px 10px}
 .settings-nav a{display:block;padding:7px 10px;border-radius:6px;color:var(--ink2);text-decoration:none;font-size:14px}
 .settings-nav a:hover{background:var(--raise)}
 .settings-nav a.active{background:var(--accent-wash);color:var(--ink);font-weight:550}
@@ -342,7 +342,7 @@ select.btn{appearance:auto}
 .log .sev{font-size:12px}
 .health-group{margin-top:12px}
 .health-group:first-of-type{margin-top:0}
-.health-group h3{margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.health-group h3{margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--muted)}
 .health-group h3 .dim{font-weight:400;letter-spacing:0}
 .health-row,.health-use{display:block;width:100%;padding:5px 6px;margin:0 -6px;box-sizing:content-box;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .health-row{display:grid;grid-template-columns:minmax(0,1fr) 88px 70px;gap:8px;align-items:center}
@@ -700,7 +700,7 @@ select.silence{margin-left:6px}
 .log-message{flex:1;min-width:0;overflow-wrap:anywhere}
 dialog.add-widget{max-width:820px;max-height:85vh}
 .add-widget-head{display:flex;justify-content:space-between;align-items:center}
-.add-widget h3{margin:12px 0 6px;font-size:12px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
+.add-widget h3{margin:12px 0 6px;font-size:12px;font-weight:600;color:var(--ink2);}
 .widget-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
 .widget-pick{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid var(--ring);border-radius:8px;background:var(--raise);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .widget-pick:hover{border-color:var(--axis)}
@@ -856,11 +856,6 @@ dialog.widget-settings .form{display:grid;gap:10px}
 .ipam-examples p{margin:2px 0 0;font-size:12px}
 
 
-/* The top bar has one more item than it used to, so it tightens before anything overlaps. */
-@media (max-width:1560px){.top{gap:12px}.top form.top-search{flex:0 1 240px;width:240px;min-width:0}.top form.top-search .search{width:100%;box-sizing:border-box}}
-@media (max-width:1420px){.top form.top-search{flex-basis:150px;width:150px}}
-@media (max-width:1300px){.brand-version{display:none}}
-@media (max-width:1215px){.top form.top-search{display:none}}
 
 .ipam-chips{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0 0 12px}
 .ipam-chips:empty{display:none}
@@ -903,4 +898,152 @@ button.ipam-block:hover{border-color:var(--accent);color:var(--accent)}
 .ipam-lookup-records dd{margin:2px 0 0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .ipam-form-lookup{margin-top:12px;padding-top:12px;border-top:1px solid var(--grid)}
 .ipam-form-lookup .ipam-lookup-result{margin-top:8px}
+
+/* Interface style, after Elastic's design language: quiet surfaces, one blue, dense and exact. */
+body{font:14px/1.5 "Inter Variable",Inter,"Segoe UI",system-ui,-apple-system,sans-serif;font-feature-settings:"tnum" 1,"cv11" 1;-webkit-font-smoothing:antialiased;color:var(--ink2)}
+h1,h2,h3,strong,dt{color:var(--ink)}
+a{color:var(--accent)}
+:focus-visible{outline-color:var(--accent)}
+
+/* The frame: a header across the top, a menu down the side, and the page in what's left. */
+.top{position:sticky;top:0;z-index:30;height:48px;padding:0 16px 0 8px;gap:12px;background:var(--header)!important;border-bottom:1px solid var(--grid)!important;color:var(--ink)}
+.brand{color:var(--ink);font-size:15px;font-weight:650;gap:8px}
+.brand svg{width:26px;height:26px}
+.brand em{color:var(--accent)}
+.brand-version{font-size:11.5px;color:var(--muted);background:var(--raise);padding:1px 7px;border-radius:4px;white-space:nowrap}
+.top-toggle{display:inline-grid;place-items:center;width:32px;height:32px;border:0;border-radius:4px;background:none;color:var(--ink2);cursor:pointer;flex:none}
+.top-toggle:hover{background:var(--nav-hover);color:var(--ink)}
+.top .top-search{margin:0 auto;flex:0 1 480px;width:480px;min-width:120px;display:block}
+.top .search{height:32px;padding:0 10px;background:var(--page);color:var(--ink);border:1px solid var(--base);border-radius:4px;font-size:13.5px}
+.top .search::placeholder{color:var(--muted)}
+.top .search:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-ring);background:var(--surface)}
+.menu-button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border:0;border-radius:4px;background:transparent;color:var(--ink2);cursor:pointer;font-size:13.5px;white-space:nowrap}
+.menu-button:hover,.menu.open>.menu-button{background:var(--nav-hover);color:var(--ink)}
+.menu-button.on{box-shadow:none;border-radius:4px}
+.top .menu-list{top:calc(100% + 4px);padding:4px;border-radius:6px;box-shadow:var(--shadow);border:1px solid var(--grid);background:var(--surface)}
+.top .menu-list a,.top .menu-list>button{display:flex;align-items:center;gap:8px;border-radius:4px;color:var(--ink);text-decoration:none;font-size:13.5px}
+.app-frame{display:grid;grid-template-columns:auto minmax(0,1fr);min-height:calc(100dvh - 48px)}
+.side{position:sticky;top:48px;align-self:start;display:flex;flex-direction:column;width:248px;height:calc(100dvh - 48px);overflow-y:auto;background:var(--nav);border-right:1px solid var(--grid);padding:8px;scrollbar-width:thin;transition:width .15s ease}
+.side-group{margin-bottom:2px}
+.side-head,.side-link{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:0 8px;border:0;border-radius:4px;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}
+.side-head svg,.side-link svg{flex:none;color:var(--ink2)}
+.side-head:hover,.side-link:hover,.side-sub a:hover{background:var(--nav-hover)}
+.side-head .chev{margin-left:auto;transition:transform .15s ease}
+.side-head[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.side-head .badge{margin-left:auto}
+.side-head .badge + .chev{margin-left:6px}
+.side-link.active{background:var(--accent-wash);color:var(--accent);font-weight:600}
+.side-link.active svg{color:var(--accent)}
+.side-sub{display:flex;flex-direction:column;gap:1px;margin:2px 0 6px 17px;padding-left:9px;border-left:1px solid var(--grid)}
+.side-sub a{display:block;padding:5px 8px;border-radius:4px;color:var(--ink2);font-size:13px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-sub a.active{background:var(--accent-wash);color:var(--accent);font-weight:600}
+.side-foot{margin-top:auto;padding-top:8px;border-top:1px solid var(--grid)}
+.side.tight{width:50px}
+.side.tight .side-head,.side.tight .side-link{justify-content:center;padding:0;position:relative}
+.side.tight .side-text,.side.tight .chev,.side.tight .side-sub{display:none}
+.side.tight .badge{position:absolute;top:0;right:0;margin:0;min-width:15px;height:15px;font-size:10px;padding:0 3px}
+.side-scrim{display:none}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:40px;padding:0 24px;background:var(--surface);border-bottom:1px solid var(--grid);font-size:12.5px;color:var(--ink2)}
+.crumbs a{color:var(--ink2);text-decoration:none}
+.crumbs a:hover{color:var(--accent);text-decoration:underline}
+.crumbs ol{display:flex;flex-wrap:wrap;align-items:center;gap:6px;list-style:none;margin:0;padding:0}
+.crumbs li{display:inline-flex;align-items:center;gap:6px}
+.crumbs li + li::before{content:"/";color:var(--base)}
+.crumbs [aria-current]{color:var(--ink);font-weight:500}
+.app-main{min-width:0}
+main{max-width:none;margin:0;padding:24px 24px 48px}
+
+/* Page titles and panels. */
+.head{margin-bottom:16px;gap:12px}
+.head h1{font-size:24px;font-weight:650;letter-spacing:-.018em;color:var(--ink)}
+.head .sub{font-size:13.5px;color:var(--ink2);margin-top:4px;font-weight:400}
+.grid{gap:16px}
+.card,.panel{background:var(--surface);border:1px solid var(--grid);border-radius:6px;padding:16px;box-shadow:0 1px 2px rgba(7,16,31,.04)}
+.card-head h2,.panel-title,.card h2{font-size:14.5px;font-weight:650;color:var(--ink)}
+.note{color:var(--muted)}
+.tile .label{font-size:13px;font-weight:500;color:var(--ink2)}
+.tile .value{font-size:28px;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+.tile .value small{color:var(--ink2)}
+.tile .delta{color:var(--muted);font-size:12.5px}
+
+/* Tables: a firm heading, even rows, a quiet hover. */
+table{font-size:13.5px}
+th{background:var(--surface);color:var(--ink);font-size:13px;font-weight:600;padding:8px 12px 8px 8px;border-bottom:1px solid var(--base)}
+td{padding:9px 12px 9px 8px;border-bottom:1px solid var(--grid);color:var(--ink)}
+tbody tr:hover td{background:var(--raise)}
+td a{color:var(--accent);font-weight:500}
+.events a,.card td a{color:var(--accent);font-weight:500}
+.dim{color:var(--ink2)}
+.mono,code,pre{font-family:"Roboto Mono",ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;font-size:12.5px;font-weight:400}
+
+/* Buttons: filled for the one main action, tinted for the rest. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:0 12px;border:0;border-radius:4px;background:var(--accent-wash);color:var(--accent);font-size:13.5px;font-weight:500;transition:background .09s ease,color .09s ease}
+.btn:hover{background:var(--accent-ring);color:var(--accent)}
+a.btn{display:inline-flex;color:var(--accent)}
+.btn.primary{background:var(--accent-solid);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--accent-solid-hover);color:#fff}
+.btn.danger{background:var(--danger-bg);color:var(--danger);border:0}
+.btn.danger:hover{background:var(--danger-line);color:var(--danger)}
+.btn.small{min-height:24px;padding:0 8px;font-size:12.5px;color:var(--accent)}
+.btn.small.primary{color:#fff}
+.btn.small.danger{color:var(--danger)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn-primary{min-height:40px;border-radius:4px;background:var(--accent-solid)}
+
+/* Form controls. Only the sign-in fields leave room for an icon. */
+.input{min-height:32px;padding:5px 10px;border:1px solid var(--base);border-radius:4px;background:var(--surface);color:var(--ink);font-size:13.5px}
+.input-wrap .input{min-height:40px;padding-left:38px}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-ring)}
+select.input{padding-right:6px}
+textarea.input{min-height:auto}
+.ipam-field>span,.field{color:var(--ink);font-size:12.5px;font-weight:600}
+
+/* Tabs underline, whichever kind of button they're made of. */
+.subtabs{gap:2px;margin-bottom:16px;border-bottom:1px solid var(--grid)}
+.subtabs button,.subtabs a{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--ink2);font-size:13.5px;font-weight:500;text-decoration:none;cursor:pointer}
+.subtabs button:hover,.subtabs a:hover{color:var(--ink)}
+.subtabs button[aria-pressed=true],.subtabs button[aria-current=page],.subtabs a[aria-current=page]{background:none;color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+
+/* Small things. */
+.badge{background:var(--critical);border-radius:4px}
+.sev i{width:14px;height:14px;font-size:10px}
+.sev.warning i{color:#3A2B00}
+.notice{border-radius:4px;border-left:3px solid var(--danger)}
+.meter{height:6px;border-radius:2px}
+.meter span{background:var(--accent);border-radius:2px}
+.ipam-chips a{border-radius:4px}
+.ipam-tag{border-radius:4px}
+.ipam-cell{border-radius:2px}
+.ipam-bar{border-radius:3px}
+.problem{border-radius:6px}
+.login{background:var(--page)}
+.login-card{border-radius:6px;border-color:var(--grid);box-shadow:var(--shadow)}
+.login-brand em{color:var(--accent)}
+
+@media (max-width:900px){
+  .top{height:auto;min-height:48px;flex-wrap:wrap;padding:6px 8px}
+  .top .top-search{order:5;flex:1 0 100%;width:auto;margin:0;display:block}
+  .brand-version{display:none}
+  .user-name{display:none}
+  .app-frame{display:block}
+  .side{position:fixed;top:0;left:0;z-index:40;width:280px;max-width:85vw;height:100dvh;transform:translateX(-100%);transition:transform .15s ease;box-shadow:var(--shadow)}
+  .side.open{transform:none}
+  .side.tight{width:280px}
+  .side.tight .side-head,.side.tight .side-link{justify-content:flex-start;padding:0 8px}
+  .side.tight .side-text{display:inline}
+  .side.tight .chev{display:block}
+  .side.tight .side-sub{display:flex}
+  .side.open + .side-scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(7,16,31,.45);border:0}
+  .crumbs{padding:6px 16px;min-height:0}
+  main{padding:16px}
+}
+@media (prefers-reduced-motion:reduce){.side,.side-head .chev,.btn{transition:none}}
+@media print{.side,.crumbs{display:none}.app-frame{display:block}}
+
+.tile.with-visual .value{white-space:nowrap}
+.tile.with-visual .value small{font-size:13px}
+.tile.with-visual{min-height:112px}
+.tile-visual:has(.spark){width:30%;max-width:130px}
+.card .problem{background:var(--surface)}
+.problem{border-color:var(--grid)}
 
