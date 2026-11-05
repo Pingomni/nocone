@@ -98,7 +98,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 }
 
 const CRUMB_NAMES: Record<string, string> = {
-  dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs',
+  dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', downtime: 'Downtime calendar',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
   paths: 'Path monitor', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields',
 }
@@ -216,7 +216,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
       <CommandPalette pages={[
         { label: 'Network overview', to: '/', group: 'Overview', keywords: 'home dashboard' }, { label: 'Dashboards', to: '/dashboard', group: 'Overview' },
         ...deviceItems.map(i => ({ label: i.label, to: i.to, group: 'Devices' })),
-        ...(canAddDevice ? [{ label: 'Add a device', to: '/devices/new', group: 'Devices', keywords: 'new create' }, { label: 'Discover devices', to: '/devices/discover', group: 'Devices', keywords: 'scan find' }, { label: 'Custom OIDs', to: '/devices/custom-oids', group: 'Devices', keywords: 'snmp oid graph custom' }] : []),
+        ...(canAddDevice ? [{ label: 'Add a device', to: '/devices/new', group: 'Devices', keywords: 'new create' }, { label: 'Discover devices', to: '/devices/discover', group: 'Devices', keywords: 'scan find' }, { label: 'Custom OIDs', to: '/devices/custom-oids', group: 'Devices', keywords: 'snmp oid graph custom' }, { label: 'Downtime calendar', to: '/reports/downtime', group: 'Reports', keywords: 'sla availability outage month' }] : []),
         { label: 'What needs attention', to: '/alerts', group: 'Alerts', keywords: 'alerts active problems' }, { label: 'Problems and resolved ones', to: '/problems', group: 'Alerts' }, { label: 'Alert rules', to: '/alerts/rules', group: 'Alerts', keywords: 'checkers' }, { label: 'Maintenance', to: '/maintenance', group: 'Alerts' }, { label: 'Logs', to: '/logs', group: 'Alerts', keywords: 'events syslog traps' },
         { label: 'Map', to: '/map', group: 'Network', keywords: 'topology' }, { label: 'Reports', to: '/reports', group: 'Network' },
         ...(user.scoped ? [] : [{ label: 'Path monitor', to: '/paths', group: 'Network', keywords: 'traceroute ping' }, ...ipamItems.map(i => ({ label: i.label, to: i.to, group: 'IPAM', keywords: 'ip address' }))]),

@@ -252,6 +252,7 @@ export function Reports({ isAdmin }: { isAdmin: boolean }) {
         <select className="btn" aria-label={kind === 'capacity' ? 'Days ahead' : 'Period'} value={days} onChange={e => setDays(e.target.value)}>
           {[7, 30, 90, 365].map(d => <option key={d} value={d}>{kind === 'capacity' ? `${d} days ahead` : `Last ${d} days`}</option>)}
         </select>
+        <Link className="btn" to="/reports/downtime">Downtime calendar</Link>
         <a className="btn" href={`/api/v1/reports/${kind}?days=${days}&format=csv`}>Download CSV</a>
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
       </div>

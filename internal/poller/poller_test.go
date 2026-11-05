@@ -184,6 +184,20 @@ func TestPollFromSimulatorToDatabase(t *testing.T) {
 	if strings.Contains(got.StatusReason, "127.0.0.1") || strings.Contains(got.StatusReason, "socket") {
 		t.Fatalf("raw network error shown to users: %q", got.StatusReason)
 	}
+	// Not polled in full, but still answering: availability counts it as reachable.
+	var lastUp, lastReachable *float64
+	for _, s := range writer.all() {
+		v := s.Value
+		switch s.Name {
+		case "nocone_device_up":
+			lastUp = &v
+		case "nocone_device_reachable":
+			lastReachable = &v
+		}
+	}
+	if lastUp == nil || *lastUp != 0 || lastReachable == nil || *lastReachable != 1 {
+		t.Fatalf("SNMP down: up %v, reachable %v", lastUp, lastReachable)
+	}
 	overview, err := store.GetOverview(ctx, user.TenantID)
 	if err != nil {
 		t.Fatal(err)
@@ -1630,5 +1644,13 @@ func TestCustomOIDsAreReadAndCanBeTried(t *testing.T) {
 	}
 	if err := store.DeleteCustomOID(ctx, user, "", conns.ID); !errors.Is(err, device.ErrOIDNotFound) {
 		t.Fatalf("second delete: %v", err)
+	}
+}
+
+func TestReachableCountsAnAnswerToPing(t *testing.T) {
+	for status, want := range map[string]float64{"snmp_down": 1, "down": 0, "": 0} {
+		if got := reachable(status); got != want {
+			t.Errorf("%q: %v", status, got)
+		}
 	}
 }

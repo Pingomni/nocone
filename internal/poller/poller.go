@@ -290,7 +290,7 @@ func (p *Poller) isStale(ctx context.Context, job Job, at time.Time) (bool, erro
 func (p *Poller) backfill(ctx context.Context, job Job, result Result) error {
 	if result.Data == nil {
 		labels := map[string]string{"tenant": job.TenantID, "device": job.ID}
-		return p.writer.Write(ctx, []metrics.Sample{{Name: "nocone_device_up", Labels: labels, Value: 0, At: result.At}})
+		return p.writer.Write(ctx, []metrics.Sample{{Name: "nocone_device_up", Labels: labels, Value: 0, At: result.At}, {Name: "nocone_device_reachable", Labels: labels, Value: reachable(result.Status), At: result.At}})
 	}
 	ids := map[int]string{}
 	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
@@ -989,6 +989,7 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 	device := map[string]string{"tenant": job.TenantID, "device": job.ID}
 	samples := []metrics.Sample{
 		{Name: "nocone_device_up", Labels: device, Value: 1, At: at},
+		{Name: "nocone_device_reachable", Labels: device, Value: 1, At: at},
 		{Name: "nocone_device_poll_seconds", Labels: device, Value: took.Seconds(), At: at},
 		{Name: "nocone_device_uptime_seconds", Labels: device, Value: float64(data.UptimeSec), At: at},
 	}
@@ -1239,10 +1240,19 @@ func (p *Poller) setFailed(ctx context.Context, job Job, status, severity, event
 		return fmt.Errorf("record down: %w", err)
 	}
 	labels := map[string]string{"tenant": job.TenantID, "device": job.ID}
-	if err := p.writer.Write(ctx, []metrics.Sample{{Name: "nocone_device_up", Labels: labels, Value: 0, At: now}}); err != nil {
+	if err := p.writer.Write(ctx, []metrics.Sample{{Name: "nocone_device_up", Labels: labels, Value: 0, At: now}, {Name: "nocone_device_reachable", Labels: labels, Value: reachable(status), At: now}}); err != nil {
 		slog.Error("write metrics", "device", job.ID, "error", err)
 	}
 	return nil
+}
+
+// reachable is 1 for a device that answers, even if only to ping, as availability and SLAs count
+// it. nocone_device_up is stricter: it's 1 only when the device was polled in full.
+func reachable(status string) float64 {
+	if status == "snmp_down" {
+		return 1
+	}
+	return 0
 }
 
 // Test checks that a device answers with the given credentials, before it is saved.

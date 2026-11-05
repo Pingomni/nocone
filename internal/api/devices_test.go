@@ -683,3 +683,98 @@ func TestGroupsByRuleFollowTheirDevices(t *testing.T) {
 		t.Fatalf("by hand, after a refresh: %+v %v", after, err)
 	}
 }
+
+func TestDowntimeCalendarSplitsOutagesIntoLocalDays(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	admin := loginAs(t, srv.URL, "admin")
+	res := post(t, srv.URL+"/api/v1/devices", `{"host":"192.0.2.51","display_name":"igw-test","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, admin)
+	var d struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&d); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		var tenant, portID, ruleID string
+		// Monitored since the middle of February.
+		if err := tx.QueryRow(ctx, `UPDATE devices SET created_at = '2026-02-15Z' WHERE id = $1 RETURNING tenant_id::text`, d.ID).Scan(&tenant); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name, alias, speed_bps, admin_up, oper_up) VALUES ($1, $2, 1, 'ether1', 'Cust: Bank', 1000000000, true, true) RETURNING id::text`, tenant, d.ID).Scan(&portID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO alert_rules (tenant_id, name, kind, for_seconds, severity) VALUES ($1, 'Described port down', 'port_down', 60, 'serious') RETURNING id::text`, tenant).Scan(&ruleID); err != nil {
+			return err
+		}
+		// Down from 23:30 to 00:45 Tirana time (UTC+1 in March before the clocks change), across
+		// midnight, then another 10 minutes later that day. One spell in February only touches March.
+		_, err := tx.Exec(ctx, `INSERT INTO alerts (tenant_id, rule_id, device_id, entity_key, state, severity, message, started_at, fired_at, resolved_at) VALUES
+			($1, $2, $3, $4, 'resolved', 'serious', 'x', '2026-03-09 22:30Z', '2026-03-09 22:31Z', '2026-03-09 23:45Z'),
+			($1, $2, $3, $4, 'resolved', 'serious', 'x', '2026-03-10 10:00Z', '2026-03-10 10:01Z', '2026-03-10 10:10Z'),
+			($1, $2, $3, $4, 'resolved', 'serious', 'x', '2026-02-28 22:00Z', '2026-02-28 22:01Z', '2026-02-28 23:30Z')`, tenant, ruleID, d.ID, portID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cal struct {
+		Days  []string `json:"days"`
+		Links []struct {
+			Name        string  `json:"name"`
+			Detail      string  `json:"detail"`
+			DownMinutes float64 `json:"down_minutes"`
+			Outages     int     `json:"outages"`
+			Days        []struct {
+				DownMinutes float64 `json:"down_minutes"`
+			} `json:"days"`
+		} `json:"links"`
+		Devices []struct {
+			Name string `json:"name"`
+		} `json:"devices"`
+		LinksWatched int `json:"links_watched"`
+	}
+	res = get(t, srv.URL+"/api/v1/reports/downtime?month=2026-03&tz=Europe/Tirane", admin)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("calendar: %d %s", res.StatusCode, readAll(t, res))
+	}
+	if err := json.NewDecoder(res.Body).Decode(&cal); err != nil {
+		t.Fatal(err)
+	}
+	if len(cal.Days) != 31 || cal.Days[0] != "2026-03-01" || len(cal.Devices) != 1 || cal.LinksWatched != 1 {
+		t.Fatalf("shape: %d days from %v, %d devices, %d watched", len(cal.Days), cal.Days[0], len(cal.Devices), cal.LinksWatched)
+	}
+	if len(cal.Links) != 1 {
+		t.Fatalf("links: %+v", cal.Links)
+	}
+	link := cal.Links[0]
+	near := func(a, b float64) bool { return a > b-0.01 && a < b+0.01 }
+	// 1 March gets the 30 minutes after midnight of the February spell; 9 March 30 minutes, 10 March 45 + 10.
+	if !near(link.Days[0].DownMinutes, 30) || !near(link.Days[8].DownMinutes, 30) || !near(link.Days[9].DownMinutes, 55) || !near(link.DownMinutes, 115) || link.Outages != 3 {
+		t.Fatalf("days: 1st %v, 9th %v, 10th %v, total %v, outages %d", link.Days[0].DownMinutes, link.Days[8].DownMinutes, link.Days[9].DownMinutes, link.DownMinutes, link.Outages)
+	}
+	if !strings.Contains(link.Name, "igw-test ether1") || link.Detail != "Cust: Bank" {
+		t.Errorf("names: %q %q", link.Name, link.Detail)
+	}
+	// Before its device was added, a link has no data rather than being up.
+	res = get(t, srv.URL+"/api/v1/reports/downtime?month=2026-02&tz=Europe/Tirane", admin)
+	var feb struct {
+		Links []struct {
+			Days []struct {
+				Availability *float64 `json:"availability"`
+			} `json:"days"`
+		} `json:"links"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&feb); err != nil || len(feb.Links) != 1 {
+		t.Fatalf("february: %+v %v", feb, err)
+	}
+	if feb.Links[0].Days[0].Availability != nil || feb.Links[0].Days[20].Availability == nil {
+		t.Errorf("february days: 1st %v, 21st %v", feb.Links[0].Days[0].Availability, feb.Links[0].Days[20].Availability)
+	}
+	for _, bad := range []string{"2026-13", "nonsense", "2999-01"} {
+		if res := get(t, srv.URL+"/api/v1/reports/downtime?month="+bad, admin); res.StatusCode != http.StatusBadRequest {
+			t.Errorf("month %s: %d", bad, res.StatusCode)
+		}
+	}
+}

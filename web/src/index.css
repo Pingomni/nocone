@@ -1366,3 +1366,32 @@ a.combo-text{color:inherit;text-decoration:none}
 .group-preview{display:flex;flex-direction:column;gap:6px;width:100%;padding:10px 12px;border:1px dashed var(--ring);border-radius:8px;min-height:20px;font-size:13px}
 .group-preview-list{display:flex;flex-wrap:wrap;gap:6px}
 .group-find{max-width:280px;margin-bottom:8px;grid-column:1 / -1}
+
+/* Downtime calendar */
+.dt-summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;margin:0 0 14px;font-size:13.5px}
+.dt-legend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--ink2);font-size:12px}
+.dt-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-left:8px}
+.dt-legend i:first-child{margin-left:0}
+.dt-card{margin-bottom:14px}
+.dt-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.dt-head h2{margin:0;font-size:15px}
+.dt-note{margin:10px 0 0;font-size:12.5px}
+.dt-month{min-width:150px;font-weight:600}
+.dt-wrap{overflow-x:auto}
+.dt-grid{border-collapse:separate;border-spacing:2px;font-size:12.5px;min-width:100%}
+.dt-grid th,.dt-grid td{padding:0}
+.dt-grid thead th{font-weight:500;color:var(--ink2);font-size:11px;padding:0 0 4px;text-align:center}
+.dt-grid thead th.weekend{color:var(--muted)}
+.dt-grid thead th.today{color:var(--ink);font-weight:700}
+.dt-grid .dt-name{position:sticky;left:0;z-index:1;background:var(--surface);text-align:left;padding:3px 12px 3px 0;min-width:180px;max-width:280px;font-weight:500}
+.dt-grid .dt-name a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-grid .dt-name small{display:block;font-size:11px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-grid td.num,.dt-grid th.num{padding:0 0 0 12px;text-align:right}
+.dt-cell{width:22px;min-width:16px;height:22px;border-radius:4px;background:var(--track)}
+.dt-cell.ok{background:color-mix(in srgb,var(--good) 55%,transparent)}
+.dt-cell.blip{background:var(--warning)}
+.dt-cell.short{background:var(--serious)}
+.dt-cell.long{background:var(--critical)}
+.dt-cell.none{background:var(--track);opacity:.6}
+.dt-cell.future{background:transparent;border:1px dashed var(--grid)}
+@media print{.dt-wrap{overflow:visible}.dt-cell{print-color-adjust:exact;-webkit-print-color-adjust:exact}}

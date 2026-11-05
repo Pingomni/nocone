@@ -147,6 +147,8 @@ paths:
     post: {summary: Trace a path now, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /traces/{traceID}/series:
     get: {summary: One hop's latency and loss over time, responses: {'200': {description: Success}}}
+  /reports/downtime:
+    get: {summary: "A month of downtime a day at a time, for devices and described links. month is 2026-11 and tz a time zone such as Europe/Tirane", responses: {'200': {description: Success}, '400': {description: Refused}}}
   /custom-oids:
     get: {summary: "Custom OIDs, each with the devices it's read from", responses: {'200': {description: Success}}}
     post: {summary: "Add a custom OID and choose its devices. The OID must be numeric", responses: {'200': {description: Success}, '400': {description: Refused}}}
