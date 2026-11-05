@@ -99,7 +99,7 @@ export function Search() {
                 {results.data.map((r, i) => (
                   <tr key={`${r.device_id}-${i}`}>
                     <td className="dim nw">{r.type.charAt(0).toUpperCase() + r.type.slice(1)}</td>
-                    <td><Link to={`/devices/${r.device_id}`}>{r.title}</Link></td>
+                    <td><Link to={r.link || `/devices/${r.device_id}`}>{r.title}</Link></td>
                     <td className="dim">{r.detail}</td>
                   </tr>
                 ))}

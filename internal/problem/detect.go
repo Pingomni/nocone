@@ -77,6 +77,16 @@ type alertFlap struct {
 	Count                           int
 }
 
+type fullSubnet struct {
+	CIDR, Description    string
+	Used, Capacity, Warn int
+}
+
+type addressConflict struct {
+	Address string
+	Seen    []string
+}
+
 // Snapshot is everything the checks look at, read once so that they all agree.
 type Snapshot struct {
 	Devices    []deviceData
@@ -84,6 +94,9 @@ type Snapshot struct {
 	Events     []eventData
 	Entities   []entityData
 	AlertFlaps []alertFlap
+	// From the address plan, which isn't about any one device.
+	FullSubnets []fullSubnet
+	Conflicts   []addressConflict
 }
 
 // Analyse finds problems in a snapshot. Whole-network checks only make sense when it holds every device.
@@ -431,6 +444,26 @@ func networkFindings(s Snapshot, events map[string][]eventData, now time.Time) (
 			Cause:    "Links failing on several devices at once points to a shared fault, such as a fibre cut, a power problem at a site, or a failed device between them.",
 			Advice:   "Check what connects these devices, and the site they share.",
 			Evidence: hit})
+	}
+	if len(s.FullSubnets) > 0 {
+		lines := []string{}
+		for _, n := range s.FullSubnets {
+			lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s: %d of %d used, warning at %d%% %s", n.CIDR, n.Used, n.Capacity, n.Warn, n.Description)))
+		}
+		out = append(out, Finding{Key: "ipam_full", Kind: "ipam_full", Severity: "warning",
+			Title:  plural(len(lines), "subnet is", "subnets are") + " running out of addresses",
+			Cause:  "These subnets have passed their warning level in the address plan. New hosts may fail to get an address.",
+			Advice: "Reclaim addresses that are no longer used, or add more space.", Evidence: lines})
+	}
+	if len(s.Conflicts) > 0 {
+		lines := []string{}
+		for _, c := range s.Conflicts {
+			lines = append(lines, c.Address+": "+strings.Join(c.Seen, ", "))
+		}
+		out = append(out, Finding{Key: "ipam_conflict", Kind: "ipam_conflict", Severity: "warning", Hold: 30 * time.Minute,
+			Title:  plural(len(lines), "address appears", "addresses appear") + " with different hardware on different devices",
+			Cause:  "Devices see the same IP address on different MAC addresses. That may be a real conflict, or the same address used in two separate networks.",
+			Advice: "Check whether these are one network. If they're separate, this can be ignored by keeping them in separate VRFs in the address plan.", Evidence: lines})
 	}
 	var expected, current float64
 	counted := 0

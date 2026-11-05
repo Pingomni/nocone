@@ -24,6 +24,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/buildinfo"
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
@@ -49,6 +50,8 @@ const (
 
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
+	// ipamProbe replaces the real ping when testing subnet scans.
+	ipamProbe ipam.Prober
 	auth          *auth.Service
 	devices       *device.Store
 	metrics       *metrics.Client
@@ -159,6 +162,7 @@ func (s *Server) Handler() http.Handler {
 			s.alertRoutes(r)
 			s.billRoutes(r)
 			s.problemRoutes(r)
+			s.ipamRoutes(r)
 			s.dashboardRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {

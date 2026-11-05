@@ -130,6 +130,58 @@ export interface Overview {
   events: DeviceEvent[]
 }
 
+export interface IpamSection { id: string; name: string; description: string; subnets: number }
+export interface IpamVRF { id: string; name: string; rd: string; description: string; source: string; subnets: number }
+export interface IpamVLAN { id: string; number: number; name: string; description: string; source: string; subnets: number; devices: number }
+export interface IpamSubnet {
+  id: string
+  section_id: string
+  section_name: string
+  vrf_id: string | null
+  vrf_name: string
+  vlan_id: string | null
+  vlan_number: number | null
+  vlan_name: string
+  cidr: string
+  description: string
+  location: string
+  threshold: number
+  scan: boolean
+  source: string
+  parent_id: string | null
+  used: number
+  capacity: string
+  percent: number
+  scanning: boolean
+  last_scan_at: string | null
+  last_scan_alive: number | null
+}
+export interface IpamAddress {
+  id: string
+  subnet_id: string
+  address: string
+  state: string
+  hostname: string
+  description: string
+  owner: string
+  mac: string
+  device_id: string | null
+  device_name: string
+  port: string
+  seen_on: string
+  source: string
+  last_seen: string | null
+}
+export interface IpamSubnetDetail extends IpamSubnet {
+  addresses: IpamAddress[]
+  children: IpamSubnet[]
+  free: { first: string; last: string; count: string }[]
+  next_free: string
+  truncated: boolean
+}
+export interface IpamChange { at: string; actor: string; action: string; target: string }
+export interface IpamImportResult { added: number; skipped: number; errors: string[] }
+
 export interface Problem {
   id: string
   device_id: string | null
@@ -345,6 +397,7 @@ export interface SearchResult {
   title: string
   detail: string
   device_id: string
+  link: string
 }
 
 export interface Topology {

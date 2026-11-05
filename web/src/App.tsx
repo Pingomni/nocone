@@ -18,6 +18,7 @@ import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { CheckerDetail, CheckerEditor } from './pages/AlertCheckers'
 import { BillDetail, BillForm, Bills } from './pages/Bills'
+import { IpamCalculator, IpamImport, IpamSubnetPage, IpamSubnets, IpamVlans, IpamVrfs } from './pages/Ipam'
 import { Problems } from './pages/Problems'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
@@ -91,6 +92,12 @@ export default function App() {
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/log" element={<AlertLogPage isAdmin={isAdmin} />} />
+        <Route path="/ipam" element={<IpamSubnets canWrite={can('ipam.manage')} />} />
+        <Route path="/ipam/subnets/:id" element={<IpamSubnetPage canWrite={can('ipam.manage')} />} />
+        <Route path="/ipam/vlans" element={<IpamVlans canWrite={can('ipam.manage')} />} />
+        <Route path="/ipam/vrfs" element={<IpamVrfs canWrite={can('ipam.manage')} />} />
+        <Route path="/ipam/calculator" element={<IpamCalculator />} />
+        <Route path="/ipam/import" element={can('ipam.manage') ? <IpamImport /> : <Navigate to="/ipam" replace />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />

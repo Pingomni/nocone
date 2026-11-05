@@ -58,6 +58,50 @@ paths:
     get: {summary: "Problems found on one device", responses: {'200': {description: Success}}}
   /devices/{id}/problems/scan:
     post: {summary: "Check one device now", responses: {'200': {description: What the check found}, '404': {description: No such device}}}
+  /ipam/sections:
+    get: {summary: Sections of the address plan, responses: {'200': {description: Success}}}
+    post: {summary: Add a section, responses: {'200': {description: Success}}}
+  /ipam/sections/{itemID}:
+    put: {summary: Change a section, responses: {'200': {description: Success}}}
+    delete: {summary: Delete an empty section, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/vrfs:
+    get: {summary: VRFs, responses: {'200': {description: Success}}}
+    post: {summary: Add a VRF, responses: {'200': {description: Success}}}
+  /ipam/vrfs/{itemID}:
+    put: {summary: Change a VRF, responses: {'200': {description: Success}}}
+    delete: {summary: Delete a VRF. Its subnets stay, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/vlans:
+    get: {summary: VLANs, responses: {'200': {description: Success}}}
+    post: {summary: Add a VLAN, responses: {'200': {description: Success}}}
+  /ipam/vlans/{itemID}:
+    put: {summary: Change a VLAN, responses: {'200': {description: Success}}}
+    delete: {summary: Delete a VLAN. Its subnets stay, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/subnets:
+    get: {summary: Every subnet with its use, responses: {'200': {description: Success}}}
+    post: {summary: Add a subnet, responses: {'200': {description: Success}}}
+  /ipam/subnets/{itemID}:
+    get: {summary: A subnet with its addresses and free space, responses: {'200': {description: Success}}}
+    put: {summary: Change a subnet's details, responses: {'204': {description: Success}, '404': {description: Not found}}}
+    delete: {summary: Delete a subnet, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/subnets/{itemID}/changes:
+    get: {summary: Who changed what in a subnet, responses: {'200': {description: Success}}}
+  /ipam/subnets/{itemID}/export.csv:
+    get: {summary: A subnet's addresses as CSV, responses: {'200': {description: Success}}}
+  /ipam/subnets/{itemID}/scan:
+    post: {summary: Ping every address in a subnet now, responses: {'202': {description: Started}, '409': {description: Already running}}}
+  /ipam/subnets/{itemID}/next:
+    post: {summary: Reserve the first free address, responses: {'200': {description: Success}}}
+  /ipam/export.csv:
+    get: {summary: Every subnet as CSV, responses: {'200': {description: Success}}}
+  /ipam/addresses:
+    post: {summary: Record an address, responses: {'200': {description: Success}}}
+  /ipam/addresses/{itemID}:
+    put: {summary: Change what's recorded about an address, responses: {'204': {description: Success}, '404': {description: Not found}}}
+    delete: {summary: Delete an address, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/import:
+    post: {summary: Import subnets or addresses from CSV text, responses: {'200': {description: Success}}}
+  /ipam/discover:
+    post: {summary: Update the plan from what devices report, now, responses: {'200': {description: Success}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}

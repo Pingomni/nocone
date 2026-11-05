@@ -251,6 +251,8 @@ type SearchResult struct {
 	Title    string `json:"title"`
 	Detail   string `json:"detail"`
 	DeviceID string `json:"device_id"`
+	// Link is where it opens, when that is not a device.
+	Link string `json:"link"`
 }
 
 // Search looks across devices, ports and collected data such as IP and MAC addresses.
@@ -262,21 +264,27 @@ func (s *Store) Search(ctx context.Context, tenantID, query string) ([]SearchRes
 	}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			(SELECT 'device', COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host || ' ' || d.sys_descr, d.id::text
+			(SELECT 'device', COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host || ' ' || d.sys_descr, d.id::text, ''
 			 FROM devices d WHERE d.display_name ILIKE $1 OR d.sys_name ILIKE $1 OR d.host ILIKE $1 OR d.sys_descr ILIKE $1 OR d.sys_location ILIKE $1 LIMIT 20)
 			UNION ALL
-			(SELECT 'port', p.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) || ' ' || p.alias, d.id::text
+			(SELECT 'port', p.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) || ' ' || p.alias, d.id::text, ''
 			 FROM ports p JOIN devices d ON d.id = p.device_id WHERE p.name ILIKE $1 OR p.alias ILIKE $1 LIMIT 20)
 			UNION ALL
-			(SELECT replace(e.kind, '_', ' '), e.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.id::text
-			 FROM entities e JOIN devices d ON d.id = e.device_id WHERE e.name ILIKE $1 OR e.attrs::text ILIKE $1 LIMIT 30)`, pattern)
+			(SELECT replace(e.kind, '_', ' '), e.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.id::text, ''
+			 FROM entities e JOIN devices d ON d.id = e.device_id WHERE e.name ILIKE $1 OR e.attrs::text ILIKE $1 LIMIT 30)
+			UNION ALL
+			(SELECT 'subnet', n.cidr::text, n.description, '', '/ipam/subnets/' || n.id::text
+			 FROM ipam_subnets n WHERE n.cidr::text ILIKE $1 OR n.description ILIKE $1 OR n.location ILIKE $1 LIMIT 20)
+			UNION ALL
+			(SELECT 'address plan', host(a.address), concat_ws(' ', NULLIF(a.hostname, ''), NULLIF(a.description, ''), NULLIF(a.owner, ''), NULLIF(a.mac, '')), '', '/ipam/subnets/' || a.subnet_id::text
+			 FROM ipam_addresses a WHERE host(a.address) ILIKE $1 OR a.hostname ILIKE $1 OR a.description ILIKE $1 OR a.owner ILIKE $1 OR a.mac ILIKE $1 LIMIT 30)`, pattern)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r SearchResult
-			if err := rows.Scan(&r.Type, &r.Title, &r.Detail, &r.DeviceID); err != nil {
+			if err := rows.Scan(&r.Type, &r.Title, &r.Detail, &r.DeviceID, &r.Link); err != nil {
 				return err
 			}
 			out = append(out, r)

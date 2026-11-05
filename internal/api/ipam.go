@@ -1,0 +1,263 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/ipam"
+	"github.com/Pingomni/nocone/internal/poller"
+)
+
+func (s *Server) ipamRoutes(r chi.Router) {
+	r.Route("/ipam", func(r chi.Router) {
+		// An address plan describes the whole network, so it's for users who can see the whole network.
+		r.Use(requireUnscoped)
+		manage := requirePermission(auth.PermIPAMManage)
+		r.Get("/sections", s.handleIPAMSections)
+		r.With(manage).Post("/sections", s.handleSaveIPAMSection)
+		r.With(manage, validParam("itemID")).Put("/sections/{itemID}", s.handleSaveIPAMSection)
+		r.With(manage, validParam("itemID")).Delete("/sections/{itemID}", s.handleDeleteIPAMSection)
+		r.Get("/vrfs", s.handleIPAMVRFs)
+		r.With(manage).Post("/vrfs", s.handleSaveIPAMVRF)
+		r.With(manage, validParam("itemID")).Put("/vrfs/{itemID}", s.handleSaveIPAMVRF)
+		r.With(manage, validParam("itemID")).Delete("/vrfs/{itemID}", s.handleDeleteIPAMVRF)
+		r.Get("/vlans", s.handleIPAMVLANs)
+		r.With(manage).Post("/vlans", s.handleSaveIPAMVLAN)
+		r.With(manage, validParam("itemID")).Put("/vlans/{itemID}", s.handleSaveIPAMVLAN)
+		r.With(manage, validParam("itemID")).Delete("/vlans/{itemID}", s.handleDeleteIPAMVLAN)
+		r.Get("/subnets", s.handleIPAMSubnets)
+		r.With(manage).Post("/subnets", s.handleAddIPAMSubnet)
+		r.Get("/export.csv", s.handleIPAMExport)
+		r.With(validParam("itemID")).Get("/subnets/{itemID}", s.handleGetIPAMSubnet)
+		r.With(validParam("itemID")).Get("/subnets/{itemID}/changes", s.handleIPAMChanges)
+		r.With(validParam("itemID")).Get("/subnets/{itemID}/export.csv", s.handleIPAMExport)
+		r.With(manage, validParam("itemID")).Put("/subnets/{itemID}", s.handleUpdateIPAMSubnet)
+		r.With(manage, validParam("itemID")).Delete("/subnets/{itemID}", s.handleDeleteIPAMSubnet)
+		r.With(manage, validParam("itemID")).Post("/subnets/{itemID}/scan", s.handleScanIPAMSubnet)
+		r.With(manage, validParam("itemID")).Post("/subnets/{itemID}/next", s.handleIPAMNext)
+		r.With(manage).Post("/addresses", s.handleAddIPAMAddress)
+		r.With(manage, validParam("itemID")).Put("/addresses/{itemID}", s.handleUpdateIPAMAddress)
+		r.With(manage, validParam("itemID")).Delete("/addresses/{itemID}", s.handleDeleteIPAMAddress)
+		r.With(manage).Post("/import", s.handleIPAMImport)
+		r.With(manage).Post("/discover", s.handleIPAMDiscover)
+	})
+}
+
+func (s *Server) ipamStore() *ipam.Store { return ipam.NewStore(s.dbPool()) }
+
+func ipamActor(r *http.Request) ipam.Actor {
+	return ipam.Actor{User: userFrom(r.Context()), IP: clientOf(r).IP}
+}
+
+func (s *Server) ipamError(w http.ResponseWriter, action string, err error) {
+	var form auth.FormError
+	switch {
+	case errors.Is(err, ipam.ErrNotFound):
+		writeError(w, http.StatusNotFound, "That no longer exists.")
+	case errors.Is(err, ipam.ErrScanRunning):
+		writeError(w, http.StatusConflict, "A scan of this subnet is already running.")
+	case errors.As(err, &form):
+		writeError(w, http.StatusBadRequest, form.Error())
+	default:
+		s.fail(w, action, err)
+	}
+}
+
+// ipamReply sends a list or a thing, or says what went wrong.
+func ipamReply[T any](s *Server, w http.ResponseWriter, action string, value T, err error) {
+	if err != nil {
+		s.ipamError(w, action, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, value)
+}
+
+func (s *Server) ipamSaved(w http.ResponseWriter, action, id string, err error) {
+	if err != nil {
+		s.ipamError(w, action, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (s *Server) ipamDone(w http.ResponseWriter, action string, err error) {
+	if err != nil {
+		s.ipamError(w, action, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleIPAMSections(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().Sections(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list sections", list, err)
+}
+
+func (s *Server) handleSaveIPAMSection(w http.ResponseWriter, r *http.Request) {
+	var in ipam.Section
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().SaveSection(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in)
+	s.ipamSaved(w, "save section", id, err)
+}
+
+func (s *Server) handleDeleteIPAMSection(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete section", s.ipamStore().DeleteSection(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMVRFs(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().VRFs(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list VRFs", list, err)
+}
+
+func (s *Server) handleSaveIPAMVRF(w http.ResponseWriter, r *http.Request) {
+	var in ipam.VRF
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().SaveVRF(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in)
+	s.ipamSaved(w, "save VRF", id, err)
+}
+
+func (s *Server) handleDeleteIPAMVRF(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete VRF", s.ipamStore().DeleteVRF(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMVLANs(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().VLANs(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list VLANs", list, err)
+}
+
+func (s *Server) handleSaveIPAMVLAN(w http.ResponseWriter, r *http.Request) {
+	var in ipam.VLAN
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().SaveVLAN(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in)
+	s.ipamSaved(w, "save VLAN", id, err)
+}
+
+func (s *Server) handleDeleteIPAMVLAN(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete VLAN", s.ipamStore().DeleteVLAN(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMSubnets(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().Subnets(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list subnets", list, err)
+}
+
+func (s *Server) handleAddIPAMSubnet(w http.ResponseWriter, r *http.Request) {
+	var in ipam.SubnetInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().AddSubnet(r.Context(), ipamActor(r), in)
+	s.ipamSaved(w, "add subnet", id, err)
+}
+
+func (s *Server) handleGetIPAMSubnet(w http.ResponseWriter, r *http.Request) {
+	detail, err := s.ipamStore().GetSubnet(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "itemID"))
+	ipamReply(s, w, "read subnet", detail, err)
+}
+
+func (s *Server) handleIPAMChanges(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().Changes(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "itemID"))
+	ipamReply(s, w, "read changes", list, err)
+}
+
+func (s *Server) handleIPAMExport(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="nocone-ipam.csv"`)
+	if err := s.ipamStore().WriteCSV(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "itemID"), w); err != nil {
+		slog.Error("export address plan", "error", err)
+	}
+}
+
+func (s *Server) handleUpdateIPAMSubnet(w http.ResponseWriter, r *http.Request) {
+	var in ipam.SubnetInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	s.ipamDone(w, "change subnet", s.ipamStore().UpdateSubnet(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in))
+}
+
+func (s *Server) handleDeleteIPAMSubnet(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete subnet", s.ipamStore().DeleteSubnet(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleScanIPAMSubnet(w http.ResponseWriter, r *http.Request) {
+	store, tenant, id := s.ipamStore(), userFrom(r.Context()).TenantID, chi.URLParam(r, "itemID")
+	prefix, err := store.StartScan(r.Context(), tenant, id)
+	if err != nil {
+		s.ipamError(w, "start scan", err)
+		return
+	}
+	probe := s.ipamProbe
+	if probe == nil {
+		probe = poller.Probe
+	}
+	// It outlives this request, and StartScan has claimed the subnet.
+	go func() {
+		if err := store.RunScan(context.Background(), tenant, id, prefix, probe); err != nil {
+			slog.Error("scan subnet", "subnet", id, "error", err)
+		}
+	}()
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) handleIPAMNext(w http.ResponseWriter, r *http.Request) {
+	var in ipam.AddressInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	in.SubnetID = chi.URLParam(r, "itemID")
+	address, err := s.ipamStore().ReserveNext(r.Context(), ipamActor(r), in)
+	if err != nil {
+		s.ipamError(w, "reserve address", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"address": address})
+}
+
+func (s *Server) handleAddIPAMAddress(w http.ResponseWriter, r *http.Request) {
+	var in ipam.AddressInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().AddAddress(r.Context(), ipamActor(r), in)
+	s.ipamSaved(w, "add address", id, err)
+}
+
+func (s *Server) handleUpdateIPAMAddress(w http.ResponseWriter, r *http.Request) {
+	var in ipam.AddressInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	s.ipamDone(w, "change address", s.ipamStore().UpdateAddress(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in))
+}
+
+func (s *Server) handleDeleteIPAMAddress(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete address", s.ipamStore().DeleteAddress(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMImport(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CSV string `json:"csv"`
+	}
+	if !decodeLargeJSON(w, r, &in) {
+		return
+	}
+	result, err := s.ipamStore().Import(r.Context(), ipamActor(r), in.CSV)
+	ipamReply(s, w, "import", result, err)
+}
+
+func (s *Server) handleIPAMDiscover(w http.ResponseWriter, r *http.Request) {
+	result, err := s.ipamStore().Discover(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "discover addresses", result, err)
+}

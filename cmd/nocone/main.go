@@ -38,6 +38,7 @@ import (
 	"github.com/Pingomni/nocone/internal/housekeeping"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/problem"
 	"github.com/Pingomni/nocone/internal/profile"
@@ -233,6 +234,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
 	start(cfg.Roles["alerts"], func() { billing.NewWorker(pool, metricsClient).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { problem.Run(ctx, pool) })
+	start(cfg.Roles["alerts"], func() { ipam.Run(ctx, pool, poller.Probe) })
 	start(cfg.Roles["checks"], func() { checker.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
 	var syslogManager *ingest.Manager
