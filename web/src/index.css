@@ -369,7 +369,7 @@ select.btn{appearance:auto}
   .device-layout>.device-col:nth-child(3){grid-column:2;grid-row:2}
   .device-layout>.device-col:first-child{grid-row:1 / span 2}
 }
-@media (max-width:860px){
+@media (max-width:600px){
   .device-layout{grid-template-columns:minmax(0,1fr)}
   .device-layout>.device-col{grid-column:auto!important;grid-row:auto!important}
   .log li{grid-template-columns:64px minmax(0,1fr)}
@@ -1329,3 +1329,15 @@ a.combo-text{color:inherit;text-decoration:none}
 .sev-count i{width:7px;height:7px;border-radius:50%;background:var(--warning)}
 .sev-count.critical i{background:var(--critical)}
 .sev-count.serious i{background:var(--serious)}
+
+/* An open foldable or small tablet: the device page keeps two columns, a little narrower. */
+@media (min-width:601px) and (max-width:860px){
+  .device-layout{grid-template-columns:minmax(250px,300px) minmax(0,1fr)}
+  .device-summary{flex-wrap:wrap}
+}
+/* A dual-screen device spanning both screens: keep content off the hinge. */
+@media (horizontal-viewport-segments:2){
+  .device-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 16px)}
+  .device-layout>.device-col:first-child{grid-row:1 / span 2}
+  .device-layout>.device-col:nth-child(3){grid-column:2;grid-row:2}
+}

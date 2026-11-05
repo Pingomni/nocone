@@ -107,10 +107,27 @@ export function AddWidget({ onAdd, onClose, title = 'Add a widget' }: { onAdd: (
 export function ModuleGrid({ placed, hidden = [], range, editing, dense, onChange, onSettings }: { placed: Placed[]; hidden?: string[]; range: Range; editing: boolean; dense?: boolean; onChange: (next: Placed[]) => void; onSettings: (id: string) => void }) {
   const { width, containerRef, mounted } = useContainerWidth()
   const narrow = width > 0 && width < 900
+  // An open foldable or a small tablet: wide enough for two modules side by side, not for the
+  // desktop arrangement. A phone, or a folded one, gets a single column.
+  const twoColumns = narrow && width >= 560
   const showing = placed.filter(p => !hidden.includes(p.widget))
   const stacked = [...showing].sort((a, b) => a.y - b.y || a.x - b.x)
   let next = 0
-  const layout: Layout = narrow
+  const columns = [0, 0]
+  const layout: Layout = twoColumns
+    ? stacked.map(p => {
+        // Wide modules keep the whole width; the rest fill whichever column is shorter, in reading order.
+        if (p.w >= 5) {
+          const y = Math.max(...columns)
+          columns[0] = columns[1] = y + p.h
+          return { i: p.id, x: 0, y, w: 12, h: p.h, minW: 2, minH: 2 }
+        }
+        const col = columns[1] < columns[0] ? 1 : 0
+        const item = { i: p.id, x: col * 6, y: columns[col], w: 6, h: p.h, minW: 2, minH: 2 }
+        columns[col] += p.h
+        return item
+      })
+    : narrow
     ? stacked.map(p => {
         const h = WIDGETS[p.widget]?.narrowH ?? p.h
         const item = { i: p.id, x: 0, y: next, w: 12, h, minW: 2, minH: 2 }

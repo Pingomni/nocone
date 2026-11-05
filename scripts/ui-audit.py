@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks every page for text drawn over other text, text cut off without an ellipsis, a heading
-shown twice, sideways scrolling and script errors, at desktop and phone width.
+shown twice, sideways scrolling and script errors, at desktop, open-foldable and phone width.
 
   NOCONE_URL=http://127.0.0.1:8080 NOCONE_USER=qa-admin NOCONE_PASSWORD_FILE=pass \
   NOCONE_DEVICE=<device id> NOCONE_PORT=<port id> python3 scripts/ui-audit.py [route filter ...]
@@ -46,7 +46,7 @@ JS=r'''() => {
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(); found=0
-        for vw in [(1440,900),(390,844)]:
+        for vw in [(1440,900),(690,860),(390,844)]:  # desktop, an open foldable, a phone
             c=await b.new_context(viewport={'width':vw[0],'height':vw[1]},color_scheme='dark'); pg=await c.new_page()
             errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)[:120]))
             await pg.goto(U+'/login'); await pg.fill('input[autocomplete=username],input[name=username]',os.environ.get('NOCONE_USER','qa-admin')); await pg.fill('input[type=password]',open(os.environ['NOCONE_PASSWORD_FILE']).read().strip()); await pg.keyboard.press('Enter'); await pg.wait_for_url(lambda u:'login' not in u)
