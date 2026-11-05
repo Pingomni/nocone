@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/snmp"
 )
@@ -21,6 +22,36 @@ type Target struct {
 	SNMP     snmp.Credentials `json:"snmp"`
 	// DisabledKinds are the kinds of thing not to collect from this device.
 	DisabledKinds []string `json:"disabled_kinds,omitempty"`
+	// Custom are the custom OIDs to read from this device.
+	Custom []CustomRead `json:"custom,omitempty"`
+}
+
+// CustomRead is one custom OID to read, as a collector needs it.
+type CustomRead struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	OID     string  `json:"oid"`
+	Counter bool    `json:"counter"`
+	Unit    string  `json:"unit"`
+	Scale   float64 `json:"scale"`
+}
+
+// CustomReads turns stored custom OIDs into what a collector reads.
+func CustomReads(list []device.CustomOID) []CustomRead {
+	out := make([]CustomRead, 0, len(list))
+	for _, c := range list {
+		out = append(out, CustomRead{ID: c.ID, Name: c.Name, OID: c.OID, Counter: c.Counter, Unit: c.Unit, Scale: c.Scale})
+	}
+	return out
+}
+
+// customSpecs reads each custom OID as a single value, every poll.
+func customSpecs(target Target) []profile.Spec {
+	out := make([]profile.Spec, 0, len(target.Custom))
+	for _, c := range target.Custom {
+		out = append(out, profile.Spec{ID: device.CustomEntityKey(c.ID), Kind: "custom", Scalar: map[string]string{"value": c.OID}, Name: c.Name, Unit: c.Unit, Scale: c.Scale, Rate: c.Counter, Interval: max(target.Interval, 1)})
+	}
+	return out
 }
 
 // Deadline is how long a poll of this device may take.
@@ -158,7 +189,7 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	}
 	// Several specs often read one table, and a slow device shouldn't be walked once for each.
 	client = &sharedWalks{Walker: client, tables: map[string]walkResult{}}
-	wanted := slices.DeleteFunc(slices.Clone(c.lib.Effective(chosen)), func(spec profile.Spec) bool {
+	wanted := slices.DeleteFunc(append(slices.Clone(c.lib.Effective(chosen)), customSpecs(target)...), func(spec profile.Spec) bool {
 		return slices.Contains(target.DisabledKinds, spec.Kind)
 	})
 	for _, spec := range c.dueSpecs(deviceID, wanted, time.Now()) {

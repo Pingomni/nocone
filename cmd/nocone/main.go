@@ -254,6 +254,7 @@ func runServer(ctx context.Context) error {
 	apiServer.TrustProxies(cfg.TrustedProxies)
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)
+	apiServer.UseOIDReader(localPoller)
 	apiServer.UseSyslogManager(syslogManager)
 	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
 	finder := discovery.New(ctx, pool, devices, poller.Test)

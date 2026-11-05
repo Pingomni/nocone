@@ -147,6 +147,14 @@ paths:
     post: {summary: Trace a path now, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /traces/{traceID}/series:
     get: {summary: One hop's latency and loss over time, responses: {'200': {description: Success}}}
+  /custom-oids:
+    get: {summary: "Custom OIDs, each with the devices it's read from", responses: {'200': {description: Success}}}
+    post: {summary: "Add a custom OID and choose its devices. The OID must be numeric", responses: {'200': {description: Success}, '400': {description: Refused}}}
+  /custom-oids/test:
+    post: {summary: "Read an OID from one device now, to see what it holds", responses: {'200': {description: Success}, '422': {description: Nothing at that OID}, '502': {description: The device didn't answer}}}
+  /custom-oids/{oidID}:
+    put: {summary: "Change a custom OID and its devices", responses: {'200': {description: Success}, '404': {description: Not found}}}
+    delete: {summary: "Remove a custom OID and its readings", responses: {'204': {description: Success}, '404': {description: Not found}}}
   /platform/config:
     get: {summary: "Listeners, sign-in and integrations, without secrets (platform administrators)", responses: {'200': {description: Success}}}
   /platform/config/listeners:

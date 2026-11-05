@@ -74,6 +74,7 @@ type Server struct {
 	system        *sysconfig.Reloader
 	settings      ServerSettings
 	portReader    PortReader
+	oidReader     OIDReader
 	syslogManager *ingest.Manager
 	live          *liveCache
 	gnmi          *gnmi.Store
@@ -175,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 			s.problemRoutes(r)
 			s.ipamRoutes(r)
 			s.traceRoutes(r)
+			s.customOIDRoutes(r)
 			s.dashboardRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {

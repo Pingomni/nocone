@@ -24,6 +24,7 @@ import { PathDetail, Paths } from './pages/Paths'
 import { Problems } from './pages/Problems'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
+import { CustomOids } from './pages/CustomOids'
 import { Overview } from './pages/Overview'
 import { Connections } from './pages/Connections'
 import { Locations } from './pages/Locations'
@@ -73,6 +74,7 @@ export default function App() {
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} />} />
 <Route path="/devices/:id/ports/:portId" element={<PortDetail canAck={can('alerts.ack')} canWrite={canManage} />} />
         <Route path="/devices/:id/edit" element={canManage ? <EditDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/custom-oids" element={<CustomOids canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
         <Route path="/fleet" element={<Fleet />} />

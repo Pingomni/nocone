@@ -2,6 +2,7 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -1517,5 +1518,117 @@ func TestUplinkAndExchangeTraffic(t *testing.T) {
 	}
 	if _, _, err := store.RolePorts(ctx, user.TenantID, "nonsense"); err == nil {
 		t.Error("an unknown role")
+	}
+}
+
+func TestCustomOIDsAreReadAndCanBeTried(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	sim, err := simulator.Start(ctx, simulator.Config{Name: "custom", Ports: 1, PeakBps: 1e6, Community: "public", Addr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: sim.Port(), PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "public"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := profile.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &captureWriter{}
+	p := New(pool, box, writer, Options{Timeout: time.Second, Retries: 1, Library: lib})
+
+	// Trying it first shows what's there, and says so when nothing is.
+	got, err := p.ReadOID(ctx, d.ID, "1.3.6.1.2.1.6.9.0")
+	if err != nil || !got.IsNumber || got.Number != 12 {
+		t.Fatalf("try: %+v %v", got, err)
+	}
+	if _, err := p.ReadOID(ctx, d.ID, "1.3.6.1.4.1.99999.1.0"); !errors.Is(err, ErrNoSuchOID) {
+		t.Fatalf("missing OID: %v", err)
+	}
+
+	// Bad definitions are refused.
+	for _, bad := range []device.CustomOID{{Name: "x", OID: "ifInOctets"}, {Name: "", OID: "1.3.6.1.2.1.6.9.0"}, {Name: "x", OID: "1.3"}} {
+		if _, err := store.SaveCustomOID(ctx, user, "", bad); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	conns, err := store.SaveCustomOID(ctx, user, "", device.CustomOID{Name: "Open TCP, doubled", OID: ".1.3.6.1.2.1.6.9.0", Unit: "conns", Scale: 2, DeviceIDs: []string{d.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conns.OID != "1.3.6.1.2.1.6.9.0" {
+		t.Errorf("leading dot kept: %s", conns.OID)
+	}
+	if _, err := store.SaveCustomOID(ctx, user, "", device.CustomOID{Name: "Nothing there", OID: "1.3.6.1.4.1.99999.1.0", DeviceIDs: []string{d.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveCustomOID(ctx, user, "", device.CustomOID{Name: "Open TCP, doubled", OID: "1.3.6.1.2.1.6.9.0"}); err == nil {
+		t.Error("a second one of the same name was accepted")
+	}
+
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Poll(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	custom := func() map[string]float64 {
+		t.Helper()
+		out := map[string]float64{}
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT name || ' ' || unit, value FROM entities WHERE device_id = $1 AND kind = 'custom'`, d.ID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var name string
+				var value float64
+				if err := rows.Scan(&name, &value); err != nil {
+					return err
+				}
+				out[name] = value
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := custom(); len(got) != 1 || got["Open TCP, doubled conns"] != 24 {
+		t.Fatalf("after a poll: %v", got)
+	}
+	graphed := false
+	for _, s := range writer.all() {
+		if s.Name == "nocone_entity_value" && s.Value == 24 {
+			graphed = true
+		}
+	}
+	if !graphed {
+		t.Error("the reading wasn't sent to the metric store")
+	}
+
+	// Taking it off the device removes its reading there.
+	conns.DeviceIDs = nil
+	if _, err := store.SaveCustomOID(ctx, user, "", conns); err != nil {
+		t.Fatal(err)
+	}
+	if got := custom(); len(got) != 0 {
+		t.Fatalf("after taking it off: %v", got)
+	}
+	list, err := store.CustomOIDs(ctx, user.TenantID)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if err := store.DeleteCustomOID(ctx, user, "", conns.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteCustomOID(ctx, user, "", conns.ID); !errors.Is(err, device.ErrOIDNotFound) {
+		t.Fatalf("second delete: %v", err)
 	}
 }

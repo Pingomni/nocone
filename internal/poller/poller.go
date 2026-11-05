@@ -226,7 +226,15 @@ func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
 	if err := json.Unmarshal(plain, &creds); err != nil {
 		return p.markDown(ctx, job, "Stored credentials can't be read. Re-enter them.", time.Now(), 0)
 	}
-	return p.Apply(ctx, job, p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, DisabledKinds: job.Disabled, SNMP: creds}))
+	var custom []device.CustomOID
+	if err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		var err error
+		custom, err = device.CustomOIDsFor(ctx, tx, job.ID)
+		return err
+	}); err != nil {
+		slog.Warn("read custom OIDs", "device", job.ID, "error", err) // the rest of the poll still runs
+	}
+	return p.Apply(ctx, job, p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, DisabledKinds: job.Disabled, SNMP: creds, Custom: CustomReads(custom)}))
 }
 
 // Apply stores a poll's result, wherever it was collected. A result older than what's already
@@ -1357,4 +1365,46 @@ func portVLANs(list []device.PortVLAN) []device.PortVLAN {
 		return []device.PortVLAN{}
 	}
 	return list
+}
+
+// OIDReading is what a device answered for one OID.
+type OIDReading struct {
+	Text     string  `json:"text"`
+	Number   float64 `json:"number"`
+	IsNumber bool    `json:"is_number"`
+	Type     string  `json:"type"`
+}
+
+// ErrNoSuchOID means the device answered, but has nothing at that OID.
+var ErrNoSuchOID = errors.New("no such OID")
+
+// ReadOID reads one OID from a device straight away, so a custom OID can be tried before it's saved.
+func (p *Poller) ReadOID(ctx context.Context, deviceID, oid string) (OIDReading, error) {
+	job, err := p.LoadJob(ctx, deviceID)
+	if err != nil {
+		return OIDReading{}, err
+	}
+	plain, err := p.box.Open(job.Sealed, job.ID)
+	if err != nil {
+		return OIDReading{}, err
+	}
+	var creds snmp.Credentials
+	if err := json.Unmarshal(plain, &creds); err != nil {
+		return OIDReading{}, err
+	}
+	client, err := snmp.Dial(ctx, job.Host, job.Port, creds, snmp.Options{Timeout: 2 * time.Second, Retries: 1})
+	if err != nil {
+		return OIDReading{}, err
+	}
+	defer client.Close()
+	res, err := client.Get(oid)
+	if err != nil {
+		return OIDReading{}, err
+	}
+	v, ok := res[oid]
+	if !ok || !v.Exists() {
+		return OIDReading{}, ErrNoSuchOID
+	}
+	text, number, isNumber := profile.Reading(v)
+	return OIDReading{Text: text, Number: number, IsNumber: isNumber, Type: v.Type.String()}, nil
 }

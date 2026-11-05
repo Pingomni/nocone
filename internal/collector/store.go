@@ -19,6 +19,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
@@ -182,7 +183,18 @@ func (s *Store) Claim(ctx context.Context, who Identity, limit int) ([]poller.Ta
 			t.SNMP = creds
 			targets = append(targets, t)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		for i := range targets {
+			custom, err := device.CustomOIDsFor(ctx, tx, targets[i].ID)
+			if err != nil {
+				return err
+			}
+			targets[i].Custom = poller.CustomReads(custom)
+		}
+		return nil
 	})
 	return targets, err
 }

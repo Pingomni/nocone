@@ -478,3 +478,17 @@ func formatMAC(raw []byte, fallback string) string {
 	}
 	return strings.Join(groups, ":")
 }
+
+// Reading shows what one value holds, and whether it can be graphed, for testing a custom OID.
+func Reading(v snmp.Var) (text string, number float64, isNumber bool) {
+	text = rawText(v)
+	switch v.Type {
+	case gosnmp.Integer, gosnmp.Counter32, gosnmp.Gauge32, gosnmp.Counter64, gosnmp.TimeTicks, gosnmp.Uinteger32:
+		return text, numeric(v), true
+	case gosnmp.OctetString, gosnmp.OpaqueFloat, gosnmp.OpaqueDouble:
+		if n, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
+			return text, n, true
+		}
+	}
+	return text, 0, false
+}

@@ -29,6 +29,7 @@ export function healthGroups(entities: Entity[]): HealthGroup[] {
     sensors.set(label, [...(sensors.get(label) ?? []), e])
   }
   for (const [label, items] of sensors) add(label, items)
+  add('Custom OIDs', withValue('custom'))
   for (const kind of ['power', 'load', 'diskio', 'printer_supply']) add(kind === 'diskio' ? 'Disk activity' : kind === 'printer_supply' ? 'Printer supplies' : kind.charAt(0).toUpperCase() + kind.slice(1), withValue(kind))
   return out
 }
