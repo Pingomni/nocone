@@ -42,7 +42,7 @@ export function Tile({ label, value, unit, detail, visual, className = 's3' }: {
       <div className="tile-text">
         <div className="label">{label}</div>
         <div className="value">{value}{unit && <small> {unit}</small>}</div>
-        {detail && <div className="delta">{detail}</div>}
+        {detail && <div className="delta" title={typeof detail === 'string' ? detail : undefined}>{detail}</div>}
       </div>
       {visual && <div className="tile-visual">{visual}</div>}
     </section>

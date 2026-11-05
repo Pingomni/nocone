@@ -331,13 +331,14 @@ select.btn{appearance:auto}
 .port-chip.off{color:var(--muted);border-style:dashed}
 .port-chip.more{color:var(--accent);border-color:transparent}
 .log{list-style:none;margin:0;padding:0}
-.log li{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:6px 0 6px 10px;border-top:1px solid var(--grid);border-left:3px solid var(--base);font-size:13px}
+.log li{display:grid;grid-template-columns:86px minmax(0,1fr) auto;gap:10px;align-items:start;padding:6px 0 6px 10px;border-top:1px solid var(--grid);border-left:3px solid var(--base);font-size:13px}
 .log li:first-child{border-top-color:transparent}
 .log li.critical{border-left-color:var(--critical)}
 .log li.serious{border-left-color:var(--serious)}
 .log li.warning{border-left-color:var(--warning)}
 .log li.good,.log li.resolved{border-left-color:var(--good)}
-.log time{color:var(--ink2);font-size:12px;white-space:nowrap}
+.log time{color:var(--ink2);font-size:12px;white-space:nowrap;display:flex;flex-direction:column;line-height:1.35}
+.log-when{color:var(--ink3,var(--ink2));font-size:11px;opacity:.8}
 .log-text{overflow-wrap:anywhere}
 .log .sev{font-size:12px}
 .health-group{margin-top:12px}
@@ -1233,7 +1234,9 @@ th.num .data-sort{flex-direction:row-reverse}
 .combo-value{font-size:28px;font-weight:650;line-height:1.2;letter-spacing:-.02em;white-space:nowrap}
 .combo-rates{font-size:15px;font-weight:620;line-height:1.25;white-space:nowrap}
 .combo-rates small{font-size:12px;font-weight:450;color:var(--ink2)}
-.combo-detail{font-size:12px;line-height:1.3;color:var(--muted)}
+.combo-detail{font-size:12px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* A tile's detail stays on one line, so it can't be pushed out of the bottom of a fixed-height module. */
+.widget .tile .delta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .combo-hint{margin-top:4px;white-space:normal;color:var(--ink2);line-height:1.35}
 .combo-hint code{font-family:"Roboto Mono",ui-monospace,monospace;font-size:11.5px;color:var(--ink)}
 .combo-ring{flex:none;width:60px;height:60px}

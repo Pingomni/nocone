@@ -96,7 +96,7 @@ export function GeneralSettings() {
     <SettingsForm title="General" sub="How this organization appears, and defaults for new devices." state={state}>
       {(draft, set) => (
         <>
-          <Card title="Organization">
+          <Card title="Name">
             <label className="field">Organization name
               <input className="input" maxLength={128} value={draft.organization} onChange={e => set({ organization: e.target.value })} />
               <small className="hint">Shown in the account menu.</small>
