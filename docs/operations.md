@@ -79,3 +79,13 @@ package installs at `/usr/share/nocone/snmp/nocone-service-states`. On the serve
 
 The device's Health tab then lists its services. **Service down** alerts when one fails or stops,
 and **Service restarted** when one starts again or systemd restarts it, clearing after 15 minutes.
+
+### Application figures
+
+`/usr/share/nocone/snmp/nocone-app-stats` adds each application's own figures, such as requests per
+second for NGINX, queries for MySQL or cache hits for Redis. Copy it next to the services script and
+add `extend nocone-app-stats /usr/local/lib/nocone/nocone-app-stats` to snmpd.conf. Each application
+needs its local status interface turned on; the device's Apps tab says what each one needs. Settings,
+passwords and keys go in `/etc/snmp/nocone-apps.conf` (`KEY=value`), readable only by root and the
+Debian-snmp group. Processor, memory and threads for every application come from systemd and need
+nothing.

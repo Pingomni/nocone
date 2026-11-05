@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -18,7 +19,7 @@ func extendIndex(name string) string {
 	return strings.Join(parts, ".")
 }
 
-// runExtend reads what one extend command printed and turns each line into a row.
+// runExtend reads what one extend command printed and turns each line into rows.
 func runExtend(w Walker, s Spec) ([]Entity, error) {
 	vars, err := w.Walk(nsExtendOutLine)
 	if err != nil {
@@ -31,8 +32,16 @@ func runExtend(w Walker, s Spec) ([]Entity, error) {
 		if !strings.HasPrefix(oid, prefix) {
 			continue
 		}
-		if row, ok := serviceLine(s, rawText(v)); ok {
-			out = append(out, row)
+		switch s.Extend {
+		case "nocone-app-stats":
+			if row, ok := appLine(s, rawText(v)); ok {
+				out = append(out, row)
+			}
+		default:
+			if row, ok := serviceLine(s, rawText(v)); ok {
+				out = append(out, row)
+				out = append(out, serviceUsage(s, row, rawText(v))...)
+			}
 		}
 		if len(out) >= maxServiceRows {
 			break
@@ -167,4 +176,55 @@ func serviceLine(s Spec, line string) (Entity, bool) {
 		return Entity{}, false
 	}
 	return e, true
+}
+
+// serviceUsage is what a service uses, from systemd's own accounting: processor time as a share of
+// one core, memory, and threads. Every service has these, whatever the application.
+func serviceUsage(s Spec, service Entity, line string) []Entity {
+	f := strings.Split(strings.TrimSpace(line), "|")
+	if len(f) < 15 || service.State != "ok" {
+		return nil
+	}
+	var out []Entity
+	add := func(field, metric, label, unit string, scale float64, counter bool) {
+		n, err := strconv.ParseFloat(field, 64)
+		if err != nil || field == "" {
+			return
+		}
+		v := n * scale
+		out = append(out, Entity{Kind: "app_metric", Key: service.Key + ":" + metric, Name: service.Name + " " + label, Unit: unit, Value: &v, Counter: counter,
+			Attrs: map[string]string{"app": service.Name, "metric": metric, "label": label, "source": "systemd"}})
+	}
+	add(f[12], "cpu", "processor", "%", 1e-7, true) // nanoseconds per second, as a percentage of one core
+	add(f[13], "memory", "memory", "MB", 1.0/1048576, false)
+	add(f[14], "tasks", "threads", "", 1, false)
+	return out
+}
+
+var metricName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,40}$`)
+
+// appLine reads one line of nocone-app-stats: app|metric|value|kind|unit|label, kind "c" for a running
+// total that becomes a rate, or "g" for a level.
+func appLine(s Spec, line string) (Entity, bool) {
+	f := strings.Split(strings.TrimSpace(line), "|")
+	if len(f) < 6 || !metricName.MatchString(f[0]) || !metricName.MatchString(f[1]) || (f[3] != "c" && f[3] != "g") {
+		return Entity{}, false
+	}
+	v, err := strconv.ParseFloat(f[2], 64)
+	if err != nil || v < 0 {
+		return Entity{}, false
+	}
+	label := f[5]
+	if len(label) > 80 {
+		label = label[:80]
+	}
+	if label == "" {
+		label = f[1]
+	}
+	unit := f[4]
+	if len(unit) > 8 {
+		unit = ""
+	}
+	return Entity{Kind: s.Kind, Key: s.ID + ":" + f[0] + ":" + f[1], Name: label, Unit: unit, Value: &v, Counter: f[3] == "c",
+		Attrs: map[string]string{"app": f[0], "metric": f[1], "label": label}}, true
 }

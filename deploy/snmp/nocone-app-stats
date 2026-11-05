@@ -1,0 +1,214 @@
+#!/bin/sh
+# Reports application performance to NOCOne through Net-SNMP's "extend", one line per figure:
+#   app|metric|value|kind|unit|label
+# kind is "c" for a running total, which NOCOne turns into a rate per second, or "g" for a level.
+#
+# It only reads. Each application is asked only when its service is running, through its own local
+# status interface, with a short timeout. Where that needs an address, a password or a key, it comes
+# from /etc/snmp/nocone-apps.conf (KEY=value lines; keep it readable by root and snmpd's group only).
+# An application whose interface isn't set up is simply left out: its service state, CPU and memory
+# still come from nocone-service-states.
+LC_ALL=C
+export LC_ALL
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+CONF=/etc/snmp/nocone-apps.conf
+WAIT=2
+
+# conf KEY DEFAULT: one setting, read as text and never run.
+conf() {
+	value=""
+	if [ -r "$CONF" ]; then
+		value=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" | tail -n 1 | tr -d '\r')
+	fi
+	[ -n "$value" ] || value=$2
+	printf '%s' "$value"
+}
+
+running() { systemctl is-active --quiet "$1" 2>/dev/null; }
+have() { command -v "$1" >/dev/null 2>&1; }
+out() { printf '%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+fetch() { have curl && curl -fsS -m "$WAIT" --max-filesize 2000000 "$@" 2>/dev/null; }
+
+# KEY: value lines, as Apache, Redis and others give them, into app|metric lines.
+pick() { # app, input, then triples of: source key, metric, kind|unit|label
+	app=$1 input=$2
+	shift 2
+	while [ $# -ge 3 ]; do
+		v=$(printf '%s\n' "$input" | sed -n "s/^$1[:=][[:space:]]*\\([0-9.]*\\).*/\\1/p" | head -n 1)
+		[ -n "$v" ] && out "$app" "$2" "$v" "$(echo "$3" | cut -d'|' -f1)" "$(echo "$3" | cut -d'|' -f2)" "$(echo "$3" | cut -d'|' -f3)"
+		shift 3
+	done
+}
+
+nginx_stats() {
+	running nginx || return
+	s=$(fetch "$(conf NGINX_STATUS_URL http://127.0.0.1/nginx_status)") || return
+	echo "$s" | grep -q '^Active connections' || return
+	out nginx connections "$(echo "$s" | sed -n 's/^Active connections: *\([0-9]*\).*/\1/p')" g "" "Open connections"
+	set -- $(echo "$s" | sed -n '3p')
+	[ -n "$3" ] && out nginx requests "$3" c "/s" "Requests"
+	[ -n "$1" ] && out nginx accepted "$1" c "/s" "Connections accepted"
+	set -- $(echo "$s" | sed -n 's/^Reading: *\([0-9]*\) *Writing: *\([0-9]*\) *Waiting: *\([0-9]*\).*/\1 \2 \3/p')
+	[ -n "$2" ] && out nginx writing "$2" g "" "Busy writing" && out nginx waiting "$3" g "" "Idle keep-alive"
+}
+
+apache_stats() {
+	for unit in apache2 httpd; do running $unit && break; unit=""; done
+	[ -n "$unit" ] || return
+	s=$(fetch "$(conf APACHE_STATUS_URL 'http://127.0.0.1/server-status?auto')") || return
+	pick apache "$s" "Total Accesses" requests "c|/s|Requests" "BusyWorkers" busy "g||Busy workers" "IdleWorkers" idle "g||Idle workers" "Total kBytes" traffic "c|kB/s|Traffic sent"
+}
+
+mysql_stats() {
+	for unit in mariadb mysql mysqld; do running $unit && break; unit=""; done
+	[ -n "$unit" ] && have mysql || return
+	file=$(conf MYSQL_DEFAULTS_FILE /etc/snmp/nocone-mysql.cnf)
+	[ -r "$file" ] || return
+	app=mysql
+	[ "$unit" = mariadb ] && app=mariadb
+	s=$(timeout "$WAIT" mysql --defaults-extra-file="$file" -N -B -e "SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Threads_connected','Threads_running','Slow_queries','Aborted_connects','Bytes_received','Bytes_sent','Innodb_row_lock_waits')" 2>/dev/null) || return
+	s=$(echo "$s" | tr '\t' '=')
+	pick $app "$s" Questions queries "c|/s|Queries" Threads_connected connections "g||Connections" Threads_running running "g||Threads running" \
+		Slow_queries slow "c|/s|Slow queries" Aborted_connects aborted "c|/s|Failed connections" Innodb_row_lock_waits lockwaits "c|/s|Row lock waits"
+}
+
+postgres_stats() {
+	running postgresql || systemctl list-units --type=service --state=running --plain --no-legend 'postgresql@*' 2>/dev/null | grep -q . || return
+	have psql || return
+	dsn=$(conf POSTGRES_DSN "")
+	[ -n "$dsn" ] || return
+	s=$(PGCONNECT_TIMEOUT=$WAIT timeout "$WAIT" psql "$dsn" -X -A -t -F= -c "SELECT 'backends', sum(numbackends) FROM pg_stat_database UNION ALL SELECT 'commits', sum(xact_commit) FROM pg_stat_database UNION ALL SELECT 'rollbacks', sum(xact_rollback) FROM pg_stat_database UNION ALL SELECT 'blks_hit', sum(blks_hit) FROM pg_stat_database UNION ALL SELECT 'blks_read', sum(blks_read) FROM pg_stat_database UNION ALL SELECT 'deadlocks', sum(deadlocks) FROM pg_stat_database" 2>/dev/null) || return
+	pick postgresql "$s" backends connections "g||Connections" commits commits "c|/s|Transactions" rollbacks rollbacks "c|/s|Rollbacks" \
+		blks_hit cache_hits "c|/s|Cache hits" blks_read disk_reads "c|/s|Disk reads" deadlocks deadlocks "c|/s|Deadlocks"
+}
+
+redis_stats() {
+	for unit in redis-server redis valkey-server; do running $unit && break; unit=""; done
+	[ -n "$unit" ] && have redis-cli || return
+	host=$(conf REDIS_HOST 127.0.0.1)
+	port=$(conf REDIS_PORT 6379)
+	pass=$(conf REDIS_PASSWORD "")
+	s=$(REDISCLI_AUTH="$pass" timeout "$WAIT" redis-cli -h "$host" -p "$port" INFO 2>/dev/null | tr -d '\r') || return
+	pick redis "$s" connected_clients clients "g||Clients" used_memory memory "g|B|Memory used" total_commands_processed commands "c|/s|Commands" \
+		keyspace_hits hits "c|/s|Cache hits" keyspace_misses misses "c|/s|Cache misses" evicted_keys evicted "c|/s|Evicted keys" rejected_connections rejected "c|/s|Rejected connections"
+}
+
+memcached_stats() {
+	running memcached && have nc || return
+	s=$(printf 'stats\r\nquit\r\n' | timeout "$WAIT" nc -q 1 "$(conf MEMCACHED_HOST 127.0.0.1)" "$(conf MEMCACHED_PORT 11211)" 2>/dev/null | tr -d '\r' | sed 's/^STAT \([a-z_]*\) /\1=/') || return
+	pick memcached "$s" curr_connections connections "g||Connections" bytes memory "g|B|Memory used" get_hits hits "c|/s|Cache hits" get_misses misses "c|/s|Cache misses" evictions evicted "c|/s|Evictions"
+}
+
+phpfpm_stats() {
+	url=$(conf PHPFPM_STATUS_URL "")
+	[ -n "$url" ] || return
+	s=$(fetch "$url") || return
+	s=$(echo "$s" | sed 's/^\([a-z ]*\): */\1=/; s/ /_/g')
+	pick php "$s" "accepted_conn" requests "c|/s|Requests" "active_processes" active "g||Busy workers" "idle_processes" idle "g||Idle workers" \
+		"listen_queue" queue "g||Waiting in queue" "max_children_reached" maxed "c|/s|Hit the worker limit" "slow_requests" slow "c|/s|Slow requests"
+}
+
+haproxy_stats() {
+	running haproxy && have socat || return
+	sock=$(conf HAPROXY_SOCKET /run/haproxy/admin.sock)
+	[ -S "$sock" ] && [ -w "$sock" ] || return
+	s=$(echo "show info" | timeout "$WAIT" socat stdio "unix-connect:$sock" 2>/dev/null) || return
+	pick haproxy "$s" CurrConns connections "g||Connections" CumReq requests "c|/s|Requests" Idle_pct idle "g|%|Idle"
+}
+
+docker_stats() {
+	running docker && have docker || return
+	s=$(timeout "$WAIT" docker info --format '{{.ContainersRunning}} {{.ContainersStopped}} {{.Images}}' 2>/dev/null) || return
+	set -- $s
+	[ -n "$1" ] && out docker running "$1" g "" "Containers running" && out docker stopped "$2" g "" "Containers stopped" && out docker images "$3" g "" "Images"
+}
+
+elastic_stats() {
+	running elasticsearch || running opensearch || return
+	s=$(fetch "$(conf ELASTICSEARCH_URL http://127.0.0.1:9200)/_cluster/health") || return
+	s=$(echo "$s" | tr ',{}' '\n\n\n' | tr -d '"' | sed 's/:/=/')
+	status=$(echo "$s" | sed -n 's/^status=//p')
+	case "$status" in green) out elasticsearch health 2 g "" "Cluster health (2 green, 1 yellow, 0 red)" ;; yellow) out elasticsearch health 1 g "" "Cluster health (2 green, 1 yellow, 0 red)" ;; red) out elasticsearch health 0 g "" "Cluster health (2 green, 1 yellow, 0 red)" ;; esac
+	pick elasticsearch "$s" number_of_nodes nodes "g||Nodes" active_shards shards "g||Active shards" unassigned_shards unassigned "g||Unassigned shards"
+}
+
+rabbitmq_stats() {
+	running rabbitmq-server || return
+	user=$(conf RABBITMQ_USER "")
+	[ -n "$user" ] || return
+	s=$(fetch -u "$user:$(conf RABBITMQ_PASSWORD '')" "$(conf RABBITMQ_URL http://127.0.0.1:15672)/api/overview") || return
+	s=$(echo "$s" | tr ',{}' '\n\n\n' | tr -d '"' | sed 's/:/=/')
+	pick rabbitmq "$s" messages messages "g||Messages queued" messages_unacknowledged unacked "g||Unacknowledged" consumers consumers "g||Consumers" connections connections "g||Connections"
+}
+
+victoriametrics_stats() {
+	running victoria-metrics || running victoriametrics || return
+	s=$(fetch "$(conf VICTORIAMETRICS_URL http://127.0.0.1:8428)/metrics") || return
+	rows=$(echo "$s" | awk '/^vm_rows\{/ {sum += $2} END {if (NR) printf "%.0f", sum}')
+	[ -n "$rows" ] && out victoriametrics rows "$rows" g "" "Stored points"
+	ins=$(echo "$s" | awk '/^vm_rows_inserted_total\{/ {sum += $2} END {printf "%.0f", sum}')
+	[ -n "$ins" ] && out victoriametrics inserted "$ins" c "/s" "Points written"
+	free=$(echo "$s" | awk '/^vm_free_disk_space_bytes[ {]/ {print $2; exit}')
+	[ -n "$free" ] && out victoriametrics free_disk "$free" g "B" "Free disk"
+}
+
+bind_stats() {
+	running named || running bind9 || return
+	url=$(conf BIND_STATS_URL "")
+	[ -n "$url" ] || return
+	s=$(fetch "$url/json/v1/server") || return
+	s=$(echo "$s" | tr ',{}' '\n\n\n' | tr -d '"' | sed 's/:/=/')
+	pick bind "$s" QUERY queries "c|/s|Queries" NOERROR answered "c|/s|Answered" NXDOMAIN nxdomain "c|/s|Not found (NXDOMAIN)" SERVFAIL servfail "c|/s|Failed (SERVFAIL)"
+}
+
+pdns_recursor_stats() {
+	running pdns-recursor || return
+	key=$(conf PDNS_RECURSOR_API_KEY "")
+	[ -n "$key" ] || return
+	s=$(fetch -H "X-API-Key: $key" "$(conf PDNS_RECURSOR_URL http://127.0.0.1:8082)/api/v1/servers/localhost/statistics") || return
+	s=$(echo "$s" | tr '}' '\n' | sed -n 's/.*"name": *"\([a-z-]*\)".*"value": *"\([0-9]*\)".*/\1=\2/p')
+	pick pdns-recursor "$s" questions queries "c|/s|Queries" cache-hits hits "c|/s|Cache hits" cache-misses misses "c|/s|Cache misses" \
+		concurrent-queries concurrent "g||Queries in flight" servfail-answers servfail "c|/s|Failed (SERVFAIL)" outgoing-timeouts timeouts "c|/s|Upstream timeouts"
+}
+
+dnsdist_stats() {
+	running dnsdist || return
+	key=$(conf DNSDIST_API_KEY "")
+	[ -n "$key" ] || return
+	s=$(fetch -H "X-API-Key: $key" "$(conf DNSDIST_URL http://127.0.0.1:8083)/jsonstat?command=stats") || return
+	s=$(echo "$s" | tr ',{}' '\n\n\n' | tr -d '"' | sed 's/:/=/')
+	pick dnsdist "$s" queries queries "c|/s|Queries" responses responses "c|/s|Responses" cache-hits hits "c|/s|Cache hits" \
+		cache-misses misses "c|/s|Cache misses" servfail-responses servfail "c|/s|Failed (SERVFAIL)" latency-avg100 latency "g|µs|Average latency"
+}
+
+unbound_stats() {
+	running unbound && have unbound-control || return
+	s=$(timeout "$WAIT" unbound-control stats_noreset 2>/dev/null) || return
+	pick unbound "$s" total.num.queries queries "c|/s|Queries" total.num.cachehits hits "c|/s|Cache hits" total.num.cachemiss misses "c|/s|Cache misses" total.requestlist.current.all inflight "g||Queries in flight"
+}
+
+postfix_stats() {
+	running postfix && have postqueue || return
+	n=$(timeout "$WAIT" postqueue -j 2>/dev/null | grep -c '"queue_id"')
+	out postfix queue "${n:-0}" g "" "Mail waiting in the queue"
+}
+
+ssh_stats() {
+	running ssh || running sshd || return
+	# Established connections to port 22, from the kernel's tables, which anyone may read.
+	n=$(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$2 ~ /:0016$/ && $4 == "01" {n++} END {print n + 0}')
+	out ssh sessions "$n" g "" "Open sessions"
+}
+
+openvpn_stats() {
+	file=$(conf OPENVPN_STATUS_FILE "")
+	[ -n "$file" ] && [ -r "$file" ] || return
+	n=$(grep -c '^CLIENT_LIST' "$file")
+	out openvpn clients "$n" g "" "Connected clients"
+}
+
+for collect in nginx_stats apache_stats mysql_stats postgres_stats redis_stats memcached_stats phpfpm_stats haproxy_stats docker_stats \
+	elastic_stats rabbitmq_stats victoriametrics_stats bind_stats pdns_recursor_stats dnsdist_stats unbound_stats postfix_stats ssh_stats openvpn_stats; do
+	$collect
+done
+exit 0

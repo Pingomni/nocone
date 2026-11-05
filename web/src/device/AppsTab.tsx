@@ -1,65 +1,147 @@
+import { useContext, useState } from 'react'
 import { Status, Tile } from '../components/ui'
+import { APP_LOGOS } from '../lib/appLogos'
+import { APPS, appFor, type AppInfo } from '../lib/apps'
 import { ago, count } from '../lib/format'
 import type { DeviceEvent, Entity } from '../lib/types'
+import { ThemeContext } from '../theme'
 import { EventLog } from './ActivityLog'
+import { PeriodRow } from './PeriodGraphs'
 
-const SERVICE_RANK: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
-
-function sinceText(unix: string | undefined) {
-  if (!unix) return '–'
-  const at = new Date(Number(unix) * 1000)
-  return at.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+/** A figure as people read it: bytes, percentages and rates in their usual sizes. */
+export function figure(value: number | null | undefined, unit: string): string {
+  if (value == null || !Number.isFinite(value)) return '–'
+  const short = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} G` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)} k` : n >= 100 || Number.isInteger(n) ? `${Math.round(n)} ` : `${n.toFixed(n < 1 ? 2 : 1)} `)
+  if (unit === '%') return `${value.toFixed(value < 10 ? 1 : 0)}%`
+  if (unit === 'B') return `${short(value)}B`.replace(/ B$/, ' B')
+  if (unit === 'MB') return value >= 1024 ? `${(value / 1024).toFixed(1)} GB` : `${value.toFixed(value < 10 ? 1 : 0)} MB`
+  return `${short(value)}${unit}`.trim()
 }
 
-// A server's services, read from systemd over SNMP or from the agent: trouble first.
-export function ServiceTable({ services }: { services: Entity[] }) {
-  const sorted = [...services].sort((a, b) => (SERVICE_RANK[a.state] ?? 3) - (SERVICE_RANK[b.state] ?? 3) || a.name.localeCompare(b.name))
+export function AppLogo({ app, name, size = 34 }: { app?: AppInfo; name: string; size?: number }) {
+  const theme = useContext(ThemeContext)
+  const logo = app?.logo ? APP_LOGOS[app.logo] : undefined
+  if (!logo) return <span className="app-logo app-logo-initial" style={{ width: size, height: size, fontSize: size * 0.45 }} aria-hidden="true">{(app?.title ?? name).charAt(0).toUpperCase()}</span>
+  const color = (theme === 'dark' ? logo.dark : logo.light) ?? 'var(--ink)'
   return (
-    <div className="tbl"><table>
-      <thead><tr><th>Service</th><th>State</th><th>Since</th><th className="num" title="Times systemd restarted it by itself after it stopped or crashed">Auto-restarts</th><th>Last restart</th><th className="num">PID</th></tr></thead>
-      <tbody>{sorted.map(s => {
-        const a = s.attrs ?? {}
-        return (
-          <tr key={s.id}>
-            <td><strong>{s.name}</strong>{a.watched === '1' && <small className="dim" title="Listed in /etc/nocone/watched-services, so it's always reported"> watched</small>}</td>
-            <td><Status kind={s.state === 'ok' ? 'good' : s.state === 'warning' ? 'warning' : 'critical'}>{s.state_text || s.state}</Status></td>
-            <td className="nw" title={a.since ? new Date(Number(a.since) * 1000).toLocaleString() : undefined}>{s.state === 'ok' ? sinceText(a.since) : '–'}</td>
-            <td className="num">{a.restarts ?? '–'}</td>
-            <td className="nw">{a.restarted_at ? new Date(a.restarted_at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–'}</td>
-            <td className="num mono">{a.pid ?? '–'}</td>
-          </tr>
-        )
-      })}</tbody>
-    </table></div>
+    <span className="app-logo" style={{ width: size, height: size }}>
+      <svg viewBox={logo.viewBox} width={size * 0.7} height={size * 0.7} fill={color} role="img" aria-label={logo.title}><path d={logo.d} /></svg>
+    </span>
   )
 }
 
+interface AppView {
+  service: Entity
+  app?: AppInfo
+  usage: Record<string, Entity>
+  figures: Entity[]
+}
 
-// The applications a server runs, with what's happened to them: the device's own services and its
-// restarts, stops and starts, apart from its hardware and the operating system.
-export function AppsTab({ services, events }: { services: Entity[]; events: DeviceEvent[] }) {
+function appViews(entities: Entity[]): AppView[] {
+  const services = entities.filter(e => e.kind === 'service')
+  const metrics = entities.filter(e => e.kind === 'app_metric')
+  return services.map(service => {
+    const app = appFor(service.name)
+    const usage: Record<string, Entity> = {}
+    for (const m of metrics) if (m.attrs?.source === 'systemd' && m.attrs?.app === service.name) usage[m.attrs.metric ?? ''] = m
+    const figures = app ? metrics.filter(m => m.attrs?.source !== 'systemd' && m.attrs?.app === app.id) : []
+    const order = app?.highlights ?? []
+    figures.sort((a, b) => ((order.indexOf(a.attrs.metric) + 1 || 99) - (order.indexOf(b.attrs.metric) + 1 || 99)) || a.name.localeCompare(b.name))
+    return { service, app, usage, figures }
+  }).sort((a, b) => Number(a.service.state === 'ok') - Number(b.service.state === 'ok') || (a.app ? 0 : 1) - (b.app ? 0 : 1) || (a.app?.title ?? a.service.name).localeCompare(b.app?.title ?? b.service.name))
+}
+
+function AppCard({ view, open, onOpen }: { view: AppView; open: boolean; onOpen: () => void }) {
+  const { service, app, usage, figures } = view
+  const since = service.attrs?.since ? new Date(Number(service.attrs.since) * 1000).toISOString() : null
+  const kind = service.state === 'ok' ? 'good' : service.state === 'warning' ? 'warning' : 'critical'
+  return (
+    <button type="button" className={`app-card${open ? ' open' : ''} ${kind}`} aria-expanded={open} onClick={onOpen}>
+      <span className="app-card-head">
+        <AppLogo app={app} name={service.name} />
+        <span className="app-card-name">
+          <strong>{app?.title ?? service.name}</strong>
+          <small>{app && app.title.toLowerCase() !== service.name ? service.name : app?.group ?? 'Installed service'}</small>
+        </span>
+        <Status kind={kind}>{service.state_text || service.state}</Status>
+      </span>
+      <span className="app-card-figures">
+        <span><small>Processor</small>{figure(usage.cpu?.value, '%')}</span>
+        <span><small>Memory</small>{figure(usage.memory?.value, 'MB')}</span>
+        {figures.slice(0, 2).map(f => <span key={f.id}><small>{f.name}</small>{figure(f.value, f.unit)}</span>)}
+        {figures.length < 2 && <span><small>Threads</small>{figure(usage.tasks?.value, '')}</span>}
+      </span>
+      <span className="app-card-foot">{service.state === 'ok' && since ? `Up ${ago(since).replace(' ago', '')}` : service.state_text}{service.attrs?.restarted_at ? ` · restarted ${ago(service.attrs.restarted_at)}` : ''}</span>
+    </button>
+  )
+}
+
+function AppDetail({ deviceId, view }: { deviceId: string; view: AppView }) {
+  const { service, app, usage, figures } = view
+  const graph = (e: Entity, title: string, unit: string) => (
+    <PeriodRow key={e.id} title={`${app?.title ?? service.name}: ${title}`} path={`/devices/${deviceId}/metrics?kind=entities&ids=${e.id}`} fmt={v => figure(v, unit)} unit="value" suffix={unit} yMax={unit === '%' && title === 'processor' ? undefined : undefined} fit />
+  )
+  return (
+    <section className="card app-detail">
+      <div className="app-detail-head">
+        <AppLogo app={app} name={service.name} size={44} />
+        <div>
+          <h2>{app?.title ?? service.name}</h2>
+          <p className="dim">Service {service.name} · PID {service.attrs?.pid ?? '–'} · {service.attrs?.restarts ?? 0} automatic restarts{service.attrs?.restarted_at ? ` · last restarted ${new Date(service.attrs.restarted_at).toLocaleString()}` : ''}</p>
+        </div>
+      </div>
+      {app && figures.length === 0 && app.setup && (
+        <p className="app-setup"><strong>Only processor and memory so far.</strong> To see {app.title}’s own figures: {app.setup} Settings go in /etc/snmp/nocone-apps.conf on the server.</p>
+      )}
+      {figures.map(f => graph(f, f.name, f.unit))}
+      {usage.cpu && graph(usage.cpu, 'processor', '%')}
+      {usage.memory && graph(usage.memory, 'memory', 'MB')}
+      {usage.tasks && graph(usage.tasks, 'threads', '')}
+      {!usage.cpu && !figures.length && <p className="dim">Collecting data. The first figures appear after two polls.</p>}
+    </section>
+  )
+}
+
+// The applications a server runs, how busy each one is, and what's happened to them.
+export function AppsTab({ deviceId, entities, events }: { deviceId: string; entities: Entity[]; events: DeviceEvent[] }) {
+  const views = appViews(entities)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const services = views.map(v => v.service)
   const down = services.filter(s => s.state !== 'ok')
   const day = Date.now() - 86_400_000
   const restartedToday = services.filter(s => s.attrs?.restarted_at && new Date(s.attrs.restarted_at).getTime() > day)
   const names = services.map(s => s.name)
-  // What happened to these services: restarts, and each one going down or coming back.
   const history = events.filter(e => /^Service .+ restarted$/.test(e.message) || names.some(n => e.message.startsWith(`${n} is now `)))
-  const lastRestart = services.map(s => s.attrs?.restarted_at).filter(Boolean).sort().pop()
+  const cpu = views.reduce((sum, v) => sum + (v.usage.cpu?.value ?? 0), 0)
+  const memory = views.reduce((sum, v) => sum + (v.usage.memory?.value ?? 0), 0)
+  const open = views.find(v => v.service.id === chosen)
+  const found = new Set(views.map(v => v.app?.id).filter(Boolean))
   return (
     <>
       <div className="apps-tiles">
         <Tile className="" label="Apps running" value={`${count(services.length - down.length)} of ${count(services.length)}`} detail={down.length ? `${count(down.length)} not running` : 'All running'} />
+        <Tile className="" label="Processor, all apps" value={figure(cpu, '%')} detail="Of one core" />
+        <Tile className="" label="Memory, all apps" value={figure(memory, 'MB')} detail="As systemd counts it" />
         <Tile className="" label="Restarted in 24 hours" value={count(restartedToday.length)} detail={restartedToday.length ? restartedToday.map(s => s.name).join(', ') : 'None'} />
-        <Tile className="" label="Last restart" value={lastRestart ? ago(lastRestart) : '–'} detail={lastRestart ? new Date(lastRestart).toLocaleString() : 'None seen yet'} />
       </div>
-      <section className="card">
-        <h2 className="panel-title">Apps</h2>
-        <ServiceTable services={services} />
-        <p className="dim apps-note">Well-known applications, services installed in /etc/systemd/system, and any listed in /etc/snmp/nocone-watched-services on the server. The operating system's own services aren't shown. <strong>Service down</strong> and <strong>Service restarted</strong> alerts cover them.</p>
-      </section>
+      <div className="app-grid">
+        {views.map(v => <AppCard key={v.service.id} view={v} open={v.service.id === chosen} onOpen={() => setChosen(v.service.id === chosen ? null : v.service.id)} />)}
+      </div>
+      {open ? <AppDetail deviceId={deviceId} view={open} /> : <p className="dim apps-note">Choose an app for its graphs. Processor and memory come from systemd for every app; an app’s own figures appear once it’s set up for them.</p>}
       <section className="card apps-history">
         <h2 className="panel-title">What happened <small className="dim">restarts, stops and starts</small></h2>
         <EventLog events={history} limit={30} />
+      </section>
+      <section className="card apps-supported">
+        <h2 className="panel-title">Supported applications <small className="dim">{count(found.size)} of {count(APPS.length)} on this server</small></h2>
+        <div className="apps-supported-grid">
+          {APPS.map(a => (
+            <span key={a.id} className={`apps-supported-item${found.has(a.id) ? ' found' : ''}`} title={found.has(a.id) ? 'On this server' : 'Not on this server'}>
+              <AppLogo app={a} name={a.title} size={26} /> {a.title}
+            </span>
+          ))}
+        </div>
+        <p className="dim apps-note">Each one is found by its service once it’s installed. Your own services in /etc/systemd/system are shown too, and the operating system’s aren’t.</p>
       </section>
     </>
   )

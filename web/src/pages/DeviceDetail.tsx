@@ -35,7 +35,7 @@ const ms = (v: number) => `${v.toFixed(1)} ms`
 const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply', 'custom']
 const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'package']
 // Shown on the Apps tab, or not at all: processes are too many and change too often to be useful here.
-const APP_KINDS = ['service', 'process']
+const APP_KINDS = ['service', 'process', 'app_metric']
 // These have their own places on this page, under Ports and VLANs.
 const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
 const VLAN_COLUMNS = [
@@ -292,7 +292,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
       {active === 'ports' && <PortsTab deviceId={id} device={d} ports={portList} entities={entityList} canWrite={canWrite} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
-      {active === 'apps' && <AppsTab services={services} events={events.data ?? []} />}
+      {active === 'apps' && <AppsTab deviceId={id} entities={entityList} events={events.data ?? []} />}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}
 
       {active === 'data' && <DataTab device={d} ports={portList} entities={entityList} />}

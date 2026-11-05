@@ -76,3 +76,42 @@ func TestMainServiceNames(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceUsageAndAppFigures(t *testing.T) {
+	spec := Spec{ID: "linux-services", Kind: "service", Extend: "nocone-services"}
+	line := "nginx.service|loaded|active|running|enabled|forking|success|1793860588|0|2460949|0|/usr/lib/systemd/system/nginx.service|13107863000|12980224|6"
+	service, ok := serviceLine(spec, line)
+	if !ok {
+		t.Fatal("nginx dropped")
+	}
+	got := map[string]Entity{}
+	for _, e := range serviceUsage(spec, service, line) {
+		got[e.Attrs["metric"]] = e
+	}
+	if len(got) != 3 || !got["cpu"].Counter || *got["cpu"].Value != 1310.7863 || got["cpu"].Unit != "%" || got["cpu"].Key != "linux-services:nginx:cpu" {
+		t.Fatalf("cpu: %+v", got["cpu"])
+	}
+	if mb := *got["memory"].Value; mb < 12.37 || mb > 12.38 || got["tasks"].Kind != "app_metric" || *got["tasks"].Value != 6 {
+		t.Fatalf("memory %v, tasks %+v", mb, got["tasks"])
+	}
+	// A stopped service uses nothing worth graphing, and an old script's shorter lines give nothing.
+	stopped := Entity{State: "critical"}
+	if serviceUsage(spec, stopped, line) != nil || serviceUsage(spec, service, "nginx.service|loaded|active|running|enabled|forking|success|1|0|1|0") != nil {
+		t.Error("usage where there should be none")
+	}
+
+	apps := Spec{ID: "linux-app-stats", Kind: "app_metric", Extend: "nocone-app-stats"}
+	index := extendIndex("nocone-app-stats")
+	lines := []string{"nginx|requests|123456|c|/s|Requests", "redis|memory|1048576|g|B|Memory used", "bad app|x|1|g||", "nginx|connections|-1|g||", "mysql|queries|abc|c|/s|Queries", "nginx|x|1|q||"}
+	var vars []snmp.Var
+	for i, l := range lines {
+		vars = append(vars, strVar(nsExtendOutLine+"."+index+"."+string(rune('1'+i)), l))
+	}
+	rows, err := Run(fakeWalker{tables: map[string][]snmp.Var{nsExtendOutLine: vars}}, apps, nil)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("app figures: %+v %v", rows, err)
+	}
+	if rows[0].Key != "linux-app-stats:nginx:requests" || !rows[0].Counter || rows[0].Name != "Requests" || rows[0].Attrs["app"] != "nginx" || rows[1].Counter || rows[1].Unit != "B" {
+		t.Errorf("rows: %+v", rows)
+	}
+}

@@ -174,7 +174,7 @@ var entityTypeLabels = map[string]string{
 	"sensor": "Sensor", "status": "Status", "processor": "Processor", "memory": "Memory", "storage": "Storage",
 	"power": "Power", "bgp_peer": "BGP peer", "ospf_neighbour": "OSPF neighbour", "eigrp_peer": "EIGRP peer", "sla": "SLA",
 	"bfd": "BFD session", "vpn_tunnel": "VPN tunnel", "pseudowire": "Pseudowire", "wireless_ap": "Access point", "service": "Service",
-	"process": "Process", "printer_supply": "Printer supply", "qos_class": "QoS class", "custom": "Custom OID",
+	"process": "Process", "printer_supply": "Printer supply", "qos_class": "QoS class", "custom": "Custom OID", "app_metric": "Application figure",
 }
 
 // Catalog lists what checkers can watch and test.

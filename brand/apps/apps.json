@@ -1,0 +1,113 @@
+{
+ "nginx": {
+  "title": "NGINX",
+  "hex": "009639",
+  "profiles": [],
+  "guidelines": true
+ },
+ "apache": {
+  "title": "Apache",
+  "hex": "D22128",
+  "profiles": [],
+  "guidelines": true
+ },
+ "mysql": {
+  "title": "MySQL",
+  "hex": "4479A1",
+  "profiles": [],
+  "guidelines": true
+ },
+ "mariadb": {
+  "title": "MariaDB",
+  "hex": "003545",
+  "profiles": [],
+  "guidelines": true
+ },
+ "postgresql": {
+  "title": "PostgreSQL",
+  "hex": "4169E1",
+  "profiles": [],
+  "guidelines": true
+ },
+ "redis": {
+  "title": "Redis",
+  "hex": "FF4438",
+  "profiles": [],
+  "guidelines": true
+ },
+ "mongodb": {
+  "title": "MongoDB",
+  "hex": "47A248",
+  "profiles": []
+ },
+ "php": {
+  "title": "PHP",
+  "hex": "777BB4",
+  "profiles": []
+ },
+ "docker": {
+  "title": "Docker",
+  "hex": "2496ED",
+  "profiles": []
+ },
+ "elasticsearch": {
+  "title": "Elasticsearch",
+  "hex": "005571",
+  "profiles": []
+ },
+ "rabbitmq": {
+  "title": "RabbitMQ",
+  "hex": "FF6600",
+  "profiles": [],
+  "guidelines": true
+ },
+ "apachetomcat": {
+  "title": "Apache Tomcat",
+  "hex": "F8DC75",
+  "profiles": [],
+  "guidelines": true
+ },
+ "grafana": {
+  "title": "Grafana",
+  "hex": "F46800",
+  "profiles": []
+ },
+ "prometheus": {
+  "title": "Prometheus",
+  "hex": "E6522C",
+  "profiles": []
+ },
+ "victoriametrics": {
+  "title": "VictoriaMetrics",
+  "hex": "621773",
+  "profiles": [],
+  "guidelines": true
+ },
+ "clickhouse": {
+  "title": "ClickHouse",
+  "hex": "FFCC01",
+  "profiles": []
+ },
+ "influxdb": {
+  "title": "InfluxDB",
+  "hex": "22ADF6",
+  "profiles": [],
+  "guidelines": true
+ },
+ "caddy": {
+  "title": "Caddy",
+  "hex": "1F88C0",
+  "profiles": []
+ },
+ "dovecot": {
+  "title": "Dovecot",
+  "hex": "54BCAB",
+  "profiles": []
+ },
+ "openvpn": {
+  "title": "OpenVPN",
+  "hex": "EA7E20",
+  "profiles": [],
+  "guidelines": true
+ }
+}
