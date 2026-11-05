@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
+import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
-import type { LiveDevice, RangeResult } from '../lib/types'
+import type { LiveDevice, RangeResult, RoleTraffic } from '../lib/types'
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -113,4 +115,43 @@ export function LiveDevices({ devices }: { devices: LiveDevice[] }) {
 // How long since fresh data, and a thin bar filling up to the next refresh.
 export function RefreshBar({ at, every }: { at: number; every: number }) {
   return <div className="refresh-bar" aria-hidden="true"><span key={at} style={{ animationDuration: `${every}ms` }} /></div>
+}
+
+const ROLES = {
+  uplink: { title: 'Uplink traffic', prefix: 'UPLINK::' },
+  exchange: { title: 'Exchange traffic', prefix: 'EX::' },
+} as const
+
+export type PortRole = keyof typeof ROLES
+
+// Traffic through the ports whose description marks them as uplinks or exchange links.
+export function RoleTile({ role, total, range, className = 's6' }: { role: PortRole; total: RoleTraffic; range: string; className?: string }) {
+  const { title, prefix } = ROLES[role]
+  const history = useQuery({
+    queryKey: ['role-traffic', role, range],
+    queryFn: () => api.get<RangeResult>(`/overview/role-traffic?role=${role}&range=${range}`),
+    refetchInterval: 30_000,
+    enabled: total.ports > 0,
+    placeholderData: previous => previous,
+  })
+  if (total.ports === 0) {
+    return (
+      <section className={`card tile role-tile ${className}`}>
+        <div className="tile-text">
+          <div className="label">{title}</div>
+          <div className="role-empty">No ports yet. Start a port's description with <code>{prefix}</code> on the device to count it here.</div>
+        </div>
+      </section>
+    )
+  }
+  return (
+    <section className={`card tile with-visual role-tile ${className}`}>
+      <div className="tile-text">
+        <div className="label">{title}</div>
+        <div className="value role-value"><span><CountUp value={total.in_bps} format={bits} /><small> in</small></span><span><CountUp value={total.out_bps} format={bits} /><small> out</small></span></div>
+        <div className="delta"><Link to={`/ports?q=${encodeURIComponent(prefix)}`}>{count(total.ports)} {total.ports === 1 ? 'port' : 'ports'}</Link>{total.down > 0 && <span className="role-down">, {count(total.down)} down</span>}</div>
+      </div>
+      <div className="tile-visual"><TrafficSpark data={history.data} /></div>
+    </section>
+  )
 }

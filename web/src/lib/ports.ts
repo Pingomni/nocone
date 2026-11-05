@@ -13,7 +13,31 @@ const IF_TYPE_NAMES: Record<number, string> = {
 
 export const ifTypeName = (type: number) => IF_TYPE_NAMES[type] ?? (type ? `Type ${type}` : 'Unknown')
 
-export const isPhysical = (port: Pick<Port, 'if_type'>) => PHYSICAL_TYPES.has(port.if_type)
+// Routed VLAN interfaces, by name: Juniper's irb.100, Cisco's BD10 and BDI10, and Vlan10 and the like.
+// Devices often report these as Ethernet, so their type can't be trusted to say what they are.
+const VLAN_INTERFACE = /^(irb(\.\d+)?$|(vlan|vlanif|vl|bd|bdi|bvi)[-_ ]?\d)/i
+const SUB_INTERFACE = /\.\d+$|\.SI\.\d+$/i
+
+export type PortKind = 'physical' | 'vlan' | 'sub' | 'virtual'
+
+export function portKind(port: Pick<Port, 'if_type' | 'name'>): PortKind {
+  if (VLAN_INTERFACE.test(port.name)) return 'vlan'
+  if (port.if_type === 135 || SUB_INTERFACE.test(port.name)) return 'sub'
+  return PHYSICAL_TYPES.has(port.if_type) ? 'physical' : 'virtual'
+}
+
+export const PORT_KIND_LABEL: Record<PortKind, string> = { physical: 'Physical', vlan: 'VLAN interfaces', sub: 'Sub-interfaces', virtual: 'Other virtual' }
+
+export const isPhysical = (port: Pick<Port, 'if_type' | 'name'>) => portKind(port) === 'physical'
+
+// What a port is, in words. The name says more than the type for routed VLAN interfaces.
+export function portTypeName(port: Pick<Port, 'if_type' | 'name'>): string {
+  if (/^irb/i.test(port.name) && portKind(port) === 'vlan') return 'IRB (routed VLAN)'
+  if (/^bd/i.test(port.name) && portKind(port) === 'vlan') return 'Bridge domain'
+  if (portKind(port) === 'vlan') return 'VLAN interface'
+  if (portKind(port) === 'sub') return 'Sub-interface'
+  return ifTypeName(port.if_type)
+}
 
 export function portPath(deviceId: string, portId: string, tab?: string) {
   return `/devices/${deviceId}/ports/${portId}${tab ? `?tab=${tab}` : ''}`

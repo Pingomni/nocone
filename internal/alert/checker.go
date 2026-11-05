@@ -716,7 +716,7 @@ func loadTargets(ctx context.Context, tx pgx.Tx, entityType string, now time.Tim
 				"in_bps": text(inBps), "out_bps": text(outBps), "in_pps": text(inPps), "out_pps": text(outPps),
 				"in_errors_rate": text(inErr), "out_errors_rate": text(outErr), "in_discards_rate": text(inDisc), "out_discards_rate": text(outDisc),
 				"duplex": duplex, "trunk": map[bool]string{true: "yes", false: "no"}[trunk], "if_type": strconv.Itoa(ifType),
-				"physical": map[bool]string{true: "yes", false: "no"}[device.IsPhysicalType(ifType)], "descr": descr,
+				"physical": map[bool]string{true: "yes", false: "no"}[device.IsPhysicalPort(name, ifType)], "descr": descr,
 				"in_octets_rate": text(inBps / 8), "out_octets_rate": text(outBps / 8), "octets_rate": text((inBps + outBps) / 8),
 				"errors_rate": text(inErr + outErr), "discards_rate": text(inDisc + outDisc),
 				"in_ucast_rate": text(inUcast), "out_ucast_rate": text(outUcast), "ucast_rate": text(inUcast + outUcast),

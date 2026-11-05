@@ -6,14 +6,15 @@ import { DataTable } from '../components/DataTable'
 import { Card, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
-import { ifTypeName } from '../lib/ports'
+import { portTypeName } from '../lib/ports'
 import type { DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
 
 const portUse = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 
 export function Ports() {
   usePageTitle('Ports')
-  const [query, setQuery] = useState('')
+  const [params] = useSearchParams()
+  const [query, setQuery] = useState(params.get('q') ?? '')
   const [state, setState] = useState('')
   const [kind, setKind] = useState('')
   const [duplex, setDuplex] = useState('')
@@ -35,7 +36,7 @@ export function Ports() {
           <option value="">All states</option><option value="up">Up</option><option value="down">Down</option><option value="disabled">Disabled</option>
         </select>
         <select className="btn" aria-label="Port kind" value={kind} onChange={e => setKind(e.target.value)}>
-          <option value="">All kinds</option><option value="physical">Physical</option><option value="virtual">Virtual</option>
+          <option value="">All kinds</option><option value="physical">Physical</option><option value="vlan">VLAN interfaces (IRB, BD)</option><option value="virtual">All virtual</option>
         </select>
         <select className="btn" aria-label="Port speed" value={speedBps} onChange={e => setSpeedBps(e.target.value)}>
           <option value="">All speeds</option>
@@ -55,7 +56,7 @@ export function Ports() {
             { key: 'port', label: 'Port', fixed: true, nowrap: true, className: 'mono', value: p => p.name || `#${p.if_index}`, render: p => <Link to={`/devices/${p.device_id}/ports/${p.id}`}>{p.name || `#${p.if_index}`}</Link> },
             { key: 'alias', label: 'Description', value: p => p.alias, render: p => <span className="dim">{p.alias || '–'}</span> },
             { key: 'status', label: 'Status', value: p => (!p.admin_up ? 'Disabled' : p.oper_up ? 'Up' : 'Down'), render: p => <PortStatus port={p} /> },
-            { key: 'type', label: 'Type', nowrap: true, value: p => ifTypeName(p.if_type) },
+            { key: 'type', label: 'Type', nowrap: true, value: p => portTypeName(p) },
             { key: 'vlan', label: 'VLAN', num: true, nowrap: true, value: p => (p.pvid > 0 ? p.pvid : null), render: p => <><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</> },
             { key: 'speed', label: 'Speed', num: true, nowrap: true, value: p => p.speed_bps, render: p => <><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</> },
             { key: 'in', label: 'In', num: true, nowrap: true, value: p => p.in_bps, render: p => bits(p.in_bps) },

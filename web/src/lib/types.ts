@@ -117,6 +117,8 @@ export interface DeviceEvent {
   at: string
 }
 
+export interface RoleTraffic { ports: number; down: number; in_bps: number; out_bps: number }
+
 export interface Overview {
   devices: LiveDevice[]
   devices_total: number
@@ -124,6 +126,8 @@ export interface Overview {
   devices_down: number
   devices_unreachable: number
   customer_links_down: number
+  uplink: RoleTraffic
+  exchange: RoleTraffic
   ports_total: number
   ports_up: number
   ports_down: number

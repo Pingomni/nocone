@@ -3,6 +3,8 @@ package device
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -202,6 +204,11 @@ type PortFilter struct {
 
 // physicalIfTypes are interface types that are real hardware, from the IANA ifType list. The web
 // app's list in lib/ports.ts must match.
+// vlanInterfacePattern finds routed VLAN interfaces by name: Juniper's irb.100, Cisco's BD10 and BDI10,
+// and Vlan10 and the like. Devices often report these as Ethernet, so their type can't say what they are.
+// The web pages use the same rule.
+const vlanInterfacePattern = `^(irb(\.[0-9]+)?$|(vlan|vlanif|vl|bd|bdi|bvi)[-_ ]?[0-9])`
+
 var physicalIfTypes = []int32{6, 7, 26, 39, 56, 62, 69, 71, 117, 250}
 
 // AllPorts lists a tenant's ports across devices, busiest first.
@@ -215,7 +222,10 @@ func (s *Store) AllPorts(ctx context.Context, tenantID string, f PortFilter) ([]
 			FROM ports p JOIN devices d ON d.id = p.device_id
 			WHERE ($1 = '' OR p.name ILIKE $1 OR p.alias ILIKE $1 OR d.sys_name ILIKE $1 OR d.display_name ILIKE $1 OR d.host ILIKE $1)
 			  AND ($2 = '' OR ($2 = 'up' AND p.oper_up) OR ($2 = 'down' AND p.admin_up AND NOT p.oper_up) OR ($2 = 'disabled' AND NOT p.admin_up))
-			  AND ($4 = '' OR ($4 = 'physical') = (COALESCE(p.if_type, 0) = ANY($5::int[])))
+			  AND ($4 = ''
+			    OR ($4 = 'vlan' AND p.name ~* '`+vlanInterfacePattern+`')
+			    OR ($4 = 'physical' AND COALESCE(p.if_type, 0) = ANY($5::int[]) AND p.name !~* '`+vlanInterfacePattern+`' AND p.name !~ '\.[0-9]+$')
+			    OR ($4 = 'virtual' AND (NOT COALESCE(p.if_type, 0) = ANY($5::int[]) OR p.name ~* '`+vlanInterfacePattern+`' OR p.name ~ '\.[0-9]+$')))
 			  AND ($6 = '' OR p.duplex = $6) AND ($7::bigint = 0 OR p.speed_bps = $7)
 			  AND (NOT $8 OR p.in_errors + p.out_errors + p.in_discards + p.out_discards > 0)
 			ORDER BY CASE WHEN p.speed_bps > 0 THEN greatest(p.in_bps, p.out_bps) / p.speed_bps ELSE 0 END DESC, p.name
@@ -460,6 +470,20 @@ func (s *Store) NeighbourAddresses(ctx context.Context, tenantID string) ([]stri
 	return out, err
 }
 
+// IsPhysicalPort says whether a port is real hardware, going by its name as well as its type, because
+// devices often report routed VLAN interfaces and sub-interfaces as Ethernet.
+func IsPhysicalPort(name string, ifType int) bool {
+	if vlanInterfaceName.MatchString(name) || subInterfaceName.MatchString(name) {
+		return false
+	}
+	return IsPhysicalType(ifType)
+}
+
+var (
+	vlanInterfaceName = regexp.MustCompile(`(?i)` + vlanInterfacePattern)
+	subInterfaceName  = regexp.MustCompile(`\.[0-9]+$`)
+)
+
 // IsPhysicalType says whether an interface type is real hardware rather than something virtual.
 func IsPhysicalType(ifType int) bool {
 	for _, t := range physicalIfTypes {
@@ -468,4 +492,55 @@ func IsPhysicalType(ifType int) bool {
 		}
 	}
 	return false
+}
+
+// PortRoles says what a port is for, from how its description starts, such as "UPLINK:: Telia 10G".
+// The two colons are what make it deliberate: a description like "Existing VLAN" must not count.
+var PortRoles = map[string]string{"uplink": `^\s*uplink\s*::`, "exchange": `^\s*ex\s*::`}
+
+// RoleTraffic is the traffic through every port with one role, now.
+type RoleTraffic struct {
+	Ports  int     `json:"ports"`
+	Down   int     `json:"down"`
+	InBps  float64 `json:"in_bps"`
+	OutBps float64 `json:"out_bps"`
+}
+
+// RolePorts returns the IDs of a role's ports, on devices that are answering. If both a port and its
+// sub-interface are described, only the port counts, because the same traffic passes through both.
+func (s *Store) RolePorts(ctx context.Context, tenantID, role string) ([]string, RoleTraffic, error) {
+	ids := []string{}
+	var total RoleTraffic
+	pattern, known := PortRoles[role]
+	if !known {
+		return ids, total, fmt.Errorf("unknown port role %q", role)
+	}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT p.id::text, p.in_bps, p.out_bps, p.admin_up AND NOT p.oper_up
+			FROM ports p JOIN devices d ON d.id = p.device_id
+			WHERE d.status = 'up' AND NOT p.ignored AND p.alias ~* $1
+			  AND NOT EXISTS (SELECT 1 FROM ports o WHERE o.device_id = p.device_id AND o.id <> p.id AND o.alias ~* $1 AND p.name LIKE replace(replace(o.name, '\', '\\'), '%', '\%') || '.%')`, pattern)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var in, out float64
+			var down bool
+			if err := rows.Scan(&id, &in, &out, &down); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+			total.Ports++
+			total.InBps += in
+			total.OutBps += out
+			if down {
+				total.Down++
+			}
+		}
+		return rows.Err()
+	})
+	return ids, total, err
 }

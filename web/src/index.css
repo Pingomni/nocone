@@ -1190,3 +1190,12 @@ th.num .data-sort{flex-direction:row-reverse}
 .device-actions .menu-note{padding:6px 10px 2px;margin:0;border:0;font-size:12px}
 .menu-danger{color:var(--danger)!important}
 
+/* Uplink and exchange traffic. */
+.role-value{display:flex;flex-wrap:wrap;gap:0 18px;white-space:normal!important}
+.role-value span{white-space:nowrap}
+.role-empty{margin-top:6px;font-size:13px;color:var(--ink2)}
+.role-empty code{font-family:"Roboto Mono",ui-monospace,monospace;font-size:12.5px;color:var(--ink)}
+.role-down{color:var(--danger)}
+.role-tile .tile-visual:has(.spark){width:34%;max-width:220px}
+.role-widget,.role-widget .card{height:100%;border:0;box-shadow:none;padding:0;background:none}
+

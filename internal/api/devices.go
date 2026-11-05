@@ -37,6 +37,7 @@ var ranges = map[string]time.Duration{
 func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/overview", s.handleOverview)
 	r.Get("/overview/traffic", s.handleOverviewTraffic)
+	r.Get("/overview/role-traffic", s.handleRoleTraffic)
 	r.Get("/overview/alert-history", s.handleAlertBuckets)
 	r.Get("/devices", s.handleListDevices)
 	r.Get("/ports", s.handleAllPorts)
@@ -390,6 +391,37 @@ func (s *Server) handleAlertBuckets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, buckets)
+}
+
+// handleRoleTraffic graphs the ports described UPLINK:: or EX::, added together.
+func (s *Server) handleRoleTraffic(w http.ResponseWriter, r *http.Request) {
+	start, end, step, rate, ok := window(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown time range.")
+		return
+	}
+	role := r.URL.Query().Get("role")
+	if _, known := device.PortRoles[role]; !known {
+		writeError(w, http.StatusBadRequest, "Unknown kind of port.")
+		return
+	}
+	user := userFrom(r.Context())
+	ids, _, err := s.devices.RolePorts(r.Context(), user.TenantID, role)
+	if err != nil {
+		s.fail(w, "list role ports", err)
+		return
+	}
+	if len(ids) == 0 {
+		writeJSON(w, http.StatusOK, metrics.RangeResult{Times: []int64{}, Series: []metrics.Series{}})
+		return
+	}
+	// IDs come from the database, are UUIDs, and were read under this user's limits.
+	selector := fmt.Sprintf(`tenant="%s",port=~"%s"`, user.TenantID, strings.Join(ids, "|"))
+	seconds := int(rate.Seconds())
+	s.writeRange(w, r, []metrics.NamedQuery{
+		{Name: "Inbound", Query: fmt.Sprintf(`sum(rate(nocone_port_in_octets_total{%s}[%ds])) * 8`, selector, seconds)},
+		{Name: "Outbound", Query: fmt.Sprintf(`sum(rate(nocone_port_out_octets_total{%s}[%ds])) * 8`, selector, seconds)},
+	}, start, end, step)
 }
 
 func (s *Server) handleOverviewTraffic(w http.ResponseWriter, r *http.Request) {
@@ -1005,7 +1037,7 @@ func (s *Server) handleAllPorts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, duplex := r.URL.Query().Get("kind"), r.URL.Query().Get("duplex")
-	if !oneOf(kind, "physical", "virtual") || !oneOf(duplex, "full", "half") {
+	if !oneOf(kind, "physical", "virtual", "vlan") || !oneOf(duplex, "full", "half") {
 		writeError(w, http.StatusBadRequest, "Unknown filter.")
 		return
 	}

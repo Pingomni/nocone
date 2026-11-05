@@ -21,7 +21,7 @@ export interface Column<T> {
 
 interface Saved { sort?: string; desc?: boolean; size?: number; hide?: string[]; show?: string[]; query?: string }
 
-const SIZES = [25, 50, 100, 250]
+const SIZES = [25, 50, 100, 250, 500]
 
 const load = (id: string): Saved => {
   try {
@@ -50,7 +50,7 @@ function compare(a: string | number | null | undefined, b: string | number | nul
 }
 
 // The one table: sort, search, choose columns, page and export, remembering how you left it.
-export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, empty = 'Nothing to show.', actions, defaultSort, defaultDesc, exportName }: {
+export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, empty = 'Nothing to show.', actions, defaultSort, defaultDesc, exportName, defaultSize = 50 }: {
   id: string
   rows: T[]
   columns: Column<T>[]
@@ -63,6 +63,8 @@ export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, em
   defaultSort?: string
   defaultDesc?: boolean
   exportName?: string
+  /** Rows on a page until someone chooses. A list people scan by eye shouldn't hide most of itself. */
+  defaultSize?: number
 }) {
   const [saved, setSaved] = useState<Saved>(() => load(id))
   const [page, setPage] = useState(0)
@@ -91,7 +93,7 @@ export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, em
       return desc ? compare(bv, av) : compare(av, bv)
     })
   }, [rows, columns, query, sortKey, desc])
-  const size = saved.size ?? 50
+  const size = saved.size ?? defaultSize
   const pages = Math.max(1, Math.ceil(matching.length / size))
   const at = Math.min(page, pages - 1)
   const visible = matching.slice(at * size, at * size + size)

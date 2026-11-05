@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { RangeSelect, type Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
 import { AlertsRaised } from '../components/AlertsRaised'
-import { CountUp, LiveDevices, RefreshBar, Ring, TrafficSpark } from '../components/Live'
+import { CountUp, LiveDevices, RefreshBar, RoleTile, Ring, TrafficSpark } from '../components/Live'
 import { Card, DeviceStatus, Events, Status, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
@@ -67,6 +67,8 @@ export function Overview({ canWrite, canAck }: { canWrite: boolean; canAck: bool
         <span><strong>{banner.title}</strong>{banner.detail && <small>{banner.detail}</small>}</span>
       </div>
       <div className="grid live">
+        <RoleTile role="uplink" total={o.uplink} range={range} />
+        <RoleTile role="exchange" total={o.exchange} range={range} />
         <Tile label="Devices up" value={<CountUp value={o.devices_up} format={n => count(Math.round(n))} />} visual={<Ring parts={[{ value: o.devices_up, color: 'var(--good)', label: 'up' }, { value: o.devices_total - o.devices_up - hardDown, color: 'var(--warning)', label: 'not answering or waiting' }, { value: hardDown, color: 'var(--critical)', label: 'down' }]} />} detail={`of ${count(o.devices_total)} · ${count(o.devices_down)} down`} />
         <Tile label="Ports up" value={o.ports_total ? <CountUp value={(o.ports_up / o.ports_total) * 100} format={pct} /> : '–'} visual={<Ring parts={[{ value: o.ports_up, color: 'var(--good)', label: 'up' }, { value: o.ports_down, color: 'var(--serious)', label: 'down' }, { value: o.ports_total - o.ports_up - o.ports_down, color: 'var(--neutral)', label: 'disabled' }]} />} detail={`${count(o.ports_up)} of ${count(o.ports_total)} · ${count(o.ports_down)} down, on devices that are up`} />
         <Tile label="Active alerts" value={<CountUp value={firing.length} format={n => count(Math.round(n))} />} visual={<Ring pulse={firing.length ? worst : undefined} parts={firing.length ? [{ value: critical, color: 'var(--critical)', label: 'critical' }, { value: serious, color: 'var(--serious)', label: 'serious' }, { value: firing.length - critical - serious, color: 'var(--warning)', label: 'warning' }] : [{ value: 1, color: 'var(--good)', label: 'all clear' }]} />} detail={firing.length ? `${count(critical)} critical · ${count(serious)} serious · ${count(firing.length - critical - serious)} warning` : 'Nothing needs attention'} />

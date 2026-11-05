@@ -1,3 +1,4 @@
+import { RoleTile, type PortRole } from '../components/Live'
 import { useQuery } from '@tanstack/react-query'
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -378,6 +379,13 @@ function Links({ config }: { config: Config }) {
   )
 }
 
+function RoleWidget({ role, range }: { role: PortRole; range: string }) {
+  const overview = useLive<Overview>(['overview'], '/overview')
+  if (overview.isError) return <Problem error={overview.error} />
+  if (!overview.data) return null
+  return <div className="role-widget"><RoleTile role={role} total={overview.data[role]} range={range} className="" /></div>
+}
+
 export function WidgetBody({ type, config, range }: { type: string; config: Config; range: Range }) {
   const widgetRange = (config.range as Range) || range
   switch (type) {
@@ -388,6 +396,7 @@ export function WidgetBody({ type, config, range }: { type: string; config: Conf
     case 'checks': return <Checks config={config} />
     case 'bills': return <Bills config={config} />
     case 'traffic': return <Traffic range={widgetRange} />
+    case 'role_traffic': return <RoleWidget role={config.role === 'exchange' ? 'exchange' : 'uplink'} range={widgetRange} />
     case 'device_graph': return <DeviceGraph config={config} range={widgetRange} />
     case 'port_graph': return <PortGraph config={config} range={widgetRange} />
     case 'reading': return <Reading config={config} range={widgetRange} />

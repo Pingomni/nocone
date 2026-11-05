@@ -572,6 +572,9 @@ type Overview struct {
 	BusiestPorts      []Port       `json:"busiest_ports"`
 	Events            []Event      `json:"events"`
 	Devices           []LiveDevice `json:"devices"`
+	// Uplink and Exchange add up the ports described UPLINK:: and EX::.
+	Uplink   RoleTraffic `json:"uplink"`
+	Exchange RoleTraffic `json:"exchange"`
 }
 
 // GetOverview builds the numbers for the overview page.
@@ -649,7 +652,13 @@ func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, err
 	if err != nil {
 		return Overview{}, fmt.Errorf("build overview: %w", err)
 	}
-	o.Events, err = s.Events(ctx, tenantID, "", 8)
+	if o.Events, err = s.Events(ctx, tenantID, "", 8); err != nil {
+		return o, err
+	}
+	if _, o.Uplink, err = s.RolePorts(ctx, tenantID, "uplink"); err != nil {
+		return o, err
+	}
+	_, o.Exchange, err = s.RolePorts(ctx, tenantID, "exchange")
 	return o, err
 }
 

@@ -1420,3 +1420,102 @@ func TestPortsComingAndGoingAreLogged(t *testing.T) {
 	}
 	poll([]string{fmt.Sprintf("Port list changed: %d added, 0 removed, 0 other", maxPortChanges+1)}, many...)
 }
+
+// Routers report IRB and bridge domain interfaces as Ethernet, or as something else, but they aren't hardware.
+func TestRoutedVLANInterfacesAreFoundAndNotPhysical(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.95", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	port := func(index int, name string, kind int) PortData {
+		return PortData{Index: index, Name: name, Type: kind, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: true}
+	}
+	ports := []PortData{
+		port(1, "Te0/0/1", 6), port(2, "BD10", 6), port(3, "BDI20", 6), port(4, "irb", 1), port(5, "irb.3104", 53), port(6, "Vlan200", 6), port(7, "vlan377-ISANET-PPPOE", 135),
+		port(8, "xe-5/0/1", 6), port(9, "xe-5/0/1.100", 6), port(10, "lo0", 24), port(11, "bridge1", 6), port(12, "vlanx", 6),
+	}
+	if err := p.store(ctx, Job{ID: d.ID, TenantID: user.TenantID}, DeviceData{SysName: "r", UptimeSec: 1000, Ports: ports}, time.Now(), 1); err != nil {
+		t.Fatal(err)
+	}
+	names := func(kind string) string {
+		t.Helper()
+		list, err := store.AllPorts(ctx, user.TenantID, device.PortFilter{Kind: kind, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, item := range list {
+			out = append(out, item.Name)
+		}
+		sort.Strings(out)
+		return strings.Join(out, " ")
+	}
+	if got := names("vlan"); got != "BD10 BDI20 Vlan200 irb irb.3104 vlan377-ISANET-PPPOE" {
+		t.Errorf("VLAN interfaces: %s", got)
+	}
+	if got := names("physical"); got != "Te0/0/1 bridge1 vlanx xe-5/0/1" {
+		t.Errorf("physical: %s", got)
+	}
+	if got := names("virtual"); got != "BD10 BDI20 Vlan200 irb irb.3104 lo0 vlan377-ISANET-PPPOE xe-5/0/1.100" {
+		t.Errorf("virtual: %s", got)
+	}
+	for name, want := range map[string]bool{"BD10": false, "irb.3104": false, "xe-5/0/1.100": false, "Te0/0/1": true} {
+		if got := device.IsPhysicalPort(name, 6); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// A description starting UPLINK:: or EX:: says what a port is for, and nothing else does.
+func TestUplinkAndExchangeTraffic(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.96", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	port := func(index int, name, alias string, up bool) PortData {
+		return PortData{Index: index, Name: name, Alias: alias, Type: 6, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: up}
+	}
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	if err := p.store(ctx, job, DeviceData{SysName: "r", UptimeSec: 1000, Ports: []PortData{
+		port(1, "xe-0/0/1", "UPLINK:: Telia 10G", true), port(2, "xe-0/0/1.100", "UPLINK:: Telia customer VLAN", true), // The same traffic, so once.
+		port(3, "xe-0/0/2", "uplink :: HE", false), port(4, "xe-0/0/3", "EX:: ANIX", true), port(5, "xe-0/0/4", " ex::RIPE", true),
+		port(6, "xe-0/0/5", "Existing management VLAN 10", true), port(7, "xe-0/0/6", "EX customer", true), port(8, "xe-0/0/7", "Uplink to rack 24", true), port(9, "xe-0/0/8", "Cust: UPLINK:: nope", true),
+	}}, time.Now(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE ports SET in_bps = if_index * 1000, out_bps = if_index * 100 WHERE device_id = $1`, d.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	o, err := store.GetOverview(ctx, user.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Uplink.Ports != 2 || o.Uplink.Down != 1 || o.Uplink.InBps != 4000 || o.Uplink.OutBps != 400 {
+		t.Errorf("uplink: %+v", o.Uplink)
+	}
+	if o.Exchange.Ports != 2 || o.Exchange.Down != 0 || o.Exchange.InBps != 9000 {
+		t.Errorf("exchange: %+v", o.Exchange)
+	}
+	// A device that isn't answering has no live traffic to count.
+	if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE devices SET status = 'down' WHERE id = $1`, d.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if o, err = store.GetOverview(ctx, user.TenantID); err != nil || o.Uplink.Ports != 0 {
+		t.Errorf("down device: %+v %v", o.Uplink, err)
+	}
+	if _, _, err := store.RolePorts(ctx, user.TenantID, "nonsense"); err == nil {
+		t.Error("an unknown role")
+	}
+}

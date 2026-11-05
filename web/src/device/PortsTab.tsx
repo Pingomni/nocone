@@ -8,7 +8,7 @@ import { PortHeatmap } from '../components/PortHeatmap'
 import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
-import { ifTypeName, isPhysical, packetRate as pps, portPath, portState as stateOf, PORT_STATE_LABEL as STATE_LABEL } from '../lib/ports'
+import { isPhysical, packetRate as pps, portKind, PORT_KIND_LABEL, portPath, portState as stateOf, portTypeName, PORT_STATE_LABEL as STATE_LABEL, type PortKind } from '../lib/ports'
 import type { DeletedPort, Device, Entity, Port, RangeResult } from '../lib/types'
 import { addressType } from './address'
 import { attr, AttrTable, type Column, type Filter } from './AttrTable'
@@ -44,14 +44,14 @@ function PortName({ deviceId, port }: { deviceId: string; port: Port }) {
 function BasicTable({ deviceId, ports }: { deviceId: string; ports: Port[] }) {
   return (
     <div className="ports-table">
-      <DataTable id="device-ports" exportName="ports" rows={ports} rowKey={p => p.id} rowClass={p => `port-row ${stateOf(p)}`} columns={[
+      <DataTable id="device-ports" exportName="ports" defaultSize={250} rows={ports} rowKey={p => p.id} rowClass={p => `port-row ${stateOf(p)}`} columns={[
         { key: 'port', label: 'Port', fixed: true, value: p => p.name || `#${p.if_index}`, render: p => <><PortName deviceId={deviceId} port={p} /><span className="sr-only">{STATE_LABEL[stateOf(p)]}</span></> },
         { key: 'alias', label: 'Description', hidden: true, value: p => p.alias },
         { key: 'traffic', label: 'Traffic', num: true, nowrap: true, value: p => Math.max(p.in_bps, p.out_bps), render: p => <><div><Arrow dir="in" />{bits(p.in_bps)}</div><div><Arrow dir="out" />{bits(p.out_bps)}</div></> },
         { key: 'use', label: 'Use', num: true, nowrap: true, value: p => (p.speed_bps > 0 ? Math.max(p.in_bps, p.out_bps) / p.speed_bps : null), render: p => <><div>{share(p.in_bps, p)}</div><div>{share(p.out_bps, p)}</div></> },
         { key: 'packets', label: 'Packets', num: true, nowrap: true, value: p => Math.max(p.in_pps, p.out_pps), render: p => <><div>{pps(p.in_pps)}</div><div>{pps(p.out_pps)}</div></> },
         { key: 'speed', label: 'Speed', num: true, nowrap: true, value: p => p.speed_bps, render: p => <><div>{speed(p.speed_bps)}</div>{p.duplex && <div className="dim">{p.duplex}</div>}</> },
-        { key: 'type', label: 'Type', nowrap: true, value: p => ifTypeName(p.if_type), render: p => <><div>{ifTypeName(p.if_type)}</div>{p.mtu > 0 && <div className="dim">MTU {p.mtu}</div>}</> },
+        { key: 'type', label: 'Type', nowrap: true, value: p => portTypeName(p), render: p => <><div>{portTypeName(p)}</div>{p.mtu > 0 && <div className="dim">MTU {p.mtu}</div>}</> },
         { key: 'vlan', label: 'VLAN', num: true, nowrap: true, value: p => (p.pvid > 0 ? p.pvid : null), render: p => <><div>{p.pvid > 0 ? p.pvid : '–'}</div>{p.trunk && <div className="dim">Trunk</div>}</> },
         { key: 'mac', label: 'MAC', nowrap: true, className: 'mono', value: p => p.mac },
         { key: 'errors', label: 'Errors', num: true, value: p => p.in_errors + p.out_errors, render: p => <span className={p.in_errors + p.out_errors > 0 ? 'hero-bad' : undefined}>{count(p.in_errors + p.out_errors)}</span> },
@@ -78,7 +78,7 @@ function DetailRows({ deviceId, ports, duplex }: { deviceId: string; ports: Port
               <div><dt><Arrow dir="in" /></dt><dd>{bits(p.in_bps)}</dd><dd className="dim">{pps(p.in_pps)}</dd></div>
               <div><dt><Arrow dir="out" /></dt><dd>{bits(p.out_bps)}</dd><dd className="dim">{pps(p.out_pps)}</dd></div>
             </dl>
-            <div className="port-card-link"><div>{speed(p.speed_bps)}{(p.duplex || mode) ? ` (${p.duplex || mode})` : ''}</div><div className="dim">{ifTypeName(p.if_type)}{p.mtu ? `, MTU ${p.mtu}` : ''}{p.pvid > 0 ? `, VLAN ${p.pvid}` : ''}{p.trunk ? ', trunk' : ''}</div></div>
+            <div className="port-card-link"><div>{speed(p.speed_bps)}{(p.duplex || mode) ? ` (${p.duplex || mode})` : ''}</div><div className="dim">{portTypeName(p)}{p.mtu ? `, MTU ${p.mtu}` : ''}{p.pvid > 0 ? `, VLAN ${p.pvid}` : ''}{p.trunk ? ', trunk' : ''}</div></div>
             <div className="port-card-mac"><div className="mono">{p.mac || 'No MAC address'}</div><div className="dim" title={p.last_change_at ? new Date(p.last_change_at).toLocaleString() : undefined}>{p.last_change_at ? `Changed ${ago(p.last_change_at)}` : 'No recent change'}</div></div>
           </article>
         )
@@ -195,7 +195,7 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
   ]
   const [active, open] = useSubsection(items)
   const [filter, setFilter] = useState<PortState>('all')
-  const [kind, setKind] = useState<'all' | 'physical' | 'virtual'>('all')
+  const [kind, setKind] = useState<'all' | PortKind>('all')
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const counts = useMemo(() => ({
@@ -209,7 +209,7 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
     return [...ports]
       .sort((a, b) => a.if_index - b.if_index)
       .filter(p => filter === 'all' || stateOf(p) === filter)
-      .filter(p => kind === 'all' || isPhysical(p) === (kind === 'physical'))
+      .filter(p => kind === 'all' || portKind(p) === kind)
       .filter(p => !q || [p.name, p.alias, p.mac].some(text => text?.toLowerCase().includes(q)))
   }, [ports, filter, kind, query])
   const duplex = useMemo(() => {
@@ -237,7 +237,7 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
                 ))}
               </div>
               <div className="segmented" role="group" aria-label="Kind of port">
-                {(['all', 'physical', 'virtual'] as const).map(k => <button type="button" key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setLimit(PAGE) }}>{k === 'all' ? 'Any' : k === 'physical' ? 'Physical' : 'Virtual'}</button>)}
+                {(['all', 'physical', 'vlan', 'sub', 'virtual'] as const).filter(k => k === 'all' || ports.some(p => portKind(p) === k)).map(k => <button type="button" key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setLimit(PAGE) }}>{k === 'all' ? 'Any' : PORT_KIND_LABEL[k]} <small>{count(k === 'all' ? ports.length : ports.filter(p => portKind(p) === k).length)}</small></button>)}
               </div>
               <input className="input compact filter-search" type="search" aria-label="Search by name, description or MAC address" placeholder="Name, description or MAC" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE) }} />
             </div>
