@@ -129,7 +129,7 @@ func TestAlertLifecycle(t *testing.T) {
 	start := time.Now()
 	f.evaluate(t, start)
 	rules, err := f.store.Rules(context.Background(), f.user.TenantID)
-	if err != nil || len(rules) != 8 {
+	if err != nil || len(rules) != 10 { // seven fixed, the limits checker, and two for services
 		t.Fatalf("default rules %+v %v", rules, err)
 	}
 
@@ -1148,5 +1148,44 @@ func TestAStoppedBGPPeerDoesNotAlert(t *testing.T) {
 	f.evaluate(t, start.Add(30*time.Minute))
 	if got := f.firing(t); len(got) != 1 || !strings.Contains(got[0].Message, "192.0.2.2") {
 		t.Fatalf("a broken peer: %+v", got)
+	}
+}
+
+func TestServiceDownAndRestartAlerts(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.evaluate(t, start) // seeds rules
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.exec(t, `INSERT INTO entities (tenant_id, device_id, kind, key, name, state, state_text, attrs) VALUES
+		($1, $2, 'service', 'linux-services:mysql', 'mysql', 'critical', 'Failed', '{}'),
+		($1, $2, 'service', 'linux-services:nginx', 'nginx', 'ok', 'Running', jsonb_build_object('restarted_at', to_char($3::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))`, f.user.TenantID, f.device.ID, start)
+	f.evaluate(t, start.Add(time.Second))
+	var down, restarted, other []string
+	for _, a := range f.firing(t) {
+		switch a.RuleName {
+		case "Service down":
+			down = append(down, a.Message)
+		case "Service restarted":
+			restarted = append(restarted, a.Message)
+		default:
+			other = append(other, a.RuleName+": "+a.Message)
+		}
+	}
+	if len(down) != 1 || !strings.Contains(down[0], "service mysql is failed") {
+		t.Errorf("down: %v", down)
+	}
+	if len(restarted) != 1 || !strings.Contains(restarted[0], "service nginx restarted at") {
+		t.Errorf("restarted: %v", restarted)
+	}
+	if len(other) != 0 {
+		t.Errorf("services raised other alerts too: %v", other)
+	}
+	// The restart alert clears by itself once it's 15 minutes old.
+	f.evaluate(t, start.Add(16*time.Minute))
+	for _, a := range f.firing(t) {
+		if a.RuleName == "Service restarted" {
+			t.Errorf("restart alert still firing: %s", a.Message)
+		}
 	}
 }

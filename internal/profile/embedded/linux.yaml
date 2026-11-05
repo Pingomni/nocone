@@ -4,6 +4,14 @@ name: Linux with Net-SNMP
 vendor: Net-SNMP
 type: server
 extends: generic
-provenance: ["Net-SNMP enterprise number; standard MIBs provide the data"]
+provenance: ["Net-SNMP enterprise number; standard MIBs provide the data", "NET-SNMP-EXTEND-MIB nsExtendOutLine, for systemd services reported by deploy/snmp/nocone-service-states"]
 match:
   sys_object_id: [1.3.6.1.4.1.8072]
+
+entities:
+  # Systemd services, when snmpd runs NOCOne's script as "extend nocone-services". A host without
+  # it answers with nothing, which costs one short walk.
+  - id: linux-services
+    kind: service
+    extend: nocone-services
+    interval: 60

@@ -24,6 +24,8 @@ const KIND: Record<RuleKind, string> = {
   collector_offline: 'A remote collector stops reporting',
   port_anomaly: 'Port traffic is unusual, by standard deviations',
   checker: 'Custom checker',
+  service_down: 'A server service is failed or stopped',
+  service_restart: 'A server service restarted',
 }
 const usesPattern = (kind: RuleKind) => kind === 'syslog_match' || kind === 'trap_match'
 const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use' || kind === 'port_anomaly'
@@ -172,7 +174,7 @@ const STATUS_FILTERS = [['open', 'Needs action'], ['new', 'New only'], ['acked',
 // A port that has been down this long is usually not news.
 const OLD_PORT_MS = 7 * 24 * 3_600_000
 
-const TYPE_LABEL: Record<string, string> = { device: 'Devices', port: 'Ports', sensor: 'Sensors', status: 'Status', processor: 'Processors', memory: 'Memory', storage: 'Storage', bgp_peer: 'BGP peers', syslog_match: 'Syslog', trap_match: 'Traps', check_failed: 'Service checks', collector_offline: 'Collectors' }
+const TYPE_LABEL: Record<string, string> = { device: 'Devices', port: 'Ports', sensor: 'Sensors', status: 'Status', processor: 'Processors', memory: 'Memory', storage: 'Storage', bgp_peer: 'BGP peers', syslog_match: 'Syslog', trap_match: 'Traps', check_failed: 'Service checks', collector_offline: 'Collectors', service: 'Services' }
 
 export function Alerts({ canWrite }: { canWrite: boolean }) {
   usePageTitle('What needs attention')

@@ -50,6 +50,9 @@ type rowData map[int]snmp.Var
 
 // Run collects one spec. Agents without the table return no rows, which is normal and not an error.
 func Run(w Walker, s Spec, portNames map[int]string) ([]Entity, error) {
+	if s.Extend != "" {
+		return runExtend(w, s)
+	}
 	if len(s.Scalar) > 0 {
 		return runScalar(w, s)
 	}

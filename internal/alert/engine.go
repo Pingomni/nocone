@@ -146,7 +146,9 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 				($1, 'High port use', 'port_use', 80, 300, 'warning'),
 				($1, 'High CPU', 'device_cpu', 90, 300, 'warning'),
 				($1, 'Collector offline', 'collector_offline', NULL, 180, 'critical'),
-				($1, 'Hardware or routing problem', 'entity_state', NULL, 120, 'serious')`, id)
+				($1, 'Hardware or routing problem', 'entity_state', NULL, 120, 'serious'),
+				($1, 'Service down', 'service_down', NULL, 60, 'serious'),
+				($1, 'Service restarted', 'service_restart', NULL, 0, 'warning')`, id)
 			if err != nil {
 				return err
 			}
@@ -235,7 +237,18 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
 			FROM entities e JOIN devices d ON d.id = e.device_id
 			WHERE NOT e.ignored AND d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
-			  AND NOT (e.kind = 'bgp_peer' AND e.attrs->>'admin' = 'stopped')` // An administrator stopped that peer on purpose.
+			  AND NOT (e.kind = 'bgp_peer' AND e.attrs->>'admin' = 'stopped') -- An administrator stopped that peer on purpose.
+			  AND e.kind <> 'service'` // Services have rules of their own.
+	case "service_down":
+		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ' service ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), 'down'))
+			FROM entities e JOIN devices d ON d.id = e.device_id
+			WHERE NOT e.ignored AND d.status <> 'down' AND e.kind = 'service' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "service_restart":
+		// Fires on the restart and clears by itself once it's past, so it says "it happened", not "it's broken".
+		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ' service ' || e.name || ' restarted at ' || to_char((e.attrs->>'restarted_at')::timestamptz, 'HH24:MI') || ' UTC'
+			FROM entities e JOIN devices d ON d.id = e.device_id
+			WHERE NOT e.ignored AND e.kind = 'service' AND e.attrs->>'restarted_at' IS NOT NULL AND (e.attrs->>'restarted_at')::timestamptz > $2::timestamptz - interval '15 minutes'
+			  AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "syslog_match":
 		// The wait is the look-back here: the alert clears once no match has arrived for that long.
 		return logViolations(ctx, tx, `
@@ -279,7 +292,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		return nil, fmt.Errorf("unknown rule kind %q", r.kind)
 	}
 	args := []any{threshold, now}
-	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" {
+	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" {
 		// These queries don't use the threshold, and Postgres can't infer an unused parameter's type.
 		query = "WITH unused AS (SELECT $1::double precision) " + query
 	}

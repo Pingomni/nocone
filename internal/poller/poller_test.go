@@ -1654,3 +1654,130 @@ func TestReachableCountsAnAnswerToPing(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceRestartsAreNoticed(t *testing.T) {
+	running := func(since, restarts string) map[string]string {
+		return map[string]string{"since": since, "restarts": restarts}
+	}
+	cases := []struct {
+		name     string
+		old, now map[string]string
+		state    string
+		want     bool
+	}{
+		{"same start", running("100", "0"), running("100", "0"), "ok", false},
+		{"started again", running("100", "0"), running("200", "0"), "ok", true},
+		{"systemd restarted it", running("100", "1"), running("100", "2"), "ok", true},
+		{"now failed is a failure, not a restart", running("100", "0"), running("200", "0"), "critical", false},
+		{"starting after being stopped is a start", map[string]string{"since": "100", "stopped": "1"}, running("200", "0"), "ok", false},
+		{"no start time known", map[string]string{}, running("200", "0"), "ok", false},
+	}
+	for _, c := range cases {
+		if got := serviceRestarted(c.old, c.now, c.state); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	stopped := profile.Entity{Attrs: map[string]string{"stopped": "1"}}
+	if keepService(stopped, false) || !keepService(stopped, true) {
+		t.Error("a stopped service is kept only once it's known")
+	}
+	if !keepService(profile.Entity{Attrs: map[string]string{"stopped": "1", "watched": "1"}}, false) {
+		t.Error("a watched service is always kept")
+	}
+}
+
+func TestServicesAreStoredWithRestartsAndStops(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.77", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{Timeout: time.Second, Retries: 1})
+	job, err := p.LoadJob(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := profile.Spec{ID: "linux-services", Kind: "service"}
+	svc := func(name, state, text, since string, extra map[string]string) profile.Entity {
+		attrs := map[string]string{"since": since, "restarts": "0"}
+		for k, v := range extra {
+			attrs[k] = v
+		}
+		return profile.Entity{Kind: "service", Key: "linux-services:" + name, Name: name, State: state, StateText: text, Attrs: attrs}
+	}
+	read := func() (map[string]string, []string) {
+		t.Helper()
+		states := map[string]string{}
+		var events []string
+		err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT name, state_text || CASE WHEN attrs ? 'restarted_at' THEN ' restarted true' ELSE '' END FROM entities WHERE device_id = $1 AND kind = 'service'`, d.ID)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var name, state string
+				if err := rows.Scan(&name, &state); err != nil {
+					rows.Close()
+					return err
+				}
+				states[name] = state
+			}
+			rows.Close()
+			rows, err = tx.Query(ctx, `SELECT message FROM device_events WHERE device_id = $1 AND message ILIKE '%nginx%' ORDER BY id`, d.ID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var m string
+				if err := rows.Scan(&m); err != nil {
+					return err
+				}
+				events = append(events, m)
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return states, events
+	}
+	at := time.Now()
+	// An idle service that was never running isn't kept; one on the watch list is.
+	if _, err := p.storeEntities(ctx, job, spec, []profile.Entity{
+		svc("nginx", "ok", "Running", "100", nil),
+		svc("named", "critical", "Stopped", "", map[string]string{"stopped": "1"}),
+		svc("redis-server", "critical", "Not installed", "", map[string]string{"watched": "1"}),
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	states, _ := read()
+	if len(states) != 2 || states["nginx"] != "Running" || states["redis-server"] != "Not installed" {
+		t.Fatalf("first look: %v", states)
+	}
+	// nginx starts again: logged, and marked for the restart alert.
+	if _, err := p.storeEntities(ctx, job, spec, []profile.Entity{svc("nginx", "ok", "Running", "200", nil)}, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	states, events := read()
+	if states["nginx"] != "Running restarted true" || len(events) != 1 || events[0] != "Service nginx restarted" {
+		t.Fatalf("after restart: %v %v", states, events)
+	}
+	// It stops: that's a change of state, and the restart mark is kept until the alert lets it go.
+	if _, err := p.storeEntities(ctx, job, spec, []profile.Entity{svc("nginx", "critical", "Stopped", "", map[string]string{"stopped": "1"})}, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	states, events = read()
+	if states["nginx"] != "Stopped restarted true" || len(events) != 2 || events[1] != "nginx is now stopped" {
+		t.Fatalf("after stop: %v %v", states, events)
+	}
+}
+
+func TestServerAgentsUseTheHostsUptime(t *testing.T) {
+	for oid, want := range map[string]bool{"1.3.6.1.4.1.8072.3.2.10": true, "1.3.6.1.4.1.311.1.1.3.1.2": true, "1.3.6.1.4.1.14988.1": false, "1.3.6.1.4.1.9.1.1": false, "1.3.6.1.4.1.80720.1": false} {
+		if got := hostUptimeAgent(oid); got != want {
+			t.Errorf("%s: %v", oid, got)
+		}
+	}
+}

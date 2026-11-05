@@ -45,6 +45,9 @@ type Spec struct {
 
 	// Scalar reads a single row from these OIDs rather than walking a table.
 	Scalar map[string]string `yaml:"scalar"`
+	// Extend reads the lines a Net-SNMP "extend" command of this name printed. Only the
+	// nocone-service-states format is understood, giving systemd services.
+	Extend string `yaml:"extend"`
 
 	Name        string              `yaml:"name"`         // template such as "{1} {index}", where {N} is a column
 	Value       int                 `yaml:"value"`        // the column holding the number
@@ -294,7 +297,7 @@ func (l *Library) Lint() []error {
 			if s.Kind == "" {
 				report("%s: kind is required", where)
 			}
-			if s.Table == "" && len(s.Scalar) == 0 {
+			if s.Table == "" && len(s.Scalar) == 0 && s.Extend == "" {
 				report("%s: needs a table or scalar OIDs", where)
 			}
 			for _, patterns := range s.ExcludeMatch {

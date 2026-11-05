@@ -94,17 +94,18 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			auto        bool
 			ignored     bool
 			event       string
+			attrs       map[string]string
 		}
 		existing := map[string]known{}
 		prefix := spec.ID + ":"
-		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', ''), baseline_value, limit_low, limit_warn_low, limit_warn_high, limit_high, limits_auto, ignored, event FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
+		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', ''), baseline_value, limit_low, limit_warn_low, limit_warn_high, limit_high, limits_auto, ignored, event, attrs FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
 		if err != nil {
 			return err
 		}
 		for list.Next() {
 			var key string
 			var k known
-			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac, &k.baseline, &k.custom.Low, &k.custom.WarnLow, &k.custom.WarnHigh, &k.custom.High, &k.auto, &k.ignored, &k.event); err != nil {
+			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac, &k.baseline, &k.custom.Low, &k.custom.WarnLow, &k.custom.WarnHigh, &k.custom.High, &k.auto, &k.ignored, &k.event, &k.attrs); err != nil {
 				list.Close()
 				return err
 			}
@@ -116,8 +117,21 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 		}
 
 		keys := make([]string, 0, len(rows))
+		var restarted []string
 		for i := range rows {
 			row := &rows[i]
+			if row.Kind == "service" {
+				old, seen := existing[row.Key]
+				if !keepService(*row, seen) {
+					continue
+				}
+				if seen && serviceRestarted(old.attrs, row.Attrs, row.State) {
+					row.Attrs["restarted_at"] = at.UTC().Format(time.RFC3339)
+					restarted = append(restarted, cleanText(row.Name))
+				} else if was := old.attrs["restarted_at"]; was != "" {
+					row.Attrs["restarted_at"] = was // the restart alert waits a while before clearing
+				}
+			}
 			keys = append(keys, row.Key)
 			var counterRaw *float64
 			var counterAt *time.Time
@@ -163,6 +177,11 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 				if err := addEvent(ctx, tx, job, severityFor(row.State), cleanText(row.Name)+" is now "+strings.ToLower(cleanText(row.StateText))); err != nil {
 					return err
 				}
+			}
+		}
+		for _, name := range restarted {
+			if err := addEvent(ctx, tx, job, "warning", "Service "+name+" restarted"); err != nil {
+				return err
 			}
 		}
 		for key, old := range existing {
@@ -271,4 +290,24 @@ func recordSensorEvent(ctx context.Context, tx pgx.Tx, job Job, id string, row p
 		return addEvent(ctx, tx, job, "warning", name+" is outside its warning limits: "+reading)
 	}
 	return addEvent(ctx, tx, job, "serious", name+" is outside its limits: "+reading)
+}
+
+// keepService drops a stopped service that was never seen running, unless it's on the watch list:
+// a host has plenty of services that are meant to be off, and only one that stops is news.
+func keepService(row profile.Entity, seen bool) bool {
+	return row.Attrs["stopped"] != "1" || seen || row.Attrs["watched"] == "1"
+}
+
+// serviceRestarted is true when a running service started again since the last look: it has a new
+// start time, or systemd counted another automatic restart.
+func serviceRestarted(old, now map[string]string, state string) bool {
+	if state != "ok" || old["since"] == "" || now["since"] == "" || old["stopped"] == "1" {
+		return false
+	}
+	if old["since"] != now["since"] {
+		return true
+	}
+	before, err1 := strconv.Atoi(old["restarts"])
+	after, err2 := strconv.Atoi(now["restarts"])
+	return err1 == nil && err2 == nil && after > before
 }

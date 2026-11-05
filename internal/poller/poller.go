@@ -30,6 +30,9 @@ const (
 	oidSysDescr    = "1.3.6.1.2.1.1.1.0"
 	oidSysObjectID = "1.3.6.1.2.1.1.2.0"
 	oidSysUpTime   = "1.3.6.1.2.1.1.3.0"
+	// oidHostUptime is how long the host has been up. sysUpTime is the SNMP agent's, which on a
+	// server restarts whenever its agent does.
+	oidHostUptime  = "1.3.6.1.2.1.25.1.1.0"
 	oidSysContact  = "1.3.6.1.2.1.1.4.0"
 	oidSysName     = "1.3.6.1.2.1.1.5.0"
 	oidSysLocation = "1.3.6.1.2.1.1.6.0"
@@ -399,6 +402,14 @@ func collect(c *snmp.Client) (DeviceData, error) {
 		SysName:     sys[oidSysName].String(),
 		SysLocation: sys[oidSysLocation].String(),
 		UptimeSec:   int64(sys[oidSysUpTime].Uint64() / 100),
+	}
+	if hostUptimeAgent(data.SysObjectID) {
+		// Asked on its own, so that an agent without it can't fail the request above.
+		if host, err := c.Get(oidHostUptime); err == nil {
+			if v := host[oidHostUptime]; v.Exists() && v.Uint64() > 0 {
+				data.UptimeSec = int64(v.Uint64() / 100)
+			}
+		}
 	}
 	ports := map[int]*PortData{}
 	at := func(index int) *PortData {
@@ -1417,4 +1428,9 @@ func (p *Poller) ReadOID(ctx context.Context, deviceID, oid string) (OIDReading,
 	}
 	text, number, isNumber := profile.Reading(v)
 	return OIDReading{Text: text, Number: number, IsNumber: isNumber, Type: v.Type.String()}, nil
+}
+
+// hostUptimeAgent is true for server agents, Net-SNMP and Windows, whose own uptime isn't the host's.
+func hostUptimeAgent(sysObjectID string) bool {
+	return strings.HasPrefix(sysObjectID, "1.3.6.1.4.1.8072.") || strings.HasPrefix(sysObjectID, "1.3.6.1.4.1.311.")
 }

@@ -56,3 +56,25 @@ These are proposed targets, not measured or promised:
 | Polls completed on time | 99% |
 | Alert raised after a failure | Within 2 minutes |
 | Notification sent after an alert | Within 30 seconds |
+
+## Watching a Linux server's services over SNMP
+
+NOCOne reads a server's systemd services through Net-SNMP, with a small read-only script the
+package installs at `/usr/share/nocone/snmp/nocone-service-states`. On the server:
+
+1. Install the agent: `apt install snmpd`.
+2. Copy the script to the server, for example to `/usr/local/lib/nocone/nocone-service-states`, and
+   add to `/etc/snmp/snmpd.conf`:
+
+   ```
+   extend nocone-services /usr/local/lib/nocone/nocone-service-states
+   ```
+
+   Keep the agent's `agentaddress` and `rocommunity` limited to the address NOCOne polls from.
+3. Optionally list services that must always be running in `/etc/snmp/nocone-watched-services`, one per
+   line. A watched service that is missing or never starts shows as down. Other services are watched
+   from the moment they are first seen running.
+4. Restart snmpd, and add the server in NOCOne with its SNMP community.
+
+The device's Health tab then lists its services. **Service down** alerts when one fails or stops,
+and **Service restarted** when one starts again or systemd restarts it, clearing after 15 minutes.

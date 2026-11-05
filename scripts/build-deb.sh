@@ -11,6 +11,9 @@ CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w" -o "$STAGE/usr/bin/
 cp "$ROOT/deploy/systemd/nocone.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/systemd/nocone-collector.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/nocone.env.example" "$STAGE/etc/nocone/"
+# For servers that NOCOne watches over SNMP: their systemd services. See docs/operations.md.
+mkdir -p "$STAGE/usr/share/nocone/snmp"
+install -m 755 "$ROOT/deploy/snmp/nocone-service-states" "$STAGE/usr/share/nocone/snmp/"
 cat > "$STAGE/DEBIAN/control" <<CONTROL
 Package: nocone
 Version: $VERSION
