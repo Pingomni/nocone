@@ -282,6 +282,39 @@ func TestAlertHistoryCountsBySeverityAndStaysInTenant(t *testing.T) {
 	if total.Critical != 1 || total.Serious != 1 || total.Warning != 1 {
 		t.Fatalf("totals %+v from %s", total, body)
 	}
+	// The same alerts over any period, for the graph's own page.
+	raised := func(query string, session *http.Cookie) map[string]float64 {
+		t.Helper()
+		status, body := call(t, http.MethodGet, base+"/overview/alerts-raised?"+query, "", session)
+		if status != http.StatusOK {
+			t.Fatalf("alerts raised %s: %d %s", query, status, body)
+		}
+		var result metrics.RangeResult
+		if err := json.Unmarshal([]byte(body), &result); err != nil {
+			t.Fatal(err)
+		}
+		totals := map[string]float64{}
+		for _, series := range result.Series {
+			if len(series.Values) != len(result.Times) {
+				t.Fatalf("%s: %d values for %d times", series.Name, len(series.Values), len(result.Times))
+			}
+			for _, v := range series.Values {
+				totals[series.Name] += *v
+			}
+		}
+		return totals
+	}
+	long, short := raised("range=30d", admin), raised("range=24h", admin)
+	if long["Critical"] < short["Critical"] || short["Critical"] < 1 {
+		t.Errorf("alerts raised: 30d %v, 24h %v", long, short)
+	}
+	future := time.Now().Add(-24 * time.Hour)
+	if got := raised(fmt.Sprintf("from=%d&to=%d", future.Add(-time.Hour).Unix(), future.Unix()), admin); got["Critical"] > short["Critical"] {
+		t.Errorf("a past hour: %v", got)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/overview/alerts-raised?range=nonsense", "", admin); status != http.StatusBadRequest {
+		t.Errorf("a bad range: %d", status)
+	}
 	if last := buckets[11]; last.Critical != 1 || !last.At.Add(2*time.Hour).After(time.Now()) {
 		t.Fatalf("the newest period: %+v", last)
 	}
@@ -1515,5 +1548,42 @@ func TestHistoryStartsWhenMonitoringBegan(t *testing.T) {
 	status, body := call(t, http.MethodGet, srv.URL+"/api/v1/history/start", "", admin)
 	if status != http.StatusOK || !strings.Contains(body, `"start":null`) {
 		t.Errorf("no devices yet: %d %s", status, body)
+	}
+}
+
+// Those who look after the installation are told before graphs stop recording.
+func TestLowDiskIsNoticedFromTheMetricStore(t *testing.T) {
+	free := "2e+09"
+	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "vm_other 1\nvm_free_disk_space_bytes{path=\"/x\"} %s\nvm_free_disk_space_limit_bytes{path=\"/x\"} 1000000000\n", free)
+	}))
+	defer store.Close()
+	s := &Server{metrics: metrics.New(store.URL)}
+	got := s.lowDisk(context.Background())
+	if got == nil || got.FreeBytes != 2_000_000_000 || got.LimitBytes != 1_000_000_000 {
+		t.Fatalf("low: %+v", got)
+	}
+	// Plenty left, once the last reading is old enough to read again.
+	free = "20000000000"
+	if s.lowDisk(context.Background()) == nil {
+		t.Error("read again straight away")
+	}
+	s.diskCheckedAt = time.Now().Add(-2 * diskCheckEvery)
+	if got := s.lowDisk(context.Background()); got != nil {
+		t.Errorf("plenty left: %+v", got)
+	}
+	// A store that can't say leaves the last answer alone rather than raising an alarm.
+	store.Close()
+	s.diskCheckedAt = time.Time{}
+	if got := s.lowDisk(context.Background()); got != nil {
+		t.Errorf("store away: %+v", got)
+	}
+}
+
+func TestOnlyPlatformAdminsSeeDiskWarnings(t *testing.T) {
+	srv := testServerWith(t, nil)
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if _, body := call(t, http.MethodGet, srv.URL+"/api/v1/overview", "", admin); strings.Contains(body, "disk_low") {
+		t.Errorf("an ordinary administrator: %s", body[:min(len(body), 200)])
 	}
 }

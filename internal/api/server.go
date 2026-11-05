@@ -15,6 +15,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,9 @@ const (
 
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
+	diskMu        sync.Mutex
+	diskCheckedAt time.Time
+	diskWarning   *diskWarning
 	// ipamProbe replaces the real ping when testing subnet scans.
 	ipamProbe ipam.Prober
 	// ipamResolver replaces real DNS when testing lookups.

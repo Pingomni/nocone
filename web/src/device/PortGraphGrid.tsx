@@ -1,3 +1,5 @@
+import { History } from 'lucide-react'
+import { historyPath } from '../charts/history'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -73,7 +75,8 @@ export function PortGraphGrid({ deviceId, ports, mini }: { deviceId: string; por
           const hasData = inValues.some(v => v != null) || outValues.some(v => v != null)
           const now = [lastKnown(inValues), lastKnown(outValues)]
           return (
-            <Link key={port.id} className="port-graph" to={portPath(deviceId, port.id)} title={port.alias || port.name}>
+            <div key={port.id} className="port-graph-cell">
+            <Link className="port-graph" to={portPath(deviceId, port.id)} title={port.alias || port.name}>
               <span className="port-graph-name mono">{port.name || `#${port.if_index}`}</span>
               {!mini && port.alias && <span className="port-graph-alias">{port.alias}</span>}
               {hasData && data.data
@@ -85,6 +88,8 @@ export function PortGraphGrid({ deviceId, ports, mini }: { deviceId: string; por
                 : <span className="port-graph-spark port-graph-empty">{data.isPending ? 'Loading…' : 'No data'}</span>}
               {!mini && hasData && <span className="port-graph-now">In {now[0] == null ? '–' : chosen.fmt(now[0])}, out {now[1] == null ? '–' : chosen.fmt(now[1])}</span>}
             </Link>
+            <Link className="chart-history port-graph-history" to={historyPath(`${chosen.label} on ${port.name}`, { src: `/devices/${deviceId}/metrics?kind=${chosen.key}&port=${port.id}`, mirror: true })} title="Open with its whole history" aria-label={`History of ${chosen.label} on ${port.name}`}><History size={12} aria-hidden="true" /></Link>
+            </div>
           )
         })}
       </div>

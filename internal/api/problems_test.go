@@ -143,6 +143,15 @@ func TestProblemsOpenClearAndReturn(t *testing.T) {
 	if got := list("/problems?state=resolved"); len(got) != 1 || got[0].ClosedBy != "admin" || got[0].ClosedAt == nil {
 		t.Fatalf("closed: %+v", got)
 	}
+	if got := list("/problems?state=resolved&to=2000-01-01T00:00:00Z"); len(got) != 0 {
+		t.Fatalf("closed long before it happened: %+v", got)
+	}
+	if got := list("/problems?state=resolved&from=2000-01-01T00:00:00Z"); len(got) != 1 {
+		t.Fatalf("since long ago: %+v", got)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/problems?state=resolved&from=nonsense", "", admin); status != http.StatusBadRequest {
+		t.Errorf("a bad date: %d", status)
+	}
 	if status, _ = call(t, http.MethodPost, base+"/problems/"+open[0].ID+"/close", "", admin); status != http.StatusNotFound {
 		t.Errorf("closed twice: %d", status)
 	}
@@ -224,7 +233,7 @@ func TestProblemsOpenClearAndReturn(t *testing.T) {
 
 	// Someone limited to device groups can't see a problem that names other devices, or check everything.
 	scoped := db.WithDeviceScope(ctx, []string{"00000000-0000-0000-0000-000000000001"})
-	if got, err := store.List(scoped, tenant, "", false); err != nil || len(got) != 0 {
+	if got, err := store.List(scoped, tenant, "", false, nil, nil); err != nil || len(got) != 0 {
 		t.Fatalf("scoped: %v %+v", err, got)
 	}
 	if _, err := store.Scan(scoped, tenant, a, start.Add(54*time.Minute)); err != problem.ErrNotFound {

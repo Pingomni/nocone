@@ -102,6 +102,7 @@ export function Overview({ canWrite, canAck }: { canWrite: boolean; canAck: bool
         </div>
       </div>
       <RefreshBar at={overview.dataUpdatedAt} every={15_000} />
+      {o.disk_low && <div className="notice" role="alert">The disk has {(o.disk_low.free_bytes / 2 ** 30).toFixed(1)} GB left. Graphs stop recording when it falls to {(o.disk_low.limit_bytes / 2 ** 30).toFixed(1)} GB, so free some space or grow the disk.</div>}
       {save.isError && <div className="notice" role="alert">Your changes couldn't be saved: {save.error.message}</div>}
       {reset.isError && <div className="notice" role="alert">{reset.error.message}</div>}
       {saved.isError && <div className="notice" role="alert">Your own arrangement couldn't be loaded, so this is the standard one: {saved.error.message}</div>}

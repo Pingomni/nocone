@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
-import { AlertsRaisedBody } from '../components/AlertsRaised'
+import { AlertsRaisedBody, AlertsRaisedHistoryLink } from '../components/AlertsRaised'
 import { PortHeatmap } from '../components/PortHeatmap'
 import { TopTalkers } from '../components/TopTalkers'
 import { DeviceStatus, Status } from '../components/ui'
@@ -375,7 +375,7 @@ function AlertHistory() {
   const [table, setTable] = useState(false)
   return (
     <div className="fill-chart">
-      <button type="button" className="btn small widget-corner" aria-pressed={table} onClick={() => setTable(!table)}>{table ? 'Chart' : 'Table'}</button>
+      <span className="widget-corner"><AlertsRaisedHistoryLink /><button type="button" className="btn small" aria-pressed={table} onClick={() => setTable(!table)}>{table ? 'Chart' : 'Table'}</button></span>
       <AlertsRaisedBody showTable={table} />
     </div>
   )

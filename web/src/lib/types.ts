@@ -120,6 +120,8 @@ export interface DeviceEvent {
 export interface RoleTraffic { ports: number; down: number; in_bps: number; out_bps: number }
 
 export interface Overview {
+  /** Only for platform administrators, when graphs are close to stopping. */
+  disk_low?: { free_bytes: number; limit_bytes: number } | null
   devices: LiveDevice[]
   devices_total: number
   devices_up: number

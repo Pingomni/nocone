@@ -22,7 +22,18 @@ func (s *Server) problemRoutes(r chi.Router) {
 }
 
 func (s *Server) handleListProblems(w http.ResponseWriter, r *http.Request) {
-	list, err := problem.NewStore(s.dbPool()).List(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"), r.URL.Query().Get("state") == "resolved")
+	var from, to *time.Time
+	for name, into := range map[string]**time.Time{"from": &from, "to": &to} {
+		if text := r.URL.Query().Get(name); text != "" {
+			at, err := time.Parse(time.RFC3339, text)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "That date isn't valid.")
+				return
+			}
+			*into = &at
+		}
+	}
+	list, err := problem.NewStore(s.dbPool()).List(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"), r.URL.Query().Get("state") == "resolved", from, to)
 	if err != nil {
 		s.fail(w, "list problems", err)
 		return

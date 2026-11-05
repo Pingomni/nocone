@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useState, type ReactNode } from 'react'
 import { EChart } from '../charts/LazyEChart'
+import { History } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { historyPath } from '../charts/history'
 import { Card } from './ui'
 import { api } from '../lib/api'
 import type { token } from '../theme'
@@ -68,6 +71,12 @@ function Numbers({ data }: { data: Bucket[] }) {
       </table>
     </div>
   )
+}
+
+export const alertsRaisedHistory = historyPath('Alerts raised', { src: '/overview/alerts-raised', unit: 'number' })
+
+export function AlertsRaisedHistoryLink() {
+  return <Link className="chart-history" to={alertsRaisedHistory} title="Open with its whole history"><History size={13} aria-hidden="true" /> History</Link>
 }
 
 export function AlertsRaisedBody({ showTable = false, height }: { showTable?: boolean; height?: number }): ReactNode {

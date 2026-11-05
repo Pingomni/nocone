@@ -357,7 +357,8 @@ func reconcile(ctx context.Context, tx pgx.Tx, tenantID, deviceID string, findin
 }
 
 // List returns problems, worst first when open and newest first when resolved. deviceID may be empty.
-func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bool) ([]Problem, error) {
+// from and to narrow resolved problems to when they cleared or were closed.
+func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bool, from, to *time.Time) ([]Problem, error) {
 	out := []Problem{}
 	condition, order := `p.state = 'open'`, `array_position(ARRAY['critical', 'serious', 'warning'], p.severity), p.opened_at DESC`
 	if resolved {
@@ -368,7 +369,8 @@ func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bo
 			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), p.kind, p.severity, p.state, p.title, p.cause, p.advice, p.evidence,
 			       p.occurrences, p.opened_at, p.last_seen, p.resolved_at, p.acked_by, p.acked_at, p.closed_by, p.closed_at
 			FROM problems p LEFT JOIN devices d ON d.id = p.device_id
-			WHERE `+condition+` AND ($1 = '' OR p.device_id = NULLIF($1, '')::uuid) ORDER BY `+order+` LIMIT 200`, deviceID)
+			WHERE `+condition+` AND ($1 = '' OR p.device_id = NULLIF($1, '')::uuid)
+				AND ($2::timestamptz IS NULL OR p.resolved_at >= $2) AND ($3::timestamptz IS NULL OR p.resolved_at <= $3) ORDER BY `+order+` LIMIT 200`, deviceID, from, to)
 		if err != nil {
 			return err
 		}

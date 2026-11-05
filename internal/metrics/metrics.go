@@ -2,9 +2,11 @@
 package metrics
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -93,6 +95,55 @@ type Series struct {
 type RangeResult struct {
 	Times  []int64  `json:"times"`
 	Series []Series `json:"series"`
+}
+
+// FreeDisk says how much disk the metric store has left, and the point at which it stops recording.
+// It asks the store itself, because the store can run on a different machine.
+func (c *Client) FreeDisk(ctx context.Context) (free, limit int64, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/metrics", nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, 0, fmt.Errorf("metric store: %s", resp.Status)
+	}
+	found := 0
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		name, value, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		var into *int64
+		switch {
+		case strings.HasPrefix(name, "vm_free_disk_space_bytes{"):
+			into = &free
+		case strings.HasPrefix(name, "vm_free_disk_space_limit_bytes{"):
+			into = &limit
+		default:
+			continue
+		}
+		parsed, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return 0, 0, err
+		}
+		*into = int64(parsed)
+		found++
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, 0, err
+	}
+	if found < 2 {
+		return 0, 0, errors.New("metric store doesn't report its disk space")
+	}
+	return free, limit, nil
 }
 
 // NamedQuery pairs a label with a MetricsQL expression.

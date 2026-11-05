@@ -64,11 +64,14 @@ export function Problems({ canAck, canScan, unscoped }: { canAck: boolean; canSc
   const [params, setParams] = useSearchParams()
   const device = params.get('device') ?? ''
   const [resolved, setResolved] = useState(false)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const dates = resolved ? [from && `from=${encodeURIComponent(new Date(from).toISOString())}`, to && `to=${encodeURIComponent(new Date(to).toISOString())}`].filter(Boolean).join('&') : ''
   const queryClient = useQueryClient()
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices') })
   const problems = useQuery({
-    queryKey: ['problems', device, resolved],
-    queryFn: () => api.get<Problem[]>(`${device ? `/devices/${device}` : ''}/problems${resolved ? '?state=resolved' : ''}`),
+    queryKey: ['problems', device, resolved, dates],
+    queryFn: () => api.get<Problem[]>(`${device ? `/devices/${device}` : ''}/problems${resolved ? `?state=resolved${dates && `&${dates}`}` : ''}`),
     refetchInterval: 30_000,
   })
   const scan = useMutation({
@@ -95,11 +98,14 @@ export function Problems({ canAck, canScan, unscoped }: { canAck: boolean; canSc
       <div className="problem-tabs" role="group" aria-label="Which problems">
         <button type="button" className="btn small" aria-pressed={!resolved} onClick={() => setResolved(false)}>Open</button>
         <button type="button" className="btn small" aria-pressed={resolved} onClick={() => setResolved(true)}>Resolved and closed</button>
+        {resolved && <label className="log-date">From<input className="input compact" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></label>}
+        {resolved && <label className="log-date">To<input className="input compact" type="datetime-local" value={to} onChange={e => setTo(e.target.value)} /></label>}
       </div>
       {problems.isError && <div className="notice" role="alert">{problems.error.message}</div>}
       {problems.isPending ? <p role="status" className="loading">Loading…</p> : list.length === 0 ? (
         <div className="card empty"><h2>{resolved ? 'No resolved problems yet' : 'No problems found'}</h2><p>{resolved ? 'Problems move here once they have stayed clear for 15 minutes, or when someone closes them.' : device ? 'Nothing looks wrong on this device right now.' : 'Nothing looks wrong on your devices right now.'}</p></div>
       ) : <ProblemList problems={list} canAck={canAck} hideDevice={Boolean(device)} />}
+      {resolved && list.length >= 200 && <p className="dim">Showing the latest 200. Choose dates to see earlier ones.</p>}
     </>
   )
 }

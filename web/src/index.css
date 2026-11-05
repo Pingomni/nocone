@@ -1289,3 +1289,9 @@ th.num .data-sort{flex-direction:row-reverse}
 
 a.combo-text{color:inherit;text-decoration:none}
 .tile-visual:has(>.spark){display:block}
+
+.port-graph-cell{position:relative;min-width:0;display:flex}
+.port-graph-cell>.port-graph{flex:1;min-width:0}
+.port-graph-history{position:absolute;top:6px;right:6px;padding:2px 4px;background:var(--surface)}
+.widget-corner{display:inline-flex;gap:6px}
+.problem-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px}

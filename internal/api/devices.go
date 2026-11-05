@@ -39,6 +39,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/overview/traffic", s.handleOverviewTraffic)
 	r.Get("/overview/role-traffic", s.handleRoleTraffic)
 	r.Get("/overview/alert-history", s.handleAlertBuckets)
+	r.Get("/overview/alerts-raised", s.handleAlertsRaised)
 	r.Get("/devices", s.handleListDevices)
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
@@ -130,12 +131,58 @@ func (s *Server) fail(w http.ResponseWriter, what string, err error) {
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
-	overview, err := s.devices.GetOverview(r.Context(), userFrom(r.Context()).TenantID)
+	user := userFrom(r.Context())
+	overview, err := s.devices.GetOverview(r.Context(), user.TenantID)
 	if err != nil {
 		s.fail(w, "overview", err)
 		return
 	}
+	// The disk belongs to the whole installation, so only those who look after it are told.
+	if user.PlatformAdmin {
+		writeJSON(w, http.StatusOK, struct {
+			device.Overview
+			DiskLow *diskWarning `json:"disk_low"`
+		}{overview, s.lowDisk(r.Context())})
+		return
+	}
 	writeJSON(w, http.StatusOK, overview)
+}
+
+// diskWarning says the metric store is close to the point where it stops recording graphs.
+type diskWarning struct {
+	FreeBytes  int64 `json:"free_bytes"`
+	LimitBytes int64 `json:"limit_bytes"`
+}
+
+const (
+	diskWarnMargin = 4 << 30
+	diskCheckEvery = time.Minute
+)
+
+// lowDisk reads the store's free space at most once a minute, however many pages are open.
+func (s *Server) lowDisk(ctx context.Context) *diskWarning {
+	if s.metrics == nil {
+		return nil
+	}
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	if time.Since(s.diskCheckedAt) < diskCheckEvery {
+		return s.diskWarning
+	}
+	s.diskCheckedAt = time.Now()
+	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	free, limit, err := s.metrics.FreeDisk(limited)
+	if err != nil {
+		slog.Warn("read metric store disk space", "error", err)
+		return s.diskWarning
+	}
+	s.diskWarning = nil
+	if free < limit+diskWarnMargin {
+		s.diskWarning = &diskWarning{FreeBytes: free, LimitBytes: limit}
+		slog.Warn("metric store disk is nearly full", "free_bytes", free, "stops_recording_at", limit)
+	}
+	return s.diskWarning
 }
 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
@@ -394,6 +441,60 @@ func alertBuckets(now time.Time) []AlertBucket {
 		out[i].At = last.Add(time.Duration(i-11) * period)
 	}
 	return out
+}
+
+// handleAlertsRaised counts the alerts that started firing in each part of any period, for its graph.
+func (s *Server) handleAlertsRaised(w http.ResponseWriter, r *http.Request) {
+	start, end, step, _, ok := window(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown time range.")
+		return
+	}
+	// Alerts are rare, so anything finer than this would only be single spikes.
+	step = max(step, 10*time.Minute)
+	seconds := int64(step.Seconds())
+	first := start.Unix() - start.Unix()%seconds
+	points := int((end.Unix()-first)/seconds) + 1
+	times := make([]int64, points)
+	for i := range times {
+		times[i] = first + int64(i)*seconds
+	}
+	names := []string{"Warning", "Serious", "Critical"}
+	counts := map[string][]float64{"warning": make([]float64, points), "serious": make([]float64, points), "critical": make([]float64, points)}
+	err := db.InTenant(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT severity, fired_at FROM alerts WHERE fired_at >= $1 AND fired_at <= $2`, time.Unix(first, 0), end)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var severity string
+			var at time.Time
+			if err := rows.Scan(&severity, &at); err != nil {
+				return err
+			}
+			if list, known := counts[severity]; known {
+				if i := (at.Unix() - first) / seconds; i >= 0 && int(i) < points {
+					list[i]++
+				}
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		s.fail(w, "read alerts raised", err)
+		return
+	}
+	result := metrics.RangeResult{Times: times}
+	for _, name := range names {
+		list := counts[strings.ToLower(name)]
+		values := make([]*float64, points)
+		for i := range list {
+			values[i] = &list[i]
+		}
+		result.Series = append(result.Series, metrics.Series{Name: name, Values: values})
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleAlertBuckets(w http.ResponseWriter, r *http.Request) {

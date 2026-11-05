@@ -163,6 +163,8 @@ paths:
     get: {summary: "This person's arrangement of the overview page. A null layout means the standard one", responses: {'200': {description: Success}}}
     put: {summary: Save this person's arrangement of the overview page, responses: {'204': {description: Saved}}}
     delete: {summary: Go back to the standard arrangement, responses: {'204': {description: Reset}}}
+  /overview/alerts-raised:
+    get: {summary: "How many alerts started firing, by severity, over any period", responses: {'200': {description: Success}}}
   /overview/role-traffic:
     get: {summary: "Traffic through ports described UPLINK: or EX:. role is uplink or exchange", responses: {'200': {description: Success}}}
   /dashboards:

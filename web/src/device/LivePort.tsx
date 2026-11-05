@@ -128,7 +128,7 @@ export function LivePort({ deviceId, port }: { deviceId: string; port: Port }) {
           <div><span className="live-label"><i className="out" />Out</span><strong>{last?.out == null ? '–' : format(last.out * scale)}</strong><small>{last?.outPps == null ? '–' : packetRate(last.outPps)}</small></div>
           <div className="live-port"><strong>{port.name}</strong><small>{operUp ? 'Link up' : 'Link down'}{port.alias ? ` · ${port.alias}` : ''}</small><small>Last {WINDOW_SECONDS / 60} minutes. Nothing is stored.</small></div>
         </div>
-        <div className="chart live-chart"><UPlotChart data={data} colors={['--series-1', '--series-2']} fmt={format} area label={`Live traffic on ${port.name}`} bare /></div>
+        <div className="chart live-chart"><UPlotChart data={data} colors={['--series-1', '--series-2']} fmt={format} area label={`Traffic on ${port.name}`} bare history={{ src: `/devices/${deviceId}/metrics?kind=traffic&port=${port.id}`, mirror: true }} /></div>
       </section>
     </>
   )
