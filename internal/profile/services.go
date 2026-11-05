@@ -43,8 +43,9 @@ func runExtend(w Walker, s Spec) ([]Entity, error) {
 
 const maxServiceRows = 500
 
-// mainServices are the applications a server is usually there to run. Only these, and whatever is on
-// the server's watch list, are reported, so the operating system's own units don't bury them.
+// mainServices are the applications a server is usually there to run. Only these, services someone
+// installed by hand, and whatever is on the server's watch list are reported, so the operating
+// system's own units don't bury them.
 var mainServices = []string{
 	// Web and proxies
 	"nginx", "apache2", "httpd", "haproxy", "caddy", "lighttpd", "traefik", "varnish", "squid", "tomcat*",
@@ -57,6 +58,8 @@ var mainServices = []string{
 	"postfix", "postfix@*", "dovecot", "exim4", "opendkim", "spamassassin", "rspamd",
 	// Applications and containers
 	"php*-fpm", "docker", "containerd", "podman", "gunicorn*", "uwsgi*", "node*", "pm2-*", "supervisor",
+	// Remote access, and NOCOne itself
+	"ssh", "sshd", "nocone", "nocone-collector",
 	// Network services
 	"freeradius", "radiusd", "openvpn*", "openvpn-server@*", "strongswan*", "wg-quick@*", "keepalived", "frr", "bird", "chronyd", "ntp", "ntpsec",
 	"vsftpd", "proftpd", "pure-ftpd", "samba", "smbd", "nfs-server", "zabbix-agent*", "grafana-server", "prometheus", "victoria-metrics",
@@ -106,7 +109,15 @@ func serviceLine(s Spec, line string) (Entity, bool) {
 	}
 	unit, load, active, sub, unitFile, kind, since, restarts, pid, watched := f[0], f[1], f[2], f[3], f[4], f[5], f[7], f[8], f[9], f[10] == "1"
 	name := strings.TrimSuffix(unit, ".service")
-	if !watched && !isMainService(name) {
+	// A unit file in /etc/systemd/system was put there by an administrator or an installer script,
+	// not by the system's packages, so it's someone's own application.
+	ownUnit := len(f) > 11 && strings.HasPrefix(f[11], "/etc/systemd/system/")
+	if !watched && !ownUnit && !isMainService(name) {
+		return Entity{}, false
+	}
+	// A one-off job, often run by a timer, isn't a service that stays up: caught mid-run it would
+	// flicker between starting and gone.
+	if kind == "oneshot" && !watched {
 		return Entity{}, false
 	}
 	e := Entity{Kind: s.Kind, Key: s.ID + ":" + name, Name: name, Attrs: map[string]string{"sub": sub, "unit_file": unitFile}}

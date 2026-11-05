@@ -1,6 +1,6 @@
 #!/bin/sh
 # Reports systemd services to NOCOne through Net-SNMP's "extend", one line per service:
-#   unit|load|active|sub|unit file|type|result|since|restarts|pid|watched
+#   unit|load|active|sub|unit file|type|result|since|restarts|pid|watched|unit file path
 # It only reads. Services named in /etc/nocone/watched-services, one per line, are always reported,
 # so one that's missing or stopped shows as down. snmpd runs this as its own unprivileged user.
 LC_ALL=C
@@ -19,7 +19,7 @@ units=$( {
 [ -n "$units" ] || exit 0
 # shellcheck disable=SC2086 # unit names are checked above and split on purpose
 systemctl show --timestamp=unix --no-pager \
-	-p Id,LoadState,ActiveState,SubState,UnitFileState,Type,Result,ActiveEnterTimestamp,NRestarts,MainPID $units 2>/dev/null |
+	-p Id,LoadState,ActiveState,SubState,UnitFileState,Type,Result,ActiveEnterTimestamp,NRestarts,MainPID,FragmentPath $units 2>/dev/null |
 awk -v watched="$watched" '
 BEGIN { n = split(watched, w, "\n"); for (i = 1; i <= n; i++) if (w[i] != "") want[w[i]] = 1 }
 function flush() {
@@ -27,7 +27,7 @@ function flush() {
 	keep = (v["ActiveState"] != "inactive") || (v["UnitFileState"] == "enabled") || (v["Id"] in want)
 	if (keep) {
 		since = v["ActiveEnterTimestamp"]; sub(/^@/, "", since)
-		printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", v["Id"], v["LoadState"], v["ActiveState"], v["SubState"], v["UnitFileState"], v["Type"], v["Result"], since, v["NRestarts"], v["MainPID"], ((v["Id"] in want) ? "1" : "0")
+		printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", v["Id"], v["LoadState"], v["ActiveState"], v["SubState"], v["UnitFileState"], v["Type"], v["Result"], since, v["NRestarts"], v["MainPID"], ((v["Id"] in want) ? "1" : "0"), v["FragmentPath"]
 	}
 	delete v
 }

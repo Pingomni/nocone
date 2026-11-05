@@ -25,6 +25,10 @@ func TestServicesFromExtendLines(t *testing.T) {
 		"php8.3-fpm.service|loaded|active|running|enabled|notify|success|1793860700|0|5000|0",
 		"my-own-app.service|loaded|active|running|enabled|simple|success|1793860700|0|5001|1",
 		"my-other-app.service|loaded|active|running|enabled|simple|success|1793860700|0|5002|0",
+		"dnsone-api.service|loaded|active|running|enabled|simple|success|1793860700|0|5003|0|/etc/systemd/system/dnsone-api.service",
+		"cron.service|loaded|active|running|enabled|simple|success|1793860700|0|5004|0|/usr/lib/systemd/system/cron.service",
+		"ssh.service|loaded|active|running|enabled|notify|success|1793860700|0|5005|0|/usr/lib/systemd/system/ssh.service",
+		"dnsone-sync.service|loaded|activating|start|static|oneshot|success||0|5006|0|/etc/systemd/system/dnsone-sync.service",
 	}
 	index := extendIndex("nocone-services")
 	var vars []snmp.Var
@@ -45,7 +49,7 @@ func TestServicesFromExtendLines(t *testing.T) {
 		byName[e.Name] = e
 	}
 	// Only main applications and watched services: the system's own units and unknown ones are left out.
-	want := map[string]string{"nginx": "ok Running", "mysql": "critical Failed", "redis-server": "critical Not installed", "named": "critical Stopped", "dnsdist": "warning Starting", "php8.3-fpm": "ok Running", "my-own-app": "ok Running"}
+	want := map[string]string{"nginx": "ok Running", "mysql": "critical Failed", "redis-server": "critical Not installed", "named": "critical Stopped", "dnsdist": "warning Starting", "php8.3-fpm": "ok Running", "my-own-app": "ok Running", "dnsone-api": "ok Running", "ssh": "ok Running"}
 	if len(byName) != len(want) {
 		t.Fatalf("got %d services: %+v", len(byName), byName)
 	}
