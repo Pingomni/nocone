@@ -83,7 +83,7 @@ func setup(t *testing.T) (*pgxpool.Pool, *device.Store, *secret.Box, auth.User) 
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE sessions, login_failures, users, devices, custom_oids CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.CreateUser(ctx, pool, "Acme", "admin", "", "admin", "correct horse battery"); err != nil {
