@@ -7,7 +7,7 @@ shown twice, sideways scrolling and script errors, at desktop, open-foldable and
 
 Needs Playwright for Python (pip install playwright; playwright install chromium). Run it against a
 dev server, never production. Screenshots of pages with findings go to NOCONE_SHOTS (default /tmp).
-Exits 1 when anything is found."""
+NOCONE_SCHEME=light checks the light theme. Exits 1 when anything is found."""
 import asyncio,os,sys,json
 from playwright.async_api import async_playwright
 U=os.environ.get('NOCONE_URL','http://127.0.0.1:8080'); SHOTS=os.environ.get('NOCONE_SHOTS','/tmp')
@@ -42,12 +42,29 @@ JS=r'''() => {
  // The same heading twice on a page.
  const seen={}; for(const h of document.querySelectorAll('h1,h2,h4,.card-head strong,.card-title,.widget-title')){ if(!vis(h)||h.closest('dialog:not([open])')) continue; const t=h.textContent.trim(); if(!t) continue; seen[t]=(seen[t]||0)+1;}
  out.dup=Object.entries(seen).filter(([t,c])=>c>1);
+ // Text too faint to read against what's behind it (WCAG: 4.5 to 1, or 3 to 1 for large text).
+ const rgb=c=>{let m=c.match(/rgba?\(([^)]+)\)/); if(m){const p=m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1}}
+  m=c.match(/color\(srgb ([^)]+)\)/); if(m){const p=m[1].split(/[ \/]+/).filter(Boolean).map(Number); return {r:p[0]*255,g:p[1]*255,b:p[2]*255,a:p.length>3?p[3]:1}} return null};
+ const lum=({r,g,b})=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4}; return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b)};
+ const mix=(top,under)=>({r:top.r*top.a+under.r*(1-top.a),g:top.g*top.a+under.g*(1-top.a),b:top.b*top.a+under.b*(1-top.a),a:1});
+ const behind=el=>{const layers=[];for(let a=el;a;a=a.parentElement){const c=rgb(getComputedStyle(a).backgroundColor); if(c&&c.a>0){layers.push(c); if(c.a>=1) break}} let out={r:255,g:255,b:255,a:1}; if(layers.length&&layers[layers.length-1].a>=1) out=layers.pop(); while(layers.length) out=mix(layers.pop(),out); return out};
+ out.contrast=[]; const checked=new Set();
+ for(const B of boxes){ const el=B.el; if(checked.has(el)) continue; checked.add(el);
+  const s=getComputedStyle(el); if(el.closest('button:disabled,[disabled],.u-legend,svg,canvas,input,select,textarea,code,.dt-cell,.dir')) continue; // .dir arrows are symbols: 3 to 1 is enough
+  let fg=rgb(s.color); if(!fg) continue; const bg=behind(el); fg=mix({...fg,a:fg.a*Math.min(1,+s.opacity||1)},bg);
+  const L1=lum(fg),L2=lum(bg),ratio=(Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05);
+  const large=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.66&&+s.fontWeight>=700);
+  if(ratio<(large?3:4.5)) out.contrast.push([B.t,ratio.toFixed(2),el.className.toString().slice(0,30)]); }
+ out.contrast=out.contrast.slice(0,10);
  out.overlap=out.overlap.slice(0,12); out.clipped=out.clipped.slice(0,12); return out;}'''
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(); found=0
-        for vw in [(1440,900),(690,860),(390,844)]:  # desktop, an open foldable, a phone
-            c=await b.new_context(viewport={'width':vw[0],'height':vw[1]},color_scheme='dark'); pg=await c.new_page()
+        scheme=os.environ.get('NOCONE_SCHEME','dark')  # light or dark
+        widths=[(1440,900),(690,860),(390,844)]  # desktop, an open foldable, a phone
+        if os.environ.get('NOCONE_WIDTH'): widths=[w for w in widths if str(w[0])==os.environ['NOCONE_WIDTH']]
+        for vw in widths:
+            c=await b.new_context(viewport={'width':vw[0],'height':vw[1]},color_scheme=scheme); pg=await c.new_page()
             errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)[:120]))
             await pg.goto(U+'/login'); await pg.fill('input[autocomplete=username],input[name=username]',os.environ.get('NOCONE_USER','qa-admin')); await pg.fill('input[type=password]',open(os.environ['NOCONE_PASSWORD_FILE']).read().strip()); await pg.keyboard.press('Enter'); await pg.wait_for_url(lambda u:'login' not in u)
             for r in ROUTES:
