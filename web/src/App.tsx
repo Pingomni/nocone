@@ -18,6 +18,7 @@ import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { CheckerDetail, CheckerEditor } from './pages/AlertCheckers'
 import { BillDetail, BillForm, Bills } from './pages/Bills'
+import { Problems } from './pages/Problems'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
 import { Overview } from './pages/Overview'
@@ -90,6 +91,7 @@ export default function App() {
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/log" element={<AlertLogPage isAdmin={isAdmin} />} />
+        <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />
         <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />

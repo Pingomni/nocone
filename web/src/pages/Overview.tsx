@@ -8,14 +8,16 @@ import { CountUp, LiveDevices, RefreshBar, Ring, TrafficSpark } from '../compone
 import { Card, DeviceStatus, Events, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
-import { deviceName, type Alert, type Overview as Data, type RangeResult } from '../lib/types'
+import { deviceName, type Alert, type Overview as Data, type Problem, type RangeResult } from '../lib/types'
 import { AlertTable } from './Alerts'
+import { ProblemList } from './Problems'
 
 export function Overview({ canWrite }: { canWrite: boolean }) {
   usePageTitle('Overview')
   const [range, setRange] = useState<Range>('1h')
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
   const overview = useQuery({ queryKey: ['overview'], queryFn: () => api.get<Data>('/overview'), refetchInterval: 15_000 })
+  const problems = useQuery({ queryKey: ['problems', 'overview'], queryFn: () => api.get<Problem[]>('/problems'), refetchInterval: 30_000 })
   const traffic = useQuery({ queryKey: ['overview-traffic', range], queryFn: () => api.get<RangeResult>(`/overview/traffic?range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
 
   if (overview.isPending) return <p role="status">Loading…</p>
@@ -48,6 +50,8 @@ export function Overview({ canWrite }: { canWrite: boolean }) {
         <Tile label="Ports up" value={o.ports_total ? <CountUp value={(o.ports_up / o.ports_total) * 100} format={pct} /> : '–'} visual={<Ring parts={[{ value: o.ports_up, color: 'var(--good)', label: 'up' }, { value: o.ports_down, color: 'var(--serious)', label: 'down' }, { value: o.ports_total - o.ports_up - o.ports_down, color: 'var(--neutral)', label: 'disabled' }]} />} detail={`${count(o.ports_up)} of ${count(o.ports_total)} · ${count(o.ports_down)} down, on devices that are up`} />
         <Tile label="Active alerts" value={<CountUp value={firing.length} format={n => count(Math.round(n))} />} visual={<Ring pulse={firing.length ? worst : undefined} parts={firing.length ? [{ value: critical, color: 'var(--critical)', label: 'critical' }, { value: serious, color: 'var(--serious)', label: 'serious' }, { value: firing.length - critical - serious, color: 'var(--warning)', label: 'warning' }] : [{ value: 1, color: 'var(--good)', label: 'all clear' }]} />} detail={firing.length ? `${count(critical)} critical · ${count(serious)} serious · ${count(firing.length - critical - serious)} warning` : 'Nothing needs attention'} />
         <Tile label="Traffic now" value={<CountUp value={o.in_bps} format={bits} />} unit="in" visual={<TrafficSpark data={traffic.data} />} detail={`${bits(o.out_bps)} out · all ports`} />
+
+        {(problems.data ?? []).length > 0 && <Card className="s12" title="Problems found" note={(problems.data ?? []).length > 3 ? `3 of ${count((problems.data ?? []).length)}, most severe first` : undefined} action={<Link className="btn small" to="/problems">View all</Link>}><ProblemList problems={(problems.data ?? []).slice(0, 3)} canAck={false} brief /></Card>}
 
         {firing.length > 0 && <Card className="s12" title="Active alerts" note={firing.length > 5 ? `5 of ${count(firing.length)}, most severe first` : undefined} action={<Link className="btn small" to="/alerts">View all</Link>}><AlertTable alerts={firing.slice(0, 5)} canAck={canWrite} /></Card>}
 

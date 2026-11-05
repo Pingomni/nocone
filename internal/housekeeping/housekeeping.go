@@ -70,6 +70,7 @@ func Clean(ctx context.Context, pool *pgxpool.Pool, r Retention, now time.Time) 
 			{`DELETE FROM notifications WHERE created_at < $1 AND (sent_at IS NOT NULL OR failed_at IS NOT NULL)`, r.Notifications},
 			{`DELETE FROM deleted_ports WHERE deleted_at < $1`, r.DeletedPorts},
 			{`DELETE FROM discovery_jobs WHERE status <> 'running' AND started_at < $1`, r.Discovery},
+			{`DELETE FROM problems WHERE state = 'resolved' AND resolved_at < $1`, r.Alerts},
 		}
 		for _, step := range steps {
 			if _, err := tx.Exec(ctx, step.query, now.Add(-step.age)); err != nil {

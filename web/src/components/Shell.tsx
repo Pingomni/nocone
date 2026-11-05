@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Receipt, Activity, Bell, BellRing, Cable, ChartColumn, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Receipt, Activity, Bell, BellRing, Cable, ChartColumn, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Stethoscope, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
@@ -116,7 +116,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
             label="Alerts"
             icon={Bell}
             badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
-            items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]}
+            items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/problems', label: 'Problems', icon: Stethoscope }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]}
           />
           <NavLink className="nav-link" to="/map"><Network size={16} aria-hidden="true" />Map</NavLink>
           <NavLink className="nav-link" to="/reports"><ChartColumn size={16} aria-hidden="true" />Reports</NavLink>

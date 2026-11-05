@@ -48,6 +48,16 @@ paths:
     delete: {summary: "Delete a bill and its history", responses: {'204': {description: Success}}}
   /bills/{billID}/samples:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
+  /problems:
+    get: {summary: "Problems NOCOne has found, worst first. state=resolved lists cleared ones", responses: {'200': {description: Success}}}
+  /problems/scan:
+    post: {summary: "Check every device now", responses: {'200': {description: What the check found}}}
+  /problems/{problemID}/ack:
+    post: {summary: "Record that someone is dealing with a problem", responses: {'204': {description: Success}, '404': {description: Already cleared}}}
+  /devices/{id}/problems:
+    get: {summary: "Problems found on one device", responses: {'200': {description: Success}}}
+  /devices/{id}/problems/scan:
+    post: {summary: "Check one device now", responses: {'200': {description: What the check found}, '404': {description: No such device}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}

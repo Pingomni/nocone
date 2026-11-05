@@ -130,6 +130,33 @@ export interface Overview {
   events: DeviceEvent[]
 }
 
+export interface Problem {
+  id: string
+  device_id: string | null
+  device_name: string
+  kind: string
+  severity: 'warning' | 'serious' | 'critical'
+  state: 'open' | 'resolved'
+  title: string
+  cause: string
+  advice: string
+  evidence: string[]
+  occurrences: number
+  opened_at: string | null
+  last_seen: string
+  resolved_at: string | null
+  acked_by: string
+  acked_at: string | null
+}
+
+export interface ProblemScan {
+  devices: number
+  opened: number
+  open: number
+  watching: number
+  resolved: number
+}
+
 export interface LiveDevice {
   id: string
   name: string

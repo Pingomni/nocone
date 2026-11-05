@@ -14,6 +14,7 @@ import { Subnav, useSubsection } from '../device/Subnav'
 import { LogViewer } from '../components/LogViewer'
 import { Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
 import { SyslogHelp } from './Operations'
+import { ProblemList } from './Problems'
 import { GraphsTab } from '../device/GraphsTab'
 import { HealthPanel } from '../device/HealthPanel'
 import { HealthTab } from '../device/HealthTab'
@@ -22,7 +23,7 @@ import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
 import { ago, bits, count, duration } from '../lib/format'
 import { portPath } from '../lib/ports'
-import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult } from '../lib/types'
+import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult, type Problem } from '../lib/types'
 import { AlertTable } from './Alerts'
 import { EntityTabs } from './Entities'
 
@@ -112,6 +113,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const base = `/devices/${id}`
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: 10_000 })
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
+  const problems = useQuery({ queryKey: ['problems', 'device', id], queryFn: () => api.get<Problem[]>(`${base}/problems`), refetchInterval: 30_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`${base}/events`), refetchInterval: 15_000 })
   const syslog = useQuery({ queryKey: ['device-syslog', id], queryFn: () => api.get<{ items: { id: number; app: string; message: string; at: string }[] }>(`/logs/syslog?device=${id}&limit=6`), refetchInterval: 60_000 })
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`${base}/entities`), refetchInterval: 60_000 })
@@ -220,6 +222,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
             <MiniGraph title="Latency" data={latency.data} fmt={ms} />
           </div>
           <div className="device-col">
+            {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
             {portList.length > 0 && <PortsPanel ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
             <section className="panel">
               <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>

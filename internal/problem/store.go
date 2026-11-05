@@ -1,0 +1,395 @@
+package problem
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+)
+
+const (
+	workerLock = 7240003
+	// clearAfter is how long a problem must stay away before it counts as resolved.
+	clearAfter = 15 * time.Minute
+	// reopenWithin makes a problem that returns this soon the same problem, not a new one.
+	reopenWithin = time.Hour
+	eventHistory = 24 * time.Hour
+)
+
+// ErrNotFound means the device or problem doesn't exist, or the user can't see it.
+var ErrNotFound = errors.New("not found")
+
+// Problem is one problem as shown to people.
+type Problem struct {
+	ID          string     `json:"id"`
+	DeviceID    *string    `json:"device_id"`
+	DeviceName  string     `json:"device_name"`
+	Kind        string     `json:"kind"`
+	Severity    string     `json:"severity"`
+	State       string     `json:"state"`
+	Title       string     `json:"title"`
+	Cause       string     `json:"cause"`
+	Advice      string     `json:"advice"`
+	Evidence    []string   `json:"evidence"`
+	Occurrences int        `json:"occurrences"`
+	OpenedAt    *time.Time `json:"opened_at"`
+	LastSeen    time.Time  `json:"last_seen"`
+	ResolvedAt  *time.Time `json:"resolved_at"`
+	AckedBy     string     `json:"acked_by"`
+	AckedAt     *time.Time `json:"acked_at"`
+}
+
+// ScanResult says what a scan found.
+type ScanResult struct {
+	Devices  int `json:"devices"`
+	Opened   int `json:"opened"`
+	Open     int `json:"open"`
+	Watching int `json:"watching"`
+	Resolved int `json:"resolved"`
+}
+
+// Store reads and updates problems.
+type Store struct{ pool *pgxpool.Pool }
+
+// NewStore creates a Store.
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+// Scan looks through one device's data, or every device's when deviceID is empty, and updates what
+// is open. A scan of one device leaves other devices and whole-network problems alone.
+func (s *Store) Scan(ctx context.Context, tenantID, deviceID string, now time.Time) (ScanResult, error) {
+	var result ScanResult
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		// The scheduled scan and someone pressing the button mustn't both open the same problem.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('problems' || $1))`, tenantID); err != nil {
+			return err
+		}
+		snap, err := load(ctx, tx, deviceID, now)
+		if err != nil {
+			return err
+		}
+		if deviceID != "" {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, deviceID).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return ErrNotFound
+			}
+		}
+		result, err = reconcile(ctx, tx, tenantID, deviceID, Analyse(snap, deviceID == "", now), now)
+		result.Devices = len(snap.Devices)
+		return err
+	})
+	return result, err
+}
+
+func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snapshot, error) {
+	var snap Snapshot
+	// Devices in maintenance are expected to misbehave.
+	const scope = `($1 = '' OR d.id = NULLIF($1, '')::uuid) AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	hour := int(now.UTC().Weekday())*24 + now.UTC().Hour()
+	rows, err := tx.Query(ctx, `
+		SELECT d.id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host, d.status, d.status_reason, d.sys_location,
+		       COALESCE(d.collector_site, ''), COALESCE(d.parent_id::text, ''), d.cpu_percent,
+		       COALESCE((SELECT sum(h.mean) FROM ports p JOIN port_baseline_hours h ON h.port_id = p.id AND h.hour_of_week = $3 AND h.samples >= 24 WHERE p.device_id = d.id AND NOT p.ignored), 0),
+		       COALESCE((SELECT sum(greatest(p.in_bps, p.out_bps)) FROM ports p JOIN port_baseline_hours h ON h.port_id = p.id AND h.hour_of_week = $3 AND h.samples >= 24 WHERE p.device_id = d.id AND NOT p.ignored), 0)
+		FROM devices d WHERE `+scope+` ORDER BY d.id`, deviceID, now, hour)
+	if err != nil {
+		return snap, fmt.Errorf("read devices: %w", err)
+	}
+	snap.Devices, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (deviceData, error) {
+		var d deviceData
+		err := r.Scan(&d.ID, &d.Name, &d.Host, &d.Status, &d.Reason, &d.Location, &d.Site, &d.Parent, &d.CPU, &d.Expected, &d.Current)
+		return d, err
+	})
+	if err != nil {
+		return snap, fmt.Errorf("read devices: %w", err)
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT p.device_id::text, p.name, p.alias, p.admin_up, p.oper_up, p.speed_bps, p.in_bps, p.out_bps, COALESCE(p.in_pps, 0), COALESCE(p.out_pps, 0),
+		       COALESCE(p.in_errors_rate, 0), COALESCE(p.out_errors_rate, 0), COALESCE(p.in_discards_rate, 0), COALESCE(p.out_discards_rate, 0)
+		FROM ports p JOIN devices d ON d.id = p.device_id WHERE NOT p.ignored AND `+scope, deviceID, now)
+	if err != nil {
+		return snap, fmt.Errorf("read ports: %w", err)
+	}
+	snap.Ports, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (portData, error) {
+		var p portData
+		err := r.Scan(&p.DeviceID, &p.Name, &p.Alias, &p.AdminUp, &p.OperUp, &p.Speed, &p.In, &p.Out, &p.InPps, &p.OutPps, &p.InErrors, &p.OutErrors, &p.InDiscard, &p.OutDiscard)
+		return p, err
+	})
+	if err != nil {
+		return snap, fmt.Errorf("read ports: %w", err)
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT e.device_id::text, e.message, e.at FROM device_events e JOIN devices d ON d.id = e.device_id
+		WHERE e.at > $3 AND (e.message LIKE 'Port %' OR e.message LIKE 'Device %' OR e.message LIKE 'SNMP %') AND `+scope, deviceID, now, now.Add(-eventHistory))
+	if err != nil {
+		return snap, fmt.Errorf("read events: %w", err)
+	}
+	snap.Events, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (eventData, error) {
+		var e eventData
+		err := r.Scan(&e.DeviceID, &e.Message, &e.At)
+		return e, err
+	})
+	if err != nil {
+		return snap, fmt.Errorf("read events: %w", err)
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT e.device_id::text, CASE WHEN e.kind = 'sensor' AND e.unit = 'dBm' AND (e.name ILIKE '%receive%' OR e.name ILIKE '%rx%') THEN 'optical' ELSE e.kind END,
+		       e.name, COALESCE(e.state, ''), COALESCE(e.state_text, ''), COALESCE(e.attrs->>'port', ''), COALESCE(e.attrs->>'admin', ''), COALESCE(e.attrs->>'remote_as', ''), e.value, e.baseline_value
+		FROM entities e JOIN devices d ON d.id = e.device_id
+		WHERE NOT e.ignored AND (e.kind = 'bgp_peer' OR (e.kind = 'sensor' AND e.unit = 'dBm') OR (e.kind IN ('status', 'sensor', 'power') AND e.state = 'critical')) AND `+scope, deviceID, now)
+	if err != nil {
+		return snap, fmt.Errorf("read entities: %w", err)
+	}
+	snap.Entities, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (entityData, error) {
+		var e entityData
+		err := r.Scan(&e.DeviceID, &e.Kind, &e.Name, &e.State, &e.StateText, &e.Port, &e.Admin, &e.RemoteAS, &e.Value, &e.Baseline)
+		return e, err
+	})
+	if err != nil {
+		return snap, fmt.Errorf("read entities: %w", err)
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT a.device_id::text, r.name, a.entity_key, (array_agg(a.message ORDER BY a.started_at DESC))[1], count(*)
+		FROM alerts a JOIN alert_rules r ON r.id = a.rule_id JOIN devices d ON d.id = a.device_id
+		WHERE a.started_at > $3 AND `+scope+` GROUP BY 1, 2, 3 HAVING count(*) >= $4`, deviceID, now, now.Add(-2*time.Hour), alertFlapCount)
+	if err != nil {
+		return snap, fmt.Errorf("read alerts: %w", err)
+	}
+	snap.AlertFlaps, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (alertFlap, error) {
+		var f alertFlap
+		err := r.Scan(&f.DeviceID, &f.Rule, &f.Entity, &f.Message, &f.Count)
+		return f, err
+	})
+	if err != nil {
+		return snap, fmt.Errorf("read alerts: %w", err)
+	}
+	return snap, nil
+}
+
+func eventSeverity(severity string) string {
+	if severity == "warning" || severity == "serious" || severity == "critical" {
+		return severity
+	}
+	return "warning"
+}
+
+func logProblem(ctx context.Context, tx pgx.Tx, tenantID, deviceID, severity, message string) error {
+	if deviceID == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO device_events (tenant_id, device_id, severity, message) VALUES ($1, $2, $3, $4)`, tenantID, deviceID, severity, message)
+	return err
+}
+
+func reconcile(ctx context.Context, tx pgx.Tx, tenantID, deviceID string, findings []Finding, now time.Time) (ScanResult, error) {
+	var result ScanResult
+	type live struct {
+		id, state, device, title string
+		firstSeen, lastSeen      time.Time
+	}
+	rows, err := tx.Query(ctx, `SELECT key, id::text, state, COALESCE(device_id::text, ''), title, first_seen, last_seen FROM problems
+		WHERE state <> 'resolved' AND ($1 = '' OR device_id = NULLIF($1, '')::uuid)`, deviceID)
+	if err != nil {
+		return result, err
+	}
+	existing := map[string]live{}
+	for rows.Next() {
+		var key string
+		var l live
+		if err := rows.Scan(&key, &l.id, &l.state, &l.device, &l.title, &l.firstSeen, &l.lastSeen); err != nil {
+			rows.Close()
+			return result, err
+		}
+		existing[key] = l
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	for _, f := range findings {
+		evidence, err := json.Marshal(trimEvidence(f.Evidence))
+		if err != nil {
+			return result, err
+		}
+		l, known := existing[f.Key]
+		delete(existing, f.Key)
+		if known {
+			state := l.state
+			if state == "watching" && now.Sub(l.firstSeen) >= f.Hold {
+				state = "open"
+				result.Opened++
+				if err := logProblem(ctx, tx, tenantID, l.device, eventSeverity(f.Severity), "Problem found: "+f.Title); err != nil {
+					return result, err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE problems SET state = $2, severity = $3, title = $4, cause = $5, advice = $6, evidence = $7, last_seen = $8,
+				opened_at = CASE WHEN $2 = 'open' THEN COALESCE(opened_at, $8) END WHERE id = $1`, l.id, state, f.Severity, f.Title, f.Cause, f.Advice, evidence, now); err != nil {
+				return result, err
+			}
+		} else {
+			// Back again soon after clearing: the same problem, still needing attention.
+			var reopened string
+			err := tx.QueryRow(ctx, `UPDATE problems SET state = 'open', resolved_at = NULL, last_seen = $3, occurrences = occurrences + 1, severity = $4, title = $5, cause = $6, advice = $7, evidence = $8, acked_by = '', acked_at = NULL
+				WHERE id = (SELECT id FROM problems WHERE key = $1 AND tenant_id = $2 AND state = 'resolved' AND resolved_at > $9 ORDER BY resolved_at DESC LIMIT 1) RETURNING id::text`,
+				f.Key, tenantID, now, f.Severity, f.Title, f.Cause, f.Advice, evidence, now.Add(-reopenWithin)).Scan(&reopened)
+			switch {
+			case err == nil:
+				result.Opened++
+				if err := logProblem(ctx, tx, tenantID, f.DeviceID, eventSeverity(f.Severity), "Problem returned: "+f.Title); err != nil {
+					return result, err
+				}
+			case errors.Is(err, pgx.ErrNoRows):
+				state := "watching"
+				var opened *time.Time
+				if f.Hold == 0 {
+					state, opened = "open", &now
+					result.Opened++
+					if err := logProblem(ctx, tx, tenantID, f.DeviceID, eventSeverity(f.Severity), "Problem found: "+f.Title); err != nil {
+						return result, err
+					}
+				}
+				device := &f.DeviceID
+				if f.DeviceID == "" {
+					device = nil
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO problems (tenant_id, device_id, key, kind, severity, state, title, cause, advice, evidence, first_seen, last_seen, opened_at)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12)`, tenantID, device, f.Key, f.Kind, f.Severity, state, f.Title, f.Cause, f.Advice, evidence, now, opened); err != nil {
+					return result, err
+				}
+			default:
+				return result, err
+			}
+		}
+	}
+	// What wasn't found this time. A brief spike goes without trace; an open problem waits a while.
+	for _, l := range existing {
+		switch {
+		case l.state == "watching":
+			if _, err := tx.Exec(ctx, `DELETE FROM problems WHERE id = $1`, l.id); err != nil {
+				return result, err
+			}
+		case now.Sub(l.lastSeen) >= clearAfter:
+			if _, err := tx.Exec(ctx, `UPDATE problems SET state = 'resolved', resolved_at = $2 WHERE id = $1`, l.id, now); err != nil {
+				return result, err
+			}
+			result.Resolved++
+			if err := logProblem(ctx, tx, tenantID, l.device, "good", "Problem cleared: "+l.title); err != nil {
+				return result, err
+			}
+		}
+	}
+	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE state = 'watching') FROM problems
+		WHERE state <> 'resolved' AND ($1 = '' OR device_id = NULLIF($1, '')::uuid)`, deviceID).Scan(&result.Open, &result.Watching)
+	return result, err
+}
+
+// List returns problems, worst first when open and newest first when resolved. deviceID may be empty.
+func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bool) ([]Problem, error) {
+	out := []Problem{}
+	condition, order := `p.state = 'open'`, `p.acked_at IS NOT NULL, array_position(ARRAY['critical', 'serious', 'warning'], p.severity), p.opened_at DESC`
+	if resolved {
+		condition, order = `p.state = 'resolved'`, `p.resolved_at DESC`
+	}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), p.kind, p.severity, p.state, p.title, p.cause, p.advice, p.evidence,
+			       p.occurrences, p.opened_at, p.last_seen, p.resolved_at, p.acked_by, p.acked_at
+			FROM problems p LEFT JOIN devices d ON d.id = p.device_id
+			WHERE `+condition+` AND ($1 = '' OR p.device_id = NULLIF($1, '')::uuid) ORDER BY `+order+` LIMIT 200`, deviceID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Problem, error) {
+			var p Problem
+			err := r.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.Kind, &p.Severity, &p.State, &p.Title, &p.Cause, &p.Advice, &p.Evidence, &p.Occurrences, &p.OpenedAt, &p.LastSeen, &p.ResolvedAt, &p.AckedBy, &p.AckedAt)
+			return p, err
+		})
+		return err
+	})
+	return out, err
+}
+
+// Acknowledge records that someone is dealing with a problem.
+func (s *Store) Acknowledge(ctx context.Context, user auth.User, ip, id string, now time.Time) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var title string
+		err := tx.QueryRow(ctx, `UPDATE problems SET acked_by = $2, acked_at = $3 WHERE id = $1 AND state = 'open' AND ($4 OR device_id IS NOT NULL) RETURNING title`, id, user.Username, now, !user.Scoped).Scan(&title)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "problem.acknowledge", strings.TrimSpace(title), ip, map[string]any{"id": id})
+	})
+}
+
+// Run scans every device of every tenant each minute until ctx is cancelled.
+func Run(ctx context.Context, pool *pgxpool.Pool) {
+	store := NewStore(pool)
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := store.scanAll(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				slog.Error("scan for problems", "error", err)
+			}
+		}
+	}
+}
+
+func (s *Store) scanAll(ctx context.Context, now time.Time) error {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var leader bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, workerLock).Scan(&leader); err != nil {
+		return err
+	}
+	if !leader {
+		return nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, workerLock); err != nil {
+			conn.Conn().Close(unlockCtx)
+		}
+	}()
+	var tenants []string
+	err = db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT t.id::text FROM tenants t WHERE t.suspended_at IS NULL AND EXISTS (SELECT 1 FROM devices d WHERE d.tenant_id = t.id)`)
+		if err != nil {
+			return err
+		}
+		tenants, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	// One tenant failing mustn't stop the others being checked.
+	var failed error
+	for _, tenant := range tenants {
+		if _, err := s.Scan(ctx, tenant, "", now); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("tenant %s: %w", tenant, err))
+		}
+	}
+	return failed
+}

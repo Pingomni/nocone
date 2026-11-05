@@ -39,6 +39,7 @@ import (
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
+	"github.com/Pingomni/nocone/internal/problem"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/tracing"
@@ -231,6 +232,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
 	start(cfg.Roles["alerts"], func() { billing.NewWorker(pool, metricsClient).Run(ctx) })
+	start(cfg.Roles["alerts"], func() { problem.Run(ctx, pool) })
 	start(cfg.Roles["checks"], func() { checker.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
 	var syslogManager *ingest.Manager

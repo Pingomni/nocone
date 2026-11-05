@@ -783,3 +783,19 @@ dialog.widget-settings .form{display:grid;gap:10px}
   .refresh-bar{display:none}
 }
 
+.problems{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.problem{padding:12px 14px 12px 16px;border-radius:8px;background:var(--surface);border:1px solid var(--ring);border-left:4px solid var(--neutral);font-size:13.5px}
+.card .problem{background:var(--raise)}
+.problem.warning{border-left-color:var(--warning)}.problem.serious{border-left-color:var(--serious)}.problem.critical{border-left-color:var(--critical)}.problem.resolved{border-left-color:var(--good)}
+.problem p{margin:6px 0 0}
+.problem-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.problem-head strong{flex:1;min-width:200px;font-size:14.5px;font-weight:600}
+.problem-meta{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--ink2);font-size:12.5px}
+.problem-scope{display:inline-flex;align-items:center;gap:4px}
+.problem-evidence{margin:8px 0 0;padding-left:18px;color:var(--ink2);font-size:12.5px;overflow-wrap:anywhere}
+.problem-actions{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.problem-actions .input{width:auto;max-width:240px}
+.problem-result{margin:0 0 10px;font-size:13.5px}
+.problem-tabs{display:flex;gap:6px;margin-bottom:12px}
+.problem-tabs [aria-pressed="true"]{background:var(--accent-wash);color:var(--accent);border-color:var(--accent)}
+
