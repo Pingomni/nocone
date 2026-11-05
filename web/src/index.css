@@ -1254,3 +1254,7 @@ th.num .data-sort{flex-direction:row-reverse}
   .combo-2 .combo-cell{flex:none;padding:8px 0;border-left:0;border-top:1px solid var(--grid)}
   .combo-2 .combo-cell:first-child{padding-top:0;border-top:0}
 }
+
+/* A module that names itself is sized to fit, so it never shows a scrollbar. */
+.widget.bare .widget-body{overflow:hidden}
+.attention-actions{display:inline-flex;flex:none;gap:6px}

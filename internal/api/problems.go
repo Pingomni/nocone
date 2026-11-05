@@ -16,6 +16,7 @@ func (s *Server) problemRoutes(r chi.Router) {
 	// Checking everything would close problems on devices a scoped user can't see.
 	r.With(requirePermission(auth.PermDevicesPoll), requireUnscoped).Post("/problems/scan", s.handleScanProblems)
 	r.With(requirePermission(auth.PermAlertsAck), validParam("problemID")).Post("/problems/{problemID}/ack", s.handleAckProblem)
+	r.With(requirePermission(auth.PermAlertsAck), validParam("problemID")).Post("/problems/{problemID}/close", s.handleCloseProblem)
 	r.With(validDeviceID).Get("/devices/{id}/problems", s.handleListProblems)
 	r.With(requirePermission(auth.PermDevicesPoll), validDeviceID).Post("/devices/{id}/problems/scan", s.handleScanProblems)
 }
@@ -50,6 +51,19 @@ func (s *Server) handleAckProblem(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.fail(w, "acknowledge problem", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCloseProblem(w http.ResponseWriter, r *http.Request) {
+	err := problem.NewStore(s.dbPool()).Close(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "problemID"), time.Now())
+	if errors.Is(err, problem.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That problem has already cleared.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "close problem", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

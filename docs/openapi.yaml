@@ -54,6 +54,8 @@ paths:
     post: {summary: "Check every device now", responses: {'200': {description: What the check found}}}
   /problems/{problemID}/ack:
     post: {summary: "Record that someone is dealing with a problem", responses: {'204': {description: Success}, '404': {description: Already cleared}}}
+  /problems/{problemID}/close:
+    post: {summary: "Close a problem by hand. It opens again at the next scan if it is still there", responses: {'204': {description: Closed}}}
   /devices/{id}/problems:
     get: {summary: "Problems found on one device", responses: {'200': {description: Success}}}
   /devices/{id}/problems/scan:

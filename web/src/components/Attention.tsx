@@ -73,10 +73,13 @@ function GroupRow({ group, canAck, nested }: { group: AlertGroup; canAck: boolea
   )
 }
 
+const CLOSE_HINT = 'Takes it off the list. If it is still happening, it opens again at the next check, within a minute.'
+
 function ProblemRow({ problem, related, canAck }: { problem: Problem; related: AlertGroup[]; canAck: boolean }) {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
   const ack = useMutation({ mutationFn: () => api.post(`/problems/${problem.id}/ack`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }) })
+  const close = useMutation({ mutationFn: () => api.post(`/problems/${problem.id}/close`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }) })
   const alertCount = related.reduce((sum, g) => sum + g.alerts.length, 0)
   return (
     <li className={`attention ${problem.severity}${problem.acked_at ? ' handled' : ''}`}>
@@ -91,9 +94,15 @@ function ProblemRow({ problem, related, canAck }: { problem: Problem; related: A
             {problem.acked_at && <span>Acknowledged by {problem.acked_by}</span>}
           </small>
         </span>
-        {canAck && !problem.acked_at && <button type="button" className="btn small" disabled={ack.isPending} onClick={() => ack.mutate()}>Acknowledge</button>}
+        {canAck && (
+          <span className="attention-actions">
+            {!problem.acked_at && <button type="button" className="btn small" disabled={ack.isPending} onClick={() => ack.mutate()}>Acknowledge</button>}
+            <button type="button" className="btn small" disabled={close.isPending} title={CLOSE_HINT} onClick={() => close.mutate()}>Close</button>
+          </span>
+        )}
       </div>
       {ack.isError && <div className="notice" role="alert">{ack.error.message}</div>}
+      {close.isError && <div className="notice" role="alert">{close.error.message}</div>}
       {open && (
         <div className="attention-body">
           <p>{problem.cause}</p>
@@ -107,6 +116,7 @@ function ProblemRow({ problem, related, canAck }: { problem: Problem; related: A
 }
 
 // One list of what's wrong: problems NOCOne worked out, and alerts, with the most urgent first.
+// Acknowledging something keeps it where it is, because it's still wrong until it clears or is closed.
 export function AttentionList({ problems, alerts, canAck, limit }: { problems: Problem[]; alerts: Alert[]; canAck: boolean; limit?: number }) {
   const groups = groupAlerts(alerts)
   const onProblemDevice = new Map<string, Problem>()
@@ -122,9 +132,9 @@ export function AttentionList({ problems, alerts, canAck, limit }: { problems: P
     else loose.push(g)
   }
   const items = [
-    ...problems.map(p => ({ key: `p-${p.id}`, rank: RANK[p.severity], handled: Boolean(p.acked_at), at: p.opened_at ?? p.last_seen, node: <ProblemRow key={`p-${p.id}`} problem={p} related={relatedTo.get(p.id) ?? []} canAck={canAck} /> })),
-    ...loose.map(g => ({ key: g.key, rank: RANK[g.severity], handled: g.fresh === 0, at: g.since, node: <GroupRow key={g.key} group={g} canAck={canAck} /> })),
-  ].sort((a, b) => Number(a.handled) - Number(b.handled) || a.rank - b.rank || b.at.localeCompare(a.at))
+    ...problems.map(p => ({ key: `p-${p.id}`, rank: RANK[p.severity], at: p.opened_at ?? p.last_seen, node: <ProblemRow key={`p-${p.id}`} problem={p} related={relatedTo.get(p.id) ?? []} canAck={canAck} /> })),
+    ...loose.map(g => ({ key: g.key, rank: RANK[g.severity], at: g.since, node: <GroupRow key={g.key} group={g} canAck={canAck} /> })),
+  ].sort((a, b) => a.rank - b.rank || b.at.localeCompare(a.at))
   const shown = limit ? items.slice(0, limit) : items
   return <ul className="attention-list">{shown.map(item => item.node)}</ul>
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Network, Search } from 'lucide-react'
+import { Check, Network, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
@@ -15,21 +15,26 @@ export function ProblemList({ problems, canAck, hideDevice, brief }: { problems:
     mutationFn: (id: string) => api.post(`/problems/${id}/ack`),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }),
   })
+  const close = useMutation({
+    mutationFn: (id: string) => api.post(`/problems/${id}/close`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }),
+  })
   return (
     <ul className="problems">
       {problems.map(p => (
         <li key={p.id} className={`problem ${p.state === 'resolved' ? 'resolved' : p.severity}`}>
           <div className="problem-head">
-            {p.state === 'resolved' ? <Status kind="good">Resolved</Status> : <Status kind={p.severity}>{LABEL[p.severity]}</Status>}
+            {p.state === 'resolved' ? <Status kind="good">{p.closed_at ? 'Closed' : 'Resolved'}</Status> : <Status kind={p.severity}>{LABEL[p.severity]}</Status>}
             <strong>{p.title}</strong>
             {canAck && p.state === 'open' && !p.acked_at && (
               <button type="button" className="btn small" disabled={ack.isPending} onClick={() => ack.mutate(p.id)}><Check size={13} aria-hidden="true" /> Acknowledge</button>
             )}
+            {canAck && p.state === 'open' && <button type="button" className="btn small" disabled={close.isPending} title="Takes it off the list. If it is still happening, it opens again at the next check, within a minute." onClick={() => close.mutate(p.id)}><X size={13} aria-hidden="true" /> Close</button>}
           </div>
           <p className="problem-meta">
             {!hideDevice && (p.device_id ? <Link to={`/devices/${p.device_id}`}>{p.device_name}</Link> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>)}
             {p.opened_at && <span>Found {ago(p.opened_at)}</span>}
-            {p.resolved_at && <span>Cleared {ago(p.resolved_at)}</span>}
+            {p.resolved_at && <span>{p.closed_at ? `Closed by ${p.closed_by} ${ago(p.closed_at)}` : `Cleared ${ago(p.resolved_at)}`}</span>}
             {p.occurrences > 1 && <span>Has happened {count(p.occurrences)} times</span>}
             {p.acked_at && <span>Acknowledged by {p.acked_by}</span>}
           </p>
@@ -89,11 +94,11 @@ export function Problems({ canAck, canScan, unscoped }: { canAck: boolean; canSc
       {scan.data && <p className="problem-result" role="status">{scanMessage(scan.data)}</p>}
       <div className="problem-tabs" role="group" aria-label="Which problems">
         <button type="button" className="btn small" aria-pressed={!resolved} onClick={() => setResolved(false)}>Open</button>
-        <button type="button" className="btn small" aria-pressed={resolved} onClick={() => setResolved(true)}>Resolved</button>
+        <button type="button" className="btn small" aria-pressed={resolved} onClick={() => setResolved(true)}>Resolved and closed</button>
       </div>
       {problems.isError && <div className="notice" role="alert">{problems.error.message}</div>}
       {problems.isPending ? <p role="status" className="loading">Loading…</p> : list.length === 0 ? (
-        <div className="card empty"><h2>{resolved ? 'No resolved problems yet' : 'No problems found'}</h2><p>{resolved ? 'Problems move here once they have stayed clear for 15 minutes.' : device ? 'Nothing looks wrong on this device right now.' : 'Nothing looks wrong on your devices right now.'}</p></div>
+        <div className="card empty"><h2>{resolved ? 'No resolved problems yet' : 'No problems found'}</h2><p>{resolved ? 'Problems move here once they have stayed clear for 15 minutes, or when someone closes them.' : device ? 'Nothing looks wrong on this device right now.' : 'Nothing looks wrong on your devices right now.'}</p></div>
       ) : <ProblemList problems={list} canAck={canAck} hideDevice={Boolean(device)} />}
     </>
   )

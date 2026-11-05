@@ -132,6 +132,33 @@ func TestProblemsOpenClearAndReturn(t *testing.T) {
 		t.Fatalf("after ack: %+v", got[0])
 	}
 
+	// Closed while still happening, it leaves the list and comes back at the next scan, needing attention again.
+	status, body = call(t, http.MethodPost, base+"/problems/"+open[0].ID+"/close", "", admin)
+	if status != http.StatusNoContent {
+		t.Fatalf("close %d %s", status, body)
+	}
+	if got := list("/problems"); len(got) != 0 {
+		t.Fatalf("still listed after closing: %+v", got)
+	}
+	if got := list("/problems?state=resolved"); len(got) != 1 || got[0].ClosedBy != "admin" || got[0].ClosedAt == nil {
+		t.Fatalf("closed: %+v", got)
+	}
+	if status, _ = call(t, http.MethodPost, base+"/problems/"+open[0].ID+"/close", "", admin); status != http.StatusNotFound {
+		t.Errorf("closed twice: %d", status)
+	}
+	if got := scan("", 5*time.Minute); got.Opened != 1 || got.Open != 1 {
+		t.Fatalf("still there after closing: %+v", got)
+	}
+	if got := list("/problems"); len(got) != 1 || got[0].ID != open[0].ID || got[0].ClosedAt != nil || got[0].ClosedBy != "" || got[0].AckedAt != nil {
+		t.Fatalf("opened again: %+v", got)
+	}
+	if events(a, "Problem closed but still there, opened again: %") != 1 {
+		t.Fatal("reopening isn't in the event log")
+	}
+	if status, _ = call(t, http.MethodPost, base+"/problems/"+open[0].ID+"/ack", "", admin); status != http.StatusNoContent {
+		t.Fatalf("ack again: %d", status)
+	}
+
 	// A look at another device much later doesn't clear this one.
 	scan(b, time.Hour)
 	if got := list("/problems"); len(got) != 1 {
@@ -159,7 +186,7 @@ func TestProblemsOpenClearAndReturn(t *testing.T) {
 		t.Fatalf("return: %+v", got)
 	}
 	again := list("/problems")
-	if len(again) != 1 || again[0].ID != open[0].ID || again[0].Occurrences != 2 || again[0].AckedAt != nil || again[0].ResolvedAt != nil {
+	if len(again) != 1 || again[0].ID != open[0].ID || again[0].Occurrences != 3 || again[0].AckedAt != nil || again[0].ResolvedAt != nil {
 		t.Fatalf("returned: %+v", again)
 	}
 	if len(list("/problems?state=resolved")) != 0 {

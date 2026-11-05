@@ -311,6 +311,8 @@ export interface Problem {
   resolved_at: string | null
   acked_by: string
   acked_at: string | null
+  closed_by: string
+  closed_at: string | null
 }
 
 export interface ProblemScan {

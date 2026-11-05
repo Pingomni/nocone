@@ -46,6 +46,8 @@ type Problem struct {
 	ResolvedAt  *time.Time `json:"resolved_at"`
 	AckedBy     string     `json:"acked_by"`
 	AckedAt     *time.Time `json:"acked_at"`
+	ClosedBy    string     `json:"closed_by"`
+	ClosedAt    *time.Time `json:"closed_at"`
 }
 
 // ScanResult says what a scan found.
@@ -293,13 +295,20 @@ func reconcile(ctx context.Context, tx pgx.Tx, tenantID, deviceID string, findin
 		} else {
 			// Back again soon after clearing: the same problem, still needing attention.
 			var reopened string
-			err := tx.QueryRow(ctx, `UPDATE problems SET state = 'open', resolved_at = NULL, last_seen = $3, occurrences = occurrences + 1, severity = $4, title = $5, cause = $6, advice = $7, evidence = $8, acked_by = '', acked_at = NULL
-				WHERE id = (SELECT id FROM problems WHERE key = $1 AND tenant_id = $2 AND state = 'resolved' AND resolved_at > $9 ORDER BY resolved_at DESC LIMIT 1) RETURNING id::text`,
-				f.Key, tenantID, now, f.Severity, f.Title, f.Cause, f.Advice, evidence, now.Add(-reopenWithin)).Scan(&reopened)
+			var wasClosed bool
+			err := tx.QueryRow(ctx, `UPDATE problems p SET state = 'open', resolved_at = NULL, last_seen = $3, occurrences = p.occurrences + 1, severity = $4, title = $5, cause = $6, advice = $7, evidence = $8,
+					acked_by = '', acked_at = NULL, closed_by = '', closed_at = NULL
+				FROM (SELECT id, closed_at FROM problems WHERE key = $1 AND tenant_id = $2 AND state = 'resolved' AND resolved_at > $9 ORDER BY resolved_at DESC LIMIT 1) old
+				WHERE p.id = old.id RETURNING p.id::text, old.closed_at IS NOT NULL`,
+				f.Key, tenantID, now, f.Severity, f.Title, f.Cause, f.Advice, evidence, now.Add(-reopenWithin)).Scan(&reopened, &wasClosed)
 			switch {
 			case err == nil:
 				result.Opened++
-				if err := logProblem(ctx, tx, tenantID, f.DeviceID, eventSeverity(f.Severity), "Problem returned: "+f.Title); err != nil {
+				message := "Problem returned: "
+				if wasClosed {
+					message = "Problem closed but still there, opened again: "
+				}
+				if err := logProblem(ctx, tx, tenantID, f.DeviceID, eventSeverity(f.Severity), message+f.Title); err != nil {
 					return result, err
 				}
 			case errors.Is(err, pgx.ErrNoRows):
@@ -350,14 +359,14 @@ func reconcile(ctx context.Context, tx pgx.Tx, tenantID, deviceID string, findin
 // List returns problems, worst first when open and newest first when resolved. deviceID may be empty.
 func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bool) ([]Problem, error) {
 	out := []Problem{}
-	condition, order := `p.state = 'open'`, `p.acked_at IS NOT NULL, array_position(ARRAY['critical', 'serious', 'warning'], p.severity), p.opened_at DESC`
+	condition, order := `p.state = 'open'`, `array_position(ARRAY['critical', 'serious', 'warning'], p.severity), p.opened_at DESC`
 	if resolved {
 		condition, order = `p.state = 'resolved'`, `p.resolved_at DESC`
 	}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), p.kind, p.severity, p.state, p.title, p.cause, p.advice, p.evidence,
-			       p.occurrences, p.opened_at, p.last_seen, p.resolved_at, p.acked_by, p.acked_at
+			       p.occurrences, p.opened_at, p.last_seen, p.resolved_at, p.acked_by, p.acked_at, p.closed_by, p.closed_at
 			FROM problems p LEFT JOIN devices d ON d.id = p.device_id
 			WHERE `+condition+` AND ($1 = '' OR p.device_id = NULLIF($1, '')::uuid) ORDER BY `+order+` LIMIT 200`, deviceID)
 		if err != nil {
@@ -365,7 +374,7 @@ func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bo
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Problem, error) {
 			var p Problem
-			err := r.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.Kind, &p.Severity, &p.State, &p.Title, &p.Cause, &p.Advice, &p.Evidence, &p.Occurrences, &p.OpenedAt, &p.LastSeen, &p.ResolvedAt, &p.AckedBy, &p.AckedAt)
+			err := r.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.Kind, &p.Severity, &p.State, &p.Title, &p.Cause, &p.Advice, &p.Evidence, &p.Occurrences, &p.OpenedAt, &p.LastSeen, &p.ResolvedAt, &p.AckedBy, &p.AckedAt, &p.ClosedBy, &p.ClosedAt)
 			return p, err
 		})
 		return err
@@ -385,6 +394,26 @@ func (s *Store) Acknowledge(ctx context.Context, user auth.User, ip, id string, 
 			return err
 		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "problem.acknowledge", strings.TrimSpace(title), ip, map[string]any{"id": id})
+	})
+}
+
+// Close takes a problem off the list by hand. If what caused it is still there, the next scan opens it
+// again, so closing can never hide something that's still wrong.
+func (s *Store) Close(ctx context.Context, user auth.User, ip, id string, now time.Time) error {
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		var title, device string
+		err := tx.QueryRow(ctx, `UPDATE problems SET state = 'resolved', resolved_at = $3, closed_by = $2, closed_at = $3
+			WHERE id = $1 AND state = 'open' AND ($4 OR device_id IS NOT NULL) RETURNING title, COALESCE(device_id::text, '')`, id, user.Username, now, !user.Scoped).Scan(&title, &device)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := logProblem(ctx, tx, user.TenantID, device, "good", "Problem closed by "+user.Username+": "+title); err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "problem.close", strings.TrimSpace(title), ip, map[string]any{"id": id})
 	})
 }
 
