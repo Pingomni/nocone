@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Expand, Pencil, Plus, Rows3, Share2, Trash2 } from 'lucide-react'
+import { Copy, Expand, Pencil, Plus, Rows3, Share2, Trash2, Tv } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { RangeSelect, type Range } from '../charts/RangeSelect'
 import { Confirm, usePageTitle } from '../components/ui'
 import { TEMPLATES, WIDGETS, type Placed } from '../dashboard/catalog'
@@ -176,6 +176,7 @@ export function Dashboards({ canAck = false }: { canAck?: boolean }) {
           </select>
           <button type="button" className="btn" aria-pressed={dense} title="Smaller gaps and padding, so more fits on a screen" onClick={() => { setDense(!dense); saveChoice('nocone.dashboard.dense', dense ? 0 : 1) }}><Rows3 size={15} aria-hidden="true" /> Compact</button>
           <button type="button" className="btn" onClick={enterFullscreen}><Expand size={15} aria-hidden="true" /> Full screen</button>
+          <Link className="btn" to="/wall" title="A large, high-contrast status screen for a TV in the operations room"><Tv size={15} aria-hidden="true" /> Wall screen</Link>
         </div>
       </div>
       <nav className="dash-tabs" aria-label="Dashboards">

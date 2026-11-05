@@ -4,7 +4,7 @@ import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, lazy } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiError, api, type User } from './lib/api'
 import { Login } from './pages/Login'
 import { Account, ForcePasswordChange, ForceTwoFactor } from './pages/Account'
@@ -16,6 +16,7 @@ import { GraphHistory } from './pages/GraphHistory'
 import { Fleet, Logs, Reports, Services } from './pages/Operations'
 import { Groups } from './pages/Groups'
 import { Downtime } from './pages/Downtime'
+import { Wall } from './pages/Wall'
 import { Discovery, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
@@ -38,6 +39,7 @@ const ME = ['me']
 
 export default function App() {
   const queryClient = useQueryClient()
+  const location = useLocation()
   const me = useQuery<User | null>({
     queryKey: ME,
     queryFn: async () => {
@@ -67,6 +69,8 @@ export default function App() {
   const isAdmin = me.data.role === 'admin'
   if (me.data.must_change_password) return <ForcePasswordChange user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
   if (me.data.two_factor_setup_required) return <ForceTwoFactor user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
+  // The wall screen fills a TV by itself, without the menus around it.
+  if (location.pathname === '/wall') return <Wall />
   return (
     <Shell user={me.data} canAddDevice={canManage}>
       <Routes>

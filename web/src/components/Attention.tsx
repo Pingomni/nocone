@@ -12,7 +12,7 @@ const RANK = { critical: 0, serious: 1, warning: 2 } as const
 const LABEL = { critical: 'Critical', serious: 'Serious', warning: 'Warning' } as const
 type Severity = keyof typeof RANK
 
-interface AlertGroup { key: string; deviceId: string; device: string; rule: string; severity: Severity; alerts: Alert[]; since: string; fresh: number }
+export interface AlertGroup { key: string; deviceId: string; device: string; rule: string; severity: Severity; alerts: Alert[]; since: string; fresh: number }
 
 function worst(alerts: Alert[]): Severity {
   return alerts.reduce<Severity>((best, a) => (RANK[a.severity as Severity] < RANK[best] ? a.severity as Severity : best), 'warning')
