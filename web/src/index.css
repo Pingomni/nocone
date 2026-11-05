@@ -1356,3 +1356,13 @@ a.combo-text{color:inherit;text-decoration:none}
 .text-critical{color:var(--critical)}
 .text-warning{color:var(--warning)}
 .row-actions{display:inline-flex;gap:6px}
+
+/* Groups chosen by rules */
+.group-rules{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.group-rules p{margin:0}
+.group-match{display:flex;align-items:center;gap:8px;font-weight:500}
+.group-rule{display:grid;grid-template-columns:minmax(140px,180px) minmax(140px,170px) minmax(160px,1fr) auto;gap:8px;width:100%;align-items:center}
+@media (max-width:640px){.group-rule{grid-template-columns:1fr 1fr}.group-rule input{grid-column:1 / -1}}
+.group-preview{display:flex;flex-direction:column;gap:6px;width:100%;padding:10px 12px;border:1px dashed var(--ring);border-radius:8px;min-height:20px;font-size:13px}
+.group-preview-list{display:flex;flex-wrap:wrap;gap:6px}
+.group-find{max-width:280px;margin-bottom:8px;grid-column:1 / -1}

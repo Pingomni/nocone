@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/alert"
@@ -366,6 +367,27 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 			case <-ticker.C:
 				if err := ingest.PruneSyslog(ctx, pool, time.Now()); err != nil && ctx.Err() == nil {
 					slog.Error("prune syslog", "error", err)
+				}
+			}
+		}
+	}()
+	// Groups chosen by rules follow devices as they're added, renamed and moved.
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+					_, err := device.RefreshRuleGroups(ctx, tx)
+					return err
+				})
+				if err != nil && ctx.Err() == nil {
+					slog.Error("refresh rule groups", "error", err)
 				}
 			}
 		}

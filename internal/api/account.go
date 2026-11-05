@@ -56,6 +56,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validParam("collectorID")).Delete("/collectors/{collectorID}", s.handleDeleteCollector)
 		r.Get("/groups", s.handleListGroups)
 		r.Post("/groups", s.handleSaveGroup)
+		r.Post("/groups/preview", s.handlePreviewGroup)
 		r.With(validParam("groupID")).Put("/groups/{groupID}", s.handleSaveGroup)
 		r.With(validParam("groupID")).Delete("/groups/{groupID}", s.handleDeleteGroup)
 		r.Get("/users", s.handleListUsers)
@@ -159,13 +160,35 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, groups)
 }
 
-func (s *Server) handleSaveGroup(w http.ResponseWriter, r *http.Request) {
+// handlePreviewGroup lists the devices rules would pick now, before the group is saved.
+func (s *Server) handlePreviewGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name    string   `json:"name"`
-		Devices []string `json:"devices"`
+		Rules    []device.GroupRule `json:"rules"`
+		MatchAny bool               `json:"match_any"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
+	}
+	ids, err := s.devices.MatchingDevices(r.Context(), userFrom(r.Context()).TenantID, req.Rules, req.MatchAny)
+	if err != nil {
+		accountError(w, "preview group", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"devices": ids})
+}
+
+func (s *Server) handleSaveGroup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name     string             `json:"name"`
+		Devices  []string           `json:"devices"`
+		Rules    []device.GroupRule `json:"rules"`
+		MatchAny bool               `json:"match_any"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Rules) == 0 {
+		req.Rules = nil // chosen by hand
 	}
 	for _, id := range req.Devices {
 		if !uuidPattern.MatchString(id) {
@@ -173,7 +196,7 @@ func (s *Server) handleSaveGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := s.devices.SaveGroup(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "groupID"), req.Name, req.Devices)
+	err := s.devices.SaveGroup(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "groupID"), req.Name, req.Devices, req.Rules, req.MatchAny)
 	if errors.Is(err, device.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "Group not found.")
 		return

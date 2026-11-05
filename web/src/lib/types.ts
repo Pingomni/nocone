@@ -550,10 +550,15 @@ export interface APIToken {
   last_used_at: string | null
 }
 
+export interface GroupRule { field: string; op: string; value: string }
+
 export interface DeviceGroup {
   id: string
   name: string
   devices: string[]
+  /** Empty when the devices are chosen by hand. */
+  rules: GroupRule[]
+  match_any: boolean
 }
 
 export interface FleetEntity extends Entity {

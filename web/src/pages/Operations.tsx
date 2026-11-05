@@ -7,8 +7,8 @@ import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card, Confirm, Meter, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
-import { ago, count } from '../lib/format'
-import type { Channel, Device, DeviceGroup, FleetEntity, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
+import { ago } from '../lib/format'
+import type { Channel, FleetEntity, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
 
 const FLEET_TABS = [
   { label: 'Problems', kind: '', state: 'critical' },
@@ -184,70 +184,6 @@ export function Services({ canWrite }: { canWrite: boolean }) {
         )}
       </div>
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="The check stops running." confirm="Delete check" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
-    </>
-  )
-}
-
-export function Groups() {
-  usePageTitle('Device groups')
-  const queryClient = useQueryClient()
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<DeviceGroup[]>('/groups') })
-  const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices') })
-  const [editing, setEditing] = useState<DeviceGroup | null>(null)
-  const [name, setName] = useState('')
-  const [members, setMembers] = useState<string[]>([])
-  const [error, setError] = useState('')
-  const [deleting, setDeleting] = useState<DeviceGroup | null>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['groups'] })
-  const reset = () => { setEditing(null); setName(''); setMembers([]) }
-  const save = useMutation({
-    mutationFn: () => (editing ? api.put(`/groups/${editing.id}`, { name, devices: members }) : api.post('/groups', { name, devices: members })),
-    onSuccess: () => { reset(); setError(''); refresh() },
-    onError: e => setError(e.message),
-  })
-  const remove = useMutation({ mutationFn: (g: DeviceGroup) => api.delete(`/groups/${g.id}`), onSuccess: () => { setDeleting(null); refresh() }, onError: () => setDeleting(null) })
-  return (
-    <>
-      <div className="head"><h1>Device groups<span className="sub">Limit a user to some devices: make a group here, then choose it for them on the Users page.</span></h1></div>
-      <div className="grid">
-        <section className="card s12">
-          {groups.data?.length === 0 && <p className="dim">No groups yet.</p>}
-          {!!groups.data?.length && (
-            <div className="tbl"><table>
-              <thead><tr><th>Group</th><th className="num">Devices</th><th /></tr></thead>
-              <tbody>{groups.data.map(g => (
-                <tr key={g.id}>
-                  <td><strong>{g.name}</strong></td><td className="num">{count(g.devices.length)}</td>
-                  <td className="num"><div className="actions" style={{ justifyContent: 'flex-end' }}>
-                    <button className="btn small" onClick={() => { setEditing(g); setName(g.name); setMembers(g.devices) }}>Edit</button>
-                    <button className="btn small danger" onClick={() => setDeleting(g)}>Delete</button>
-                  </div></td>
-                </tr>
-              ))}</tbody>
-            </table></div>
-          )}
-        </section>
-        <Card className="s12" title={editing ? `Edit ${editing.name}` : 'Add group'}>
-          <form className="form" onSubmit={e => { e.preventDefault(); setError(''); save.mutate() }}>
-            {error && <div className="flash" role="alert">{error}</div>}
-            <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
-            <fieldset className="checks">
-              <legend>Devices</legend>
-              {devices.data?.map(d => (
-                <label className="check" key={d.id} style={{ fontWeight: 400 }}>
-                  <input type="checkbox" checked={members.includes(d.id)} onChange={e => setMembers(m => (e.target.checked ? [...m, d.id] : m.filter(x => x !== d.id)))} />
-                  {d.display_name || d.sys_name || d.host}
-                </label>
-              ))}
-            </fieldset>
-            <div className="form-actions">
-              <button className="btn primary" disabled={save.isPending}>{editing ? 'Save group' : 'Add group'}</button>
-              {editing && <button type="button" className="btn" onClick={reset}>Cancel</button>}
-            </div>
-          </form>
-        </Card>
-      </div>
-      <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Users limited to this group lose access to its devices." confirm="Delete group" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </>
   )
 }

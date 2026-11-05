@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/simulator"
 )
 
@@ -566,5 +569,117 @@ func TestADeviceCantWaitForACollectorThatDoesntExist(t *testing.T) {
 	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.152","collector_site":"branch","snmp":{"version":"none"}}`, admin)
 	if status != http.StatusCreated {
 		t.Fatalf("real site: %d %s", status, body)
+	}
+}
+
+func TestGroupsByRuleFollowTheirDevices(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	addUser(t, "Acme", "limited", "operator")
+	admin := loginAs(t, srv.URL, "admin")
+	add := func(host, name string) string {
+		t.Helper()
+		res := post(t, srv.URL+"/api/v1/devices", `{"host":"`+host+`","display_name":"`+name+`","force":true,"snmp":{"version":"2c","community":"x"}}`, nil, admin)
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	igw1, igw2, sw := add("192.0.2.41", "igw-anix-1"), add("192.0.2.42", "IGW-anix-2"), add("192.0.2.43", "sw-morin-1")
+	ids := func(body string) []string {
+		t.Helper()
+		var out struct {
+			Devices []string `json:"devices"`
+		}
+		res := post(t, srv.URL+"/api/v1/groups/preview", body, nil, admin)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("preview %s: %d %s", body, res.StatusCode, readAll(t, res))
+		}
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		sort.Strings(out.Devices)
+		return out.Devices
+	}
+	want := func(list ...string) []string { sort.Strings(list); return list }
+	// Starts with ignores case, and a % or _ in what's typed is taken literally.
+	if got := ids(`{"rules":[{"field":"name","op":"starts","value":"igw-"}]}`); !slices.Equal(got, want(igw1, igw2)) {
+		t.Fatalf("starts: %v", got)
+	}
+	if got := ids(`{"rules":[{"field":"name","op":"contains","value":"%"}]}`); len(got) != 0 {
+		t.Fatalf("a %% matched everything: %v", got)
+	}
+	if got := ids(`{"rules":[{"field":"name","op":"starts","value":"igw-"},{"field":"host","op":"ends","value":".42"}]}`); !slices.Equal(got, want(igw2)) {
+		t.Fatalf("all: %v", got)
+	}
+	if got := ids(`{"match_any":true,"rules":[{"field":"name","op":"regex","value":"^sw-"},{"field":"host","op":"equals","value":"192.0.2.41"}]}`); !slices.Equal(got, want(igw1, sw)) {
+		t.Fatalf("any: %v", got)
+	}
+	for _, bad := range []string{`{"rules":[]}`, `{"rules":[{"field":"password","op":"equals","value":"x"}]}`, `{"rules":[{"field":"name","op":"regex","value":"("}]}`, `{"rules":[{"field":"name","op":"like","value":"x"}]}`} {
+		if res := post(t, srv.URL+"/api/v1/groups/preview", bad, nil, admin); res.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, res.StatusCode)
+		}
+	}
+
+	if res := post(t, srv.URL+"/api/v1/groups", `{"name":"Gateways","rules":[{"field":"name","op":"starts","value":"igw-"}]}`, nil, admin); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("save: %d %s", res.StatusCode, readAll(t, res))
+	}
+	members := func() []string {
+		t.Helper()
+		var groups []struct {
+			Name    string   `json:"name"`
+			Devices []string `json:"devices"`
+			Rules   []struct {
+				Value string `json:"value"`
+			} `json:"rules"`
+		}
+		if err := json.NewDecoder(get(t, srv.URL+"/api/v1/groups", admin).Body).Decode(&groups); err != nil || len(groups) != 1 || len(groups[0].Rules) != 1 {
+			t.Fatalf("groups %+v %v", groups, err)
+		}
+		sort.Strings(groups[0].Devices)
+		return groups[0].Devices
+	}
+	if got := members(); !slices.Equal(got, want(igw1, igw2)) {
+		t.Fatalf("members: %v", got)
+	}
+	// A device renamed into the rules joins on the next refresh, and one renamed out leaves.
+	refresh := func() {
+		t.Helper()
+		if err := db.AsSystem(context.Background(), pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(context.Background(), `UPDATE devices SET display_name = CASE WHEN id = $1 THEN 'igw-morin-1' WHEN id = $2 THEN 'old-gw' ELSE display_name END`, sw, igw2); err != nil {
+				return err
+			}
+			_, err := device.RefreshRuleGroups(context.Background(), tx)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh()
+	if got := members(); !slices.Equal(got, want(igw1, sw)) {
+		t.Fatalf("after renames: %v", got)
+	}
+	// Switching back to choosing by hand keeps exactly what's chosen.
+	var groups []struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(get(t, srv.URL+"/api/v1/groups", admin).Body).Decode(&groups); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/groups/"+groups[0].ID, strings.NewReader(`{"name":"Gateways","devices":["`+igw2+`"]}`))
+	req.AddCookie(admin)
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusNoContent {
+		t.Fatalf("by hand: %v %v", res, err)
+	}
+	refresh()
+	var after []struct {
+		Devices []string `json:"devices"`
+		Rules   []any    `json:"rules"`
+	}
+	if err := json.NewDecoder(get(t, srv.URL+"/api/v1/groups", admin).Body).Decode(&after); err != nil || len(after[0].Rules) != 0 || !slices.Equal(after[0].Devices, []string{igw2}) {
+		t.Fatalf("by hand, after a refresh: %+v %v", after, err)
 	}
 }

@@ -366,4 +366,6 @@ paths:
   /groups:
     get: {summary: Device groups (administrators), responses: {'200': {description: OK}}}
     post: {summary: Add a group (administrators), responses: {'204': {description: Created}}}
+  /groups/preview:
+    post: {summary: "The devices group rules would pick now, before saving", responses: {'200': {description: Success}, '400': {description: Refused}}}
   /audit: {get: {summary: Audit log (administrators), responses: {'200': {description: OK}}}}
