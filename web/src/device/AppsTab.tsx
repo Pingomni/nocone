@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { Status, Tile } from '../components/ui'
 import { APP_LOGOS } from '../lib/appLogos'
-import { APPS, appFor, type AppInfo } from '../lib/apps'
+import { appFor, type AppInfo } from '../lib/apps'
 import { ago, count } from '../lib/format'
 import type { DeviceEvent, Entity } from '../lib/types'
 import { ThemeContext } from '../theme'
@@ -115,7 +115,6 @@ export function AppsTab({ deviceId, entities, events }: { deviceId: string; enti
   const cpu = views.reduce((sum, v) => sum + (v.usage.cpu?.value ?? 0), 0)
   const memory = views.reduce((sum, v) => sum + (v.usage.memory?.value ?? 0), 0)
   const open = views.find(v => v.service.id === chosen)
-  const found = new Set(views.map(v => v.app?.id).filter(Boolean))
   return (
     <>
       <div className="apps-tiles">
@@ -131,17 +130,6 @@ export function AppsTab({ deviceId, entities, events }: { deviceId: string; enti
       <section className="card apps-history">
         <h2 className="panel-title">What happened <small className="dim">restarts, stops and starts</small></h2>
         <EventLog events={history} limit={30} />
-      </section>
-      <section className="card apps-supported">
-        <h2 className="panel-title">Supported applications <small className="dim">{count(found.size)} of {count(APPS.length)} on this server</small></h2>
-        <div className="apps-supported-grid">
-          {APPS.map(a => (
-            <span key={a.id} className={`apps-supported-item${found.has(a.id) ? ' found' : ''}`} title={found.has(a.id) ? 'On this server' : 'Not on this server'}>
-              <AppLogo app={a} name={a.title} size={26} /> {a.title}
-            </span>
-          ))}
-        </div>
-        <p className="dim apps-note">Each one is found by its service once it’s installed. Your own services in /etc/systemd/system are shown too, and the operating system’s aren’t.</p>
       </section>
     </>
   )
