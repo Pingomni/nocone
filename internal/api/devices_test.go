@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/simulator"
@@ -514,3 +517,54 @@ func TestMetricQueriesRejectInjection(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// A site with no collector would leave a device waiting forever for a poll that can't come.
+func TestADeviceCantWaitForACollectorThatDoesntExist(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.151","force":true,"collector_site":"admin","snmp":{"version":"none"}}`, admin)
+	if status != http.StatusBadRequest || !strings.Contains(body, "no remote collector at admin") {
+		t.Fatalf("unknown site on adding: %d %s", status, body)
+	}
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.151","force":true,"snmp":{"version":"none"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("no site: %d %s", status, body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	status, body = call(t, http.MethodPatch, base+"/devices/"+created.ID, `{"host":"192.0.2.151","port":161,"poll_interval_s":60,"force":true,"collector_site":"admin"}`, admin)
+	if status != http.StatusBadRequest {
+		t.Fatalf("unknown site on editing: %d %s", status, body)
+	}
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO collectors (tenant_id, name, site, token_hash) VALUES ($1, 'site-test', 'branch', decode(md5(random()::text), 'hex'))`, tenant)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM collectors WHERE name = 'site-test'`)
+			return err
+		})
+	})
+	status, body = call(t, http.MethodGet, base+"/collector-sites", "", admin)
+	if status != 200 || !strings.Contains(body, "branch") {
+		t.Fatalf("sites: %d %s", status, body)
+	}
+	status, body = call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.152","collector_site":"branch","snmp":{"version":"none"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("real site: %d %s", status, body)
+	}
+}

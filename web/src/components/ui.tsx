@@ -14,6 +14,7 @@ export function DeviceStatus({ device }: { device: Device }) {
   if (device.status === 'up') return <Status kind="good">Up</Status>
   if (device.status === 'down') return <Status kind="critical">Down</Status>
   if (device.status === 'snmp_down') return <Status kind="warning">SNMP not answering</Status>
+  if (device.collector_site) return <Status kind="off">Waiting for the collector at {device.collector_site}</Status>
   return <Status kind="off">Waiting for first poll</Status>
 }
 

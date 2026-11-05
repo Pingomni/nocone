@@ -153,6 +153,8 @@ paths:
     put: {summary: "Save a sign-in provider or integration. An empty secret keeps the stored one (platform administrators)", responses: {'204': {description: Success}, '400': {description: Refused}}}
   /platform/config/{kind}/test:
     post: {summary: "Try settings without saving them (platform administrators)", responses: {'200': {description: Success}}}
+  /collector-sites:
+    get: {summary: "Remote sites that have a collector", responses: {'200': {description: Success}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}

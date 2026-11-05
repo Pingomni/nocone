@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
 	r.Get("/search", s.handleSearch)
+	r.Get("/collector-sites", s.handleCollectorSites)
 	r.Get("/flows", s.handleFleetFlows)
 	r.Get("/connections", s.handleConnections)
 	r.Get("/maintenance-windows", s.handleListWindows)
@@ -163,6 +165,9 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
 		return
 	}
+	if !s.knownSite(w, r, req.CollectorSite) {
+		return
+	}
 	// The server may have no route to a device at a remote site, so its collector proves it instead.
 	if !req.Force && req.CollectorSite == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -214,7 +219,10 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 	changed := req.SNMP != nil || req.Host != existing.Host || req.Port != existing.Port
 	site := existing.CollectorSite
 	if req.CollectorSite != nil {
-		site = *req.CollectorSite
+		site = strings.TrimSpace(*req.CollectorSite)
+		if site != existing.CollectorSite && !s.knownSite(w, r, site) {
+			return
+		}
 	}
 	if changed && !req.Force && site == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -1026,6 +1034,33 @@ func (s *Server) handleAllEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, events)
+}
+
+// knownSite refuses a site with no collector: a device given one would wait forever for a poll that can't come.
+func (s *Server) knownSite(w http.ResponseWriter, r *http.Request, site string) bool {
+	site = strings.TrimSpace(site)
+	if site == "" {
+		return true
+	}
+	sites, err := s.devices.CollectorSites(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "read collector sites", err)
+		return false
+	}
+	if !slices.Contains(sites, site) {
+		writeError(w, http.StatusBadRequest, "There's no remote collector at "+site+". Add one first, or poll from this server.")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleCollectorSites(w http.ResponseWriter, r *http.Request) {
+	sites, err := s.devices.CollectorSites(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "read collector sites", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sites)
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {

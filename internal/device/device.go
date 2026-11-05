@@ -207,6 +207,20 @@ func switchMonitoring(ctx context.Context, tx pgx.Tx, id string, pingOnly bool) 
 	return err
 }
 
+// CollectorSites lists the remote sites that have a collector.
+func (s *Store) CollectorSites(ctx context.Context, tenantID string) ([]string, error) {
+	sites := []string{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT site FROM collectors WHERE site <> '' ORDER BY site`)
+		if err != nil {
+			return err
+		}
+		sites, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	return sites, err
+}
+
 // Add stores a new device with its credentials encrypted.
 func (s *Store) Add(ctx context.Context, user auth.User, ip string, n NewDevice) (Device, error) {
 	var out Device

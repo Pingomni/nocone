@@ -18,6 +18,7 @@ function DeviceForm({ existing }: { existing?: Device }) {
   const [replaceCreds, setReplaceCreds] = useState(!existing)
   const [parent, setParent] = useState(existing?.parent_id ?? '')
   const [site, setSite] = useState(existing?.collector_site ?? '')
+  const sites = useQuery({ queryKey: ['collector-sites'], queryFn: () => api.get<string[]>('/collector-sites') })
   const candidates = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: !!existing })
   const [version, setVersion] = useState<'1' | '2c' | '3' | 'none'>(existing?.snmp_version === 'none' ? 'none' : existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
   const [community, setCommunity] = useState('')
@@ -76,8 +77,11 @@ function DeviceForm({ existing }: { existing?: Device }) {
           <label className="field">Name <span className="hint">Optional. Uses the device's own name if empty.</span><input className="input" maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
           <label className="field">Poll every (s)<input className="input" required type="number" min={5} max={3600} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
         </div>
-        <label className="field">Remote site <span className="hint">Leave empty to poll from this server. Otherwise a collector at that site polls it, and tests it on its first poll.</span>
-          <input className="input" maxLength={128} spellCheck={false} value={site} onChange={e => setSite(e.target.value)} />
+        <label className="field">Polled from <span className="hint">{sites.data?.length ? 'A collector at a remote site tests it on its first poll.' : 'To poll from a remote site, add a collector under Settings first.'}</span>
+          <select className="input" value={site} onChange={e => setSite(e.target.value)}>
+            <option value="">This server</option>
+            {[...new Set([...(sites.data ?? []), ...(existing?.collector_site ? [existing.collector_site] : [])])].map(name => <option key={name} value={name}>{name}{(sites.data ?? []).includes(name) ? '' : ' (no collector there)'}</option>)}
+          </select>
         </label>
         {existing && (
           <label className="field">Depends on <span className="hint">If that device is down, alerts from this one are held, so you only hear about the real failure.</span>
