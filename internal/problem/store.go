@@ -177,6 +177,18 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	if deviceID != "" {
 		return snap, nil
 	}
+	rows, err = tx.Query(ctx, `SELECT id::text, name, host, state, diagnosis, final_loss FROM trace_targets WHERE enabled AND state IN ('loss', 'latency', 'unreachable') ORDER BY name`)
+	if err != nil {
+		return snap, fmt.Errorf("read paths: %w", err)
+	}
+	snap.Paths, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (pathState, error) {
+		var p pathState
+		err := r.Scan(&p.ID, &p.Name, &p.Host, &p.State, &p.Diagnosis, &p.Loss)
+		return p, err
+	})
+	if err != nil {
+		return snap, fmt.Errorf("read paths: %w", err)
+	}
 	// A plan's point-to-point links are full by design, so only real networks count.
 	rows, err = tx.Query(ctx, `
 		SELECT n.cidr::text, n.description, used.n, (2 ^ (32 - masklen(n.cidr)))::int - 2, n.threshold

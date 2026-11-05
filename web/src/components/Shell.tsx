@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Receipt, Activity, Bell, BellRing, Binary, Cable, ChartColumn, ChevronRight, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, ScrollText, Server, Settings, Stethoscope, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Receipt, Activity, Bell, BellRing, Binary, Cable, ChartColumn, ChevronRight, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, Route, ScrollText, Server, Settings, Stethoscope, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
@@ -97,7 +97,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 const CRUMB_NAMES: Record<string, string> = {
   dashboard: 'Dashboards', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Services', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
-  ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields',
+  paths: 'Path monitor', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields',
 }
 const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
 
@@ -191,6 +191,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <SideGroup label="Alerts" icon={Bell} tight={tight} onOpenMenu={openSide} badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
             items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/problems', label: 'Problems', icon: Stethoscope }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]} />
           <SideLink to="/map" label="Map" icon={Network} tight={tight} />
+          {!user.scoped && <SideLink to="/paths" label="Path monitor" icon={Route} tight={tight} />}
           {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}
           <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />
           {isAdmin && <div className="side-foot"><SideLink to="/settings" label="Settings" icon={Settings} tight={tight} /></div>}

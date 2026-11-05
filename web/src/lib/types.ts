@@ -225,6 +225,35 @@ export interface IpamLookup {
 export interface IpamChange { at: string; actor: string; action: string; target: string }
 export interface IpamImportResult { added: number; skipped: number; errors: string[] }
 
+export interface TraceTarget {
+  id: string
+  name: string
+  host: string
+  method: string
+  port: number
+  interval_s: number
+  max_hops: number
+  loss_warn: number
+  latency_warn: number
+  enabled: boolean
+  last_run_at: string | null
+  last_error: string
+  address: string
+  reached: boolean
+  samples: number
+  final_ms: number | null
+  final_avg_ms: number | null
+  final_loss: number
+  state: 'waiting' | 'ok' | 'latency' | 'loss' | 'unreachable' | 'error'
+  diagnosis: string
+  hops: number
+}
+export interface TraceHop { hop: number; ip: string; name: string; sent: number; lost: number; loss: number; last_ms: number | null; avg_ms: number | null; min_ms: number | null; max_ms: number | null; final: boolean }
+export interface TraceDiagnosis { state: string; summary: string; hop: number; ignored: number[] }
+export interface TraceDetail { target: TraceTarget; hops: TraceHop[]; changes: { at: string; was: string[]; now: string[] }[]; diagnosis: TraceDiagnosis; notice: string }
+export interface TraceList { targets: TraceTarget[]; times: number[]; latency: Record<string, (number | null)[]> }
+export interface TraceOnce { hops: TraceHop[]; diagnosis: TraceDiagnosis; address: string }
+
 export interface Problem {
   id: string
   device_id: string | null

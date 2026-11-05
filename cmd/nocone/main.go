@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -37,12 +38,13 @@ import (
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/housekeeping"
 	"github.com/Pingomni/nocone/internal/ingest"
-	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/ipam"
+	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/problem"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
 	"github.com/Pingomni/nocone/web"
 )
@@ -235,6 +237,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { billing.NewWorker(pool, metricsClient).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { problem.Run(ctx, pool) })
 	start(cfg.Roles["alerts"], func() { ipam.Run(ctx, pool, poller.Probe) })
+	start(cfg.Roles["alerts"], func() { trace.NewWorker(pool, writer, trace.Engine{}, net.DefaultResolver).Run(ctx) })
 	start(cfg.Roles["checks"], func() { checker.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
 	var syslogManager *ingest.Manager

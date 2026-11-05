@@ -132,6 +132,19 @@ paths:
     post: {summary: "Look up one recorded address now and save the answer", responses: {'200': {description: Success}}}
   /ipam/subnets/{itemID}/dns:
     post: {summary: "Look up a subnet's recorded addresses now and save the answers", responses: {'200': {description: Success}}}
+  /traces:
+    get: {summary: Monitored paths with a recent latency line for each, responses: {'200': {description: Success}}}
+    post: {summary: Monitor a path, responses: {'200': {description: Success}}}
+  /traces/once:
+    post: {summary: Trace a host a few times now without saving it, responses: {'200': {description: Success}}}
+  /traces/{traceID}:
+    get: {summary: A path's hops. range chooses the span to measure over, responses: {'200': {description: Success}}}
+    put: {summary: Change a path, responses: {'200': {description: Success}}}
+    delete: {summary: Stop monitoring a path, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /traces/{traceID}/run:
+    post: {summary: Trace a path now, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /traces/{traceID}/series:
+    get: {summary: One hop's latency and loss over time, responses: {'200': {description: Success}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}

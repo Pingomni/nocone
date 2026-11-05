@@ -23,6 +23,7 @@ const (
 	PermChecksManage  = "checks.manage"
 	PermAgentReport   = "agent.report"
 	PermIPAMManage    = "ipam.manage"
+	PermTraceManage   = "traces.manage"
 )
 
 // Permissions lists every action a custom role can grant, with its description.
@@ -35,6 +36,7 @@ var Permissions = map[string]string{
 	PermChecksManage:  "Create and delete service checks",
 	PermAgentReport:   "Send agent reports",
 	PermIPAMManage:    "Change the IP address plan, and scan subnets",
+	PermTraceManage:   "Add, change and delete monitored paths",
 }
 
 // Can reports whether a user may take an action. Operators and administrators can take them all.

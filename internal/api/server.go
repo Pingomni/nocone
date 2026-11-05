@@ -36,6 +36,7 @@ import (
 	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
+	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
 )
 
@@ -53,7 +54,9 @@ type Server struct {
 	// ipamProbe replaces the real ping when testing subnet scans.
 	ipamProbe ipam.Prober
 	// ipamResolver replaces real DNS when testing lookups.
-	ipamResolver  ipam.Resolver
+	ipamResolver ipam.Resolver
+	// traceEngine replaces real packets when testing path tracing.
+	traceEngine   trace.Tracer
 	auth          *auth.Service
 	devices       *device.Store
 	metrics       *metrics.Client
@@ -165,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 			s.billRoutes(r)
 			s.problemRoutes(r)
 			s.ipamRoutes(r)
+			s.traceRoutes(r)
 			s.dashboardRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {

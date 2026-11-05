@@ -77,6 +77,12 @@ type alertFlap struct {
 	Count                           int
 }
 
+// pathState is a monitored path that isn't well, as its own checks worked out.
+type pathState struct {
+	ID, Name, Host, State, Diagnosis string
+	Loss                             float64
+}
+
 type fullSubnet struct {
 	CIDR, Description    string
 	Used, Capacity, Warn int
@@ -95,6 +101,7 @@ type Snapshot struct {
 	Entities   []entityData
 	AlertFlaps []alertFlap
 	// From the address plan, which isn't about any one device.
+	Paths       []pathState
 	FullSubnets []fullSubnet
 	Conflicts   []addressConflict
 }
@@ -444,6 +451,20 @@ func networkFindings(s Snapshot, events map[string][]eventData, now time.Time) (
 			Cause:    "Links failing on several devices at once points to a shared fault, such as a fibre cut, a power problem at a site, or a failed device between them.",
 			Advice:   "Check what connects these devices, and the site they share.",
 			Evidence: hit})
+	}
+	for _, p := range s.Paths {
+		severity, title := "warning", "Path to "+p.Name+" has high latency"
+		switch p.State {
+		case "loss":
+			title = fmt.Sprintf("Path to %s is losing %.1f%% of packets", p.Name, p.Loss)
+			if p.Loss >= 20 {
+				severity = "serious"
+			}
+		case "unreachable":
+			severity, title = "serious", "Path to "+p.Name+" doesn't reach it"
+		}
+		out = append(out, Finding{Key: "path:" + p.ID, Kind: "path_" + p.State, Severity: severity, Hold: 5 * time.Minute, Title: title,
+			Cause: p.Diagnosis, Advice: "Open it under Path monitor to see each hop over time.", Evidence: []string{"Traced to " + p.Host}})
 	}
 	if len(s.FullSubnets) > 0 {
 		lines := []string{}

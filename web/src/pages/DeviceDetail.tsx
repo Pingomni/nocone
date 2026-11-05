@@ -192,6 +192,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
             <option value="https">HTTPS</option>
             <option value="http">HTTP</option>
           </select>
+          {canPoll && <Link className="btn" to={`/paths?host=${encodeURIComponent(d.host)}`}>Trace path</Link>}
           {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           {canMaintain && (d.maintenance_until
