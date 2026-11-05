@@ -24,7 +24,6 @@ import (
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
-	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/buildinfo"
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
@@ -34,6 +33,7 @@ import (
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/ingest"
+	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/tracing"
@@ -51,7 +51,7 @@ const (
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
 	// ipamProbe replaces the real ping when testing subnet scans.
-	ipamProbe ipam.Prober
+	ipamProbe     ipam.Prober
 	auth          *auth.Service
 	devices       *device.Store
 	metrics       *metrics.Client

@@ -49,43 +49,61 @@ type Section struct {
 
 // VRF is a separate routing table, in which the same addresses can be used again.
 type VRF struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	RD          string `json:"rd"`
-	Description string `json:"description"`
-	Source      string `json:"source"`
-	Subnets     int    `json:"subnets"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	RD          string            `json:"rd"`
+	Description string            `json:"description"`
+	Source      string            `json:"source"`
+	Subnets     int               `json:"subnets"`
+	ClientID    *string           `json:"client_id"`
+	ClientName  string            `json:"client_name"`
+	Custom      map[string]string `json:"custom"`
 }
 
 // VLAN is a VLAN number and its meaning.
 type VLAN struct {
-	ID          string `json:"id"`
-	Number      int    `json:"number"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Source      string `json:"source"`
-	Subnets     int    `json:"subnets"`
-	Devices     int    `json:"devices"`
+	ID          string            `json:"id"`
+	Number      int               `json:"number"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Source      string            `json:"source"`
+	Subnets     int               `json:"subnets"`
+	Devices     int               `json:"devices"`
+	ClientID    *string           `json:"client_id"`
+	ClientName  string            `json:"client_name"`
+	ServiceID   *string           `json:"service_id"`
+	ServiceName string            `json:"service_name"`
+	Custom      map[string]string `json:"custom"`
 }
 
 // Subnet is a block of addresses and how much of it is used.
 type Subnet struct {
-	ID            string     `json:"id"`
-	SectionID     string     `json:"section_id"`
-	SectionName   string     `json:"section_name"`
-	VRFID         *string    `json:"vrf_id"`
-	VRFName       string     `json:"vrf_name"`
-	VLANID        *string    `json:"vlan_id"`
-	VLANNumber    *int       `json:"vlan_number"`
-	VLANName      string     `json:"vlan_name"`
-	CIDR          string     `json:"cidr"`
-	Description   string     `json:"description"`
-	Location      string     `json:"location"`
-	Threshold     int        `json:"threshold"`
-	Scan          bool       `json:"scan"`
-	Source        string     `json:"source"`
-	ParentID      *string    `json:"parent_id"`
-	Used          int        `json:"used"`
+	ID          string            `json:"id"`
+	SectionID   string            `json:"section_id"`
+	SectionName string            `json:"section_name"`
+	VRFID       *string           `json:"vrf_id"`
+	VRFName     string            `json:"vrf_name"`
+	VLANID      *string           `json:"vlan_id"`
+	VLANNumber  *int              `json:"vlan_number"`
+	VLANName    string            `json:"vlan_name"`
+	CIDR        string            `json:"cidr"`
+	Description string            `json:"description"`
+	Location    string            `json:"location"`
+	Threshold   int               `json:"threshold"`
+	Scan        bool              `json:"scan"`
+	Source      string            `json:"source"`
+	ParentID    *string           `json:"parent_id"`
+	ClientID    *string           `json:"client_id"`
+	ClientName  string            `json:"client_name"`
+	ServiceID   *string           `json:"service_id"`
+	ServiceName string            `json:"service_name"`
+	Custom      map[string]string `json:"custom"`
+	// Used is what's in use now, Reserved is held for later, and Taken adds smaller subnets carved out of it.
+	Used          int    `json:"used"`
+	Reserved      int    `json:"reserved"`
+	Taken         string `json:"taken"`
+	FreeCount     string `json:"free_count"`
+	direct        int
 	Capacity      string     `json:"capacity"`
 	Percent       float64    `json:"percent"`
 	Scanning      bool       `json:"scanning"`
@@ -109,6 +127,18 @@ type Address struct {
 	SeenOn      string     `json:"seen_on"`
 	Source      string     `json:"source"`
 	LastSeen    *time.Time `json:"last_seen"`
+	// The address's own links. An empty VLAN or VRF means it follows its subnet, and the names say what applies.
+	ClientID    *string           `json:"client_id"`
+	ClientName  string            `json:"client_name"`
+	ServiceID   *string           `json:"service_id"`
+	ServiceName string            `json:"service_name"`
+	VLANID      *string           `json:"vlan_id"`
+	VLANNumber  *int              `json:"vlan_number"`
+	VLANName    string            `json:"vlan_name"`
+	VRFID       *string           `json:"vrf_id"`
+	VRFName     string            `json:"vrf_name"`
+	SubnetCIDR  string            `json:"subnet_cidr"`
+	Custom      map[string]string `json:"custom"`
 }
 
 // SubnetDetail is a subnet with everything inside it.
@@ -236,13 +266,14 @@ func (s *Store) DeleteSection(ctx context.Context, a Actor, id string) error {
 func (s *Store) VRFs(ctx context.Context, tenantID string) ([]VRF, error) {
 	var out []VRF
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT v.id::text, v.name, v.rd, v.description, v.source, (SELECT count(*) FROM ipam_subnets n WHERE n.vrf_id = v.id) FROM ipam_vrfs v ORDER BY v.name`)
+		rows, err := tx.Query(ctx, `SELECT v.id::text, v.name, v.rd, v.description, v.source, (SELECT count(*) FROM ipam_subnets n WHERE n.vrf_id = v.id), v.client_id::text, COALESCE(c.name, ''), v.custom
+			FROM ipam_vrfs v LEFT JOIN ipam_clients c ON c.id = v.client_id ORDER BY v.name`)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (VRF, error) {
 			var v VRF
-			err := r.Scan(&v.ID, &v.Name, &v.RD, &v.Description, &v.Source, &v.Subnets)
+			err := r.Scan(&v.ID, &v.Name, &v.RD, &v.Description, &v.Source, &v.Subnets, &v.ClientID, &v.ClientName, &v.Custom)
 			return v, err
 		})
 		return err
@@ -268,16 +299,21 @@ func (s *Store) SaveVRF(ctx context.Context, a Actor, id string, in VRF) (string
 		return "", err
 	}
 	err = db.InTenant(ctx, s.pool, a.User.TenantID, func(tx pgx.Tx) error {
+		custom, err := customJSON(ctx, tx, "vrf", in.Custom)
+		if err != nil {
+			return err
+		}
+		client := noEmpty(in.ClientID)
 		if id == "" {
-			if err := tx.QueryRow(ctx, `INSERT INTO ipam_vrfs (tenant_id, name, rd, description) VALUES ($1, $2, $3, $4) RETURNING id::text`, a.User.TenantID, name, rd, description).Scan(&id); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO ipam_vrfs (tenant_id, name, rd, description, client_id, custom) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`, a.User.TenantID, name, rd, description, client, custom).Scan(&id); err != nil {
 				return err
 			}
-		} else if err := oneRow(tx.Exec(ctx, `UPDATE ipam_vrfs SET name = $2, rd = $3, description = $4 WHERE id = $1`, id, name, rd, description)); err != nil {
+		} else if err := oneRow(tx.Exec(ctx, `UPDATE ipam_vrfs SET name = $2, rd = $3, description = $4, client_id = $5, custom = $6, source = 'manual' WHERE id = $1`, id, name, rd, description, client, custom)); err != nil {
 			return err
 		}
 		return record(ctx, tx, a, "ipam.vrf_save", name, "")
 	})
-	return id, duplicate(err, "There's already a VRF with that name.")
+	return id, friendlyLink(duplicate(err, "There's already a VRF with that name."))
 }
 
 // DeleteVRF removes a VRF. Its subnets stay, in the main routing table.
@@ -300,13 +336,15 @@ func (s *Store) VLANs(ctx context.Context, tenantID string) ([]VLAN, error) {
 	var out []VLAN
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT v.id::text, v.number, v.name, v.description, v.source, (SELECT count(*) FROM ipam_subnets n WHERE n.vlan_id = v.id),
-			(SELECT count(DISTINCT e.device_id) FROM entities e WHERE e.kind = 'vlan' AND e.attrs->>'vlan' = v.number::text) FROM ipam_vlans v ORDER BY v.number`)
+			(SELECT count(DISTINCT e.device_id) FROM entities e WHERE e.kind = 'vlan' AND e.attrs->>'vlan' = v.number::text),
+			v.client_id::text, COALESCE(c.name, ''), v.service_id::text, COALESCE(x.name, ''), v.custom
+			FROM ipam_vlans v LEFT JOIN ipam_clients c ON c.id = v.client_id LEFT JOIN ipam_services x ON x.id = v.service_id ORDER BY v.number`)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (VLAN, error) {
 			var v VLAN
-			err := r.Scan(&v.ID, &v.Number, &v.Name, &v.Description, &v.Source, &v.Subnets, &v.Devices)
+			err := r.Scan(&v.ID, &v.Number, &v.Name, &v.Description, &v.Source, &v.Subnets, &v.Devices, &v.ClientID, &v.ClientName, &v.ServiceID, &v.ServiceName, &v.Custom)
 			return v, err
 		})
 		return err
@@ -328,16 +366,21 @@ func (s *Store) SaveVLAN(ctx context.Context, a Actor, id string, in VLAN) (stri
 		return "", err
 	}
 	err = db.InTenant(ctx, s.pool, a.User.TenantID, func(tx pgx.Tx) error {
+		custom, err := customJSON(ctx, tx, "vlan", in.Custom)
+		if err != nil {
+			return err
+		}
+		client, service := noEmpty(in.ClientID), noEmpty(in.ServiceID)
 		if id == "" {
-			if err := tx.QueryRow(ctx, `INSERT INTO ipam_vlans (tenant_id, number, name, description) VALUES ($1, $2, $3, $4) RETURNING id::text`, a.User.TenantID, in.Number, name, description).Scan(&id); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO ipam_vlans (tenant_id, number, name, description, client_id, service_id, custom) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::text`, a.User.TenantID, in.Number, name, description, client, service, custom).Scan(&id); err != nil {
 				return err
 			}
-		} else if err := oneRow(tx.Exec(ctx, `UPDATE ipam_vlans SET number = $2, name = $3, description = $4 WHERE id = $1`, id, in.Number, name, description)); err != nil {
+		} else if err := oneRow(tx.Exec(ctx, `UPDATE ipam_vlans SET number = $2, name = $3, description = $4, client_id = $5, service_id = $6, custom = $7, source = 'manual' WHERE id = $1`, id, in.Number, name, description, client, service, custom)); err != nil {
 			return err
 		}
 		return record(ctx, tx, a, "ipam.vlan_save", strconv.Itoa(in.Number), "")
 	})
-	return id, duplicate(err, "That VLAN number already exists.")
+	return id, friendlyLink(duplicate(err, "That VLAN number already exists."))
 }
 
 // DeleteVLAN removes a VLAN. Subnets using it stay.
@@ -358,25 +401,70 @@ func (s *Store) DeleteVLAN(ctx context.Context, a Actor, id string) error {
 const subnetColumns = `n.id::text, n.section_id::text, c.name, n.vrf_id::text, COALESCE(f.name, ''), n.vlan_id::text, l.number, COALESCE(l.name, ''),
 	n.cidr::text, n.description, n.location, n.threshold, n.scan, n.source,
 	(SELECT p.id::text FROM ipam_subnets p WHERE p.cidr >> n.cidr AND p.vrf_id IS NOT DISTINCT FROM n.vrf_id ORDER BY masklen(p.cidr) DESC LIMIT 1),
-	(SELECT count(*) FROM ipam_addresses a JOIN ipam_subnets o ON o.id = a.subnet_id WHERE a.address <<= n.cidr AND o.vrf_id IS NOT DISTINCT FROM n.vrf_id),
+	(SELECT count(*) FROM ipam_addresses a JOIN ipam_subnets o ON o.id = a.subnet_id WHERE a.address <<= n.cidr AND o.vrf_id IS NOT DISTINCT FROM n.vrf_id AND a.state IN ('active', 'dhcp')),
+	(SELECT count(*) FROM ipam_addresses a JOIN ipam_subnets o ON o.id = a.subnet_id WHERE a.address <<= n.cidr AND o.vrf_id IS NOT DISTINCT FROM n.vrf_id AND a.state NOT IN ('active', 'dhcp')),
+	(SELECT count(*) FROM ipam_addresses a WHERE a.subnet_id = n.id),
+	n.client_id::text, COALESCE(k.name, ''), n.service_id::text, COALESCE(x.name, ''), n.custom,
 	n.scan_started_at IS NOT NULL AND n.scan_started_at > now() - interval '15 minutes', n.last_scan_at, n.last_scan_alive`
 
-const subnetFrom = ` FROM ipam_subnets n JOIN ipam_sections c ON c.id = n.section_id LEFT JOIN ipam_vrfs f ON f.id = n.vrf_id LEFT JOIN ipam_vlans l ON l.id = n.vlan_id `
+const subnetFrom = ` FROM ipam_subnets n JOIN ipam_sections c ON c.id = n.section_id LEFT JOIN ipam_vrfs f ON f.id = n.vrf_id LEFT JOIN ipam_vlans l ON l.id = n.vlan_id LEFT JOIN ipam_clients k ON k.id = n.client_id LEFT JOIN ipam_services x ON x.id = n.service_id `
 
 func scanSubnet(r pgx.CollectableRow) (Subnet, error) {
 	var n Subnet
-	if err := r.Scan(&n.ID, &n.SectionID, &n.SectionName, &n.VRFID, &n.VRFName, &n.VLANID, &n.VLANNumber, &n.VLANName, &n.CIDR, &n.Description, &n.Location, &n.Threshold, &n.Scan, &n.Source, &n.ParentID, &n.Used, &n.Scanning, &n.LastScanAt, &n.LastScanAlive); err != nil {
+	if err := r.Scan(&n.ID, &n.SectionID, &n.SectionName, &n.VRFID, &n.VRFName, &n.VLANID, &n.VLANNumber, &n.VLANName, &n.CIDR, &n.Description, &n.Location, &n.Threshold, &n.Scan, &n.Source, &n.ParentID, &n.Used, &n.Reserved, &n.direct, &n.ClientID, &n.ClientName, &n.ServiceID, &n.ServiceName, &n.Custom, &n.Scanning, &n.LastScanAt, &n.LastScanAlive); err != nil {
 		return n, err
 	}
-	prefix, err := netip.ParsePrefix(n.CIDR)
-	if err != nil {
+	if _, err := netip.ParsePrefix(n.CIDR); err != nil {
 		return n, fmt.Errorf("stored subnet %q: %w", n.CIDR, err)
 	}
-	capacity := Capacity(prefix)
-	n.Capacity = capacity.String()
-	share, _ := new(big.Rat).SetFrac(big.NewInt(int64(n.Used)*100), capacity).Float64()
-	n.Percent = min(share, 100)
 	return n, nil
+}
+
+// fillUse works out how much of a subnet is taken, given its direct children. An address outside a
+// child counts once. A child counts for all its addresses, except a parent's network and broadcast,
+// which were never available.
+func fillUse(n *Subnet, children []Subnet) {
+	prefix, err := netip.ParsePrefix(n.CIDR)
+	if err != nil {
+		return
+	}
+	capacity := Capacity(prefix)
+	taken := big.NewInt(int64(n.direct))
+	first, last, reserved := reservedEnds(prefix)
+	for _, child := range children {
+		c, err := netip.ParsePrefix(child.CIDR)
+		if err != nil {
+			continue
+		}
+		size := new(big.Int).Lsh(big.NewInt(1), uint(hostBits(c)))
+		if reserved && c.Contains(first) {
+			size.Sub(size, big.NewInt(1))
+		}
+		if reserved && c.Contains(last) {
+			size.Sub(size, big.NewInt(1))
+		}
+		taken.Add(taken, size)
+	}
+	if taken.Cmp(capacity) > 0 {
+		taken.Set(capacity)
+	}
+	n.Capacity = capacity.String()
+	n.Taken = taken.String()
+	n.FreeCount = new(big.Int).Sub(capacity, taken).String()
+	share, _ := new(big.Rat).SetFrac(new(big.Int).Mul(taken, big.NewInt(100)), capacity).Float64()
+	n.Percent = min(share, 100)
+}
+
+func fillAllUse(list []Subnet) {
+	children := map[string][]Subnet{}
+	for _, n := range list {
+		if n.ParentID != nil {
+			children[*n.ParentID] = append(children[*n.ParentID], n)
+		}
+	}
+	for i := range list {
+		fillUse(&list[i], children[list[i].ID])
+	}
 }
 
 // Subnets lists every subnet, in address order.
@@ -387,8 +475,11 @@ func (s *Store) Subnets(ctx context.Context, tenantID string) ([]Subnet, error) 
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, scanSubnet)
-		return err
+		if out, err = pgx.CollectRows(rows, scanSubnet); err != nil {
+			return err
+		}
+		fillAllUse(out)
+		return nil
 	})
 	return out, err
 }
@@ -423,6 +514,7 @@ func (s *Store) GetSubnet(ctx context.Context, tenantID, id string) (SubnetDetai
 		if err != nil {
 			return err
 		}
+		fillAllUse(all)
 		// Only direct children: anything deeper shows when you open them.
 		d.Children = []Subnet{}
 		for _, child := range all {
@@ -430,39 +522,47 @@ func (s *Store) GetSubnet(ctx context.Context, tenantID, id string) (SubnetDetai
 				d.Children = append(d.Children, child)
 			}
 		}
+		fillUse(&d.Subnet, d.Children)
 		d.Free, d.NextFree, err = freeSpace(ctx, tx, d.CIDR, id, d.VRFID)
 		return err
 	})
 	return d, err
 }
 
+const addressColumns = `a.id::text, a.subnet_id::text, host(a.address), a.state, a.hostname, a.description, a.owner, a.mac, a.device_id::text,
+	COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), a.port, a.seen_on, a.source, a.last_seen,
+	a.client_id::text, COALESCE(k.name, ''), a.service_id::text, COALESCE(x.name, ''), a.vlan_id::text, l.number, COALESCE(l.name, ''),
+	a.vrf_id::text, COALESCE(f.name, ''), n.cidr::text, a.custom`
+
+// A link set on the address wins, and otherwise it follows its subnet.
+const addressFrom = ` FROM ipam_addresses a JOIN ipam_subnets n ON n.id = a.subnet_id LEFT JOIN devices d ON d.id = a.device_id
+	LEFT JOIN ipam_clients k ON k.id = COALESCE(a.client_id, n.client_id) LEFT JOIN ipam_services x ON x.id = COALESCE(a.service_id, n.service_id)
+	LEFT JOIN ipam_vlans l ON l.id = COALESCE(a.vlan_id, n.vlan_id) LEFT JOIN ipam_vrfs f ON f.id = COALESCE(a.vrf_id, n.vrf_id) `
+
+func scanAddress(r pgx.CollectableRow) (Address, error) {
+	var a Address
+	err := r.Scan(&a.ID, &a.SubnetID, &a.Address, &a.State, &a.Hostname, &a.Description, &a.Owner, &a.MAC, &a.DeviceID, &a.DeviceName, &a.Port, &a.SeenOn, &a.Source, &a.LastSeen,
+		&a.ClientID, &a.ClientName, &a.ServiceID, &a.ServiceName, &a.VLANID, &a.VLANNumber, &a.VLANName, &a.VRFID, &a.VRFName, &a.SubnetCIDR, &a.Custom)
+	return a, err
+}
+
 func subnetAddresses(ctx context.Context, tx pgx.Tx, id string) ([]Address, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT a.id::text, a.subnet_id::text, host(a.address), a.state, a.hostname, a.description, a.owner, a.mac, a.device_id::text,
-		       COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), a.port, a.seen_on, a.source, a.last_seen
-		FROM ipam_addresses a LEFT JOIN devices d ON d.id = a.device_id WHERE a.subnet_id = $1 ORDER BY a.address LIMIT $2`, id, maxAddresses+1)
+	rows, err := tx.Query(ctx, `SELECT `+addressColumns+addressFrom+`WHERE a.subnet_id = $1 ORDER BY a.address LIMIT $2`, id, maxAddresses+1)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Address, error) {
-		var a Address
-		err := r.Scan(&a.ID, &a.SubnetID, &a.Address, &a.State, &a.Hostname, &a.Description, &a.Owner, &a.MAC, &a.DeviceID, &a.DeviceName, &a.Port, &a.SeenOn, &a.Source, &a.LastSeen)
-		return a, err
-	})
+	return pgx.CollectRows(rows, scanAddress)
 }
 
-func freeSpace(ctx context.Context, tx pgx.Tx, cidr, id string, vrf *string) ([]FreeRange, string, error) {
-	prefix, err := netip.ParsePrefix(cidr)
-	if err != nil {
-		return nil, "", err
-	}
+// occupied returns the addresses filed directly in a subnet, and the subnets inside it.
+func occupied(ctx context.Context, tx pgx.Tx, cidr, id string, vrf *string) ([]netip.Addr, []netip.Prefix, error) {
 	rows, err := tx.Query(ctx, `SELECT host(address) FROM ipam_addresses WHERE subnet_id = $1`, id)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	texts, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	used := make([]netip.Addr, 0, len(texts))
 	for _, text := range texts {
@@ -472,17 +572,29 @@ func freeSpace(ctx context.Context, tx pgx.Tx, cidr, id string, vrf *string) ([]
 	}
 	rows, err = tx.Query(ctx, `SELECT cidr::text FROM ipam_subnets WHERE cidr << $1::cidr AND vrf_id IS NOT DISTINCT FROM $2::uuid`, cidr, vrf)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	inner, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	children := make([]netip.Prefix, 0, len(inner))
 	for _, text := range inner {
 		if child, err := netip.ParsePrefix(text); err == nil {
 			children = append(children, child)
 		}
+	}
+	return used, children, nil
+}
+
+func freeSpace(ctx context.Context, tx pgx.Tx, cidr, id string, vrf *string) ([]FreeRange, string, error) {
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return nil, "", err
+	}
+	used, children, err := occupied(ctx, tx, cidr, id, vrf)
+	if err != nil {
+		return nil, "", err
 	}
 	free := FreeRanges(prefix, used, children)
 	next := ""
@@ -494,14 +606,24 @@ func freeSpace(ctx context.Context, tx pgx.Tx, cidr, id string, vrf *string) ([]
 
 // SubnetInput is what can be set on a subnet.
 type SubnetInput struct {
-	CIDR        string  `json:"cidr"`
-	SectionID   string  `json:"section_id"`
-	VRFID       *string `json:"vrf_id"`
-	VLANID      *string `json:"vlan_id"`
-	Description string  `json:"description"`
-	Location    string  `json:"location"`
-	Threshold   int     `json:"threshold"`
-	Scan        bool    `json:"scan"`
+	CIDR        string            `json:"cidr"`
+	SectionID   string            `json:"section_id"`
+	VRFID       *string           `json:"vrf_id"`
+	VLANID      *string           `json:"vlan_id"`
+	Description string            `json:"description"`
+	Location    string            `json:"location"`
+	Threshold   int               `json:"threshold"`
+	Scan        bool              `json:"scan"`
+	ClientID    *string           `json:"client_id"`
+	ServiceID   *string           `json:"service_id"`
+	Custom      map[string]string `json:"custom"`
+}
+
+func noEmpty(id *string) *string {
+	if id != nil && *id == "" {
+		return nil
+	}
+	return id
 }
 
 func (in *SubnetInput) validate() error {
@@ -515,12 +637,7 @@ func (in *SubnetInput) validate() error {
 	if in.Threshold < 0 || in.Threshold > 100 {
 		return auth.FormError("The warning level is a percentage from 0 to 100.")
 	}
-	if in.VRFID != nil && *in.VRFID == "" {
-		in.VRFID = nil
-	}
-	if in.VLANID != nil && *in.VLANID == "" {
-		in.VLANID = nil
-	}
+	in.VRFID, in.VLANID, in.ClientID, in.ServiceID = noEmpty(in.VRFID), noEmpty(in.VLANID), noEmpty(in.ClientID), noEmpty(in.ServiceID)
 	return nil
 }
 
@@ -557,18 +674,30 @@ func (s *Store) AddSubnet(ctx context.Context, a Actor, in SubnetInput) (string,
 	return id, friendly(err)
 }
 
-func friendly(err error) error {
+func friendlyLink(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-		return auth.FormError("That section, VRF or VLAN no longer exists.")
+		return auth.FormError("That section, client, service, VRF or VLAN no longer exists.")
 	}
+	if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+		return auth.FormError("Choose from the lists.")
+	}
+	return err
+}
+
+func friendly(err error) error {
+	err = friendlyLink(err)
 	return duplicate(err, "That subnet already exists in this routing table.")
 }
 
 func insertSubnet(ctx context.Context, tx pgx.Tx, tenantID string, prefix netip.Prefix, in SubnetInput, source string) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO ipam_subnets (tenant_id, section_id, vrf_id, vlan_id, cidr, description, location, threshold, scan, source)
-		VALUES ($1, $2, $3, $4, $5::cidr, $6, $7, $8, $9, $10) RETURNING id::text`, tenantID, in.SectionID, in.VRFID, in.VLANID, prefix.String(), in.Description, in.Location, in.Threshold, in.Scan, source).Scan(&id)
+	custom, err := customJSON(ctx, tx, "subnet", in.Custom)
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO ipam_subnets (tenant_id, section_id, vrf_id, vlan_id, cidr, description, location, threshold, scan, source, client_id, service_id, custom)
+		VALUES ($1, $2, $3, $4, $5::cidr, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::text`, tenantID, in.SectionID, in.VRFID, in.VLANID, prefix.String(), in.Description, in.Location, in.Threshold, in.Scan, source, in.ClientID, in.ServiceID, custom).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -577,34 +706,63 @@ func insertSubnet(ctx context.Context, tx pgx.Tx, tenantID string, prefix netip.
 	return id, err
 }
 
-// UpdateSubnet changes a subnet's details. Its address range never changes, because everything hangs off it.
+// UpdateSubnet changes a subnet, including its range. A new range must still hold every address filed
+// in the subnet, so nothing someone wrote ends up in the wrong place.
 func (s *Store) UpdateSubnet(ctx context.Context, a Actor, id string, in SubnetInput) error {
 	if err := in.validate(); err != nil {
 		return err
 	}
 	err := db.InTenant(ctx, s.pool, a.User.TenantID, func(tx pgx.Tx) error {
-		var cidr string
-		err := tx.QueryRow(ctx, `SELECT cidr::text FROM ipam_subnets WHERE id = $1`, id).Scan(&cidr)
+		var current string
+		err := tx.QueryRow(ctx, `SELECT cidr::text FROM ipam_subnets WHERE id = $1 FOR UPDATE`, id).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if in.Scan {
-			prefix, err := netip.ParsePrefix(cidr)
+		prefix, err := netip.ParsePrefix(current)
+		if err != nil {
+			return err
+		}
+		resized := false
+		if strings.TrimSpace(in.CIDR) != "" {
+			wanted, err := ParsePrefix(in.CIDR)
 			if err != nil {
-				return err
+				return auth.FormError(err.Error())
 			}
+			if wanted != prefix {
+				var outside int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM ipam_addresses WHERE subnet_id = $1 AND NOT address <<= $2::cidr`, id, wanted.String()).Scan(&outside); err != nil {
+					return err
+				}
+				if outside > 0 {
+					return auth.FormError(fmt.Sprintf("%d addresses here are outside %s. Move or delete them first.", outside, wanted))
+				}
+				prefix, resized = wanted, true
+			}
+		}
+		if in.Scan {
 			if err := scannable(prefix); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE ipam_subnets SET section_id = $2, vrf_id = $3, vlan_id = $4, description = $5, location = $6, threshold = $7, scan = $8, source = 'manual' WHERE id = $1`,
-			id, in.SectionID, in.VRFID, in.VLANID, in.Description, in.Location, in.Threshold, in.Scan); err != nil {
+		custom, err := customJSON(ctx, tx, "subnet", in.Custom)
+		if err != nil {
 			return err
 		}
-		return record(ctx, tx, a, "ipam.subnet_change", cidr, id)
+		if _, err := tx.Exec(ctx, `UPDATE ipam_subnets SET cidr = $2::cidr, section_id = $3, vrf_id = $4, vlan_id = $5, description = $6, location = $7, threshold = $8, scan = $9, client_id = $10, service_id = $11, custom = $12, source = 'manual' WHERE id = $1`,
+			id, prefix.String(), in.SectionID, in.VRFID, in.VLANID, in.Description, in.Location, in.Threshold, in.Scan, in.ClientID, in.ServiceID, custom); err != nil {
+			return err
+		}
+		if resized {
+			// Grown, it takes addresses in from anything larger around it.
+			if _, err := tx.Exec(ctx, `UPDATE ipam_addresses a SET subnet_id = $1 FROM ipam_subnets old
+				WHERE a.subnet_id = old.id AND old.id <> $1 AND old.vrf_id IS NOT DISTINCT FROM $2::uuid AND a.address <<= $3::cidr AND masklen(old.cidr) < $4`, id, in.VRFID, prefix.String(), prefix.Bits()); err != nil {
+				return err
+			}
+		}
+		return record(ctx, tx, a, "ipam.subnet_change", prefix.String(), id)
 	})
 	return friendly(err)
 }
@@ -634,13 +792,18 @@ func (s *Store) DeleteSubnet(ctx context.Context, a Actor, id string) error {
 
 // AddressInput is what someone can record about an address.
 type AddressInput struct {
-	SubnetID    string `json:"subnet_id"`
-	Address     string `json:"address"`
-	State       string `json:"state"`
-	Hostname    string `json:"hostname"`
-	Description string `json:"description"`
-	Owner       string `json:"owner"`
-	MAC         string `json:"mac"`
+	SubnetID    string            `json:"subnet_id"`
+	Address     string            `json:"address"`
+	State       string            `json:"state"`
+	Hostname    string            `json:"hostname"`
+	Description string            `json:"description"`
+	Owner       string            `json:"owner"`
+	MAC         string            `json:"mac"`
+	ClientID    *string           `json:"client_id"`
+	ServiceID   *string           `json:"service_id"`
+	VLANID      *string           `json:"vlan_id"`
+	VRFID       *string           `json:"vrf_id"`
+	Custom      map[string]string `json:"custom"`
 }
 
 func (in *AddressInput) validate() error {
@@ -654,6 +817,7 @@ func (in *AddressInput) validate() error {
 	if in.Owner, err = clean(in.Owner, "The owner"); err != nil {
 		return err
 	}
+	in.ClientID, in.ServiceID, in.VLANID, in.VRFID = noEmpty(in.ClientID), noEmpty(in.ServiceID), noEmpty(in.VLANID), noEmpty(in.VRFID)
 	if in.State == "" {
 		in.State = "active"
 	}
@@ -716,13 +880,17 @@ func (s *Store) AddAddress(ctx context.Context, a Actor, in AddressInput) (strin
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO ipam_addresses (tenant_id, subnet_id, address, state, hostname, description, owner, mac) VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8) RETURNING id::text`,
-			a.User.TenantID, subnet, address.String(), in.State, in.Hostname, in.Description, in.Owner, in.MAC).Scan(&id); err != nil {
+		custom, err := customJSON(ctx, tx, "address", in.Custom)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO ipam_addresses (tenant_id, subnet_id, address, state, hostname, description, owner, mac, client_id, service_id, vlan_id, vrf_id, custom) VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::text`,
+			a.User.TenantID, subnet, address.String(), in.State, in.Hostname, in.Description, in.Owner, in.MAC, in.ClientID, in.ServiceID, in.VLANID, in.VRFID, custom).Scan(&id); err != nil {
 			return err
 		}
 		return record(ctx, tx, a, "ipam.address_add", address.String(), subnet)
 	})
-	return id, duplicate(err, "That address is already recorded.")
+	return id, friendlyLink(duplicate(err, "That address is already recorded."))
 }
 
 // ReserveNext takes the first free address in a subnet. Holding the subnet's row means two people
@@ -753,32 +921,55 @@ func (s *Store) ReserveNext(ctx context.Context, a Actor, in AddressInput) (stri
 			return auth.FormError(cidr + " is full.")
 		}
 		address = next
-		if _, err := tx.Exec(ctx, `INSERT INTO ipam_addresses (tenant_id, subnet_id, address, state, hostname, description, owner, mac) VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8)`,
-			a.User.TenantID, in.SubnetID, next, in.State, in.Hostname, in.Description, in.Owner, in.MAC); err != nil {
+		custom, err := customJSON(ctx, tx, "address", in.Custom)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ipam_addresses (tenant_id, subnet_id, address, state, hostname, description, owner, mac, client_id, service_id, vlan_id, vrf_id, custom) VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			a.User.TenantID, in.SubnetID, next, in.State, in.Hostname, in.Description, in.Owner, in.MAC, in.ClientID, in.ServiceID, in.VLANID, in.VRFID, custom); err != nil {
 			return err
 		}
 		return record(ctx, tx, a, "ipam.address_reserve", next, in.SubnetID)
 	})
-	return address, err
+	return address, friendlyLink(err)
 }
 
-// UpdateAddress changes what's recorded about an address. It keeps what discovery saw.
+// UpdateAddress changes an address, including the address itself. It keeps what discovery saw.
 func (s *Store) UpdateAddress(ctx context.Context, a Actor, id string, in AddressInput) error {
 	if err := in.validate(); err != nil {
 		return err
 	}
-	return db.InTenant(ctx, s.pool, a.User.TenantID, func(tx pgx.Tx) error {
-		var address, subnet string
-		err := tx.QueryRow(ctx, `UPDATE ipam_addresses SET state = $2, hostname = $3, description = $4, owner = $5, mac = $6, source = 'manual' WHERE id = $1 RETURNING host(address), subnet_id::text`,
-			id, in.State, in.Hostname, in.Description, in.Owner, in.MAC).Scan(&address, &subnet)
+	err := db.InTenant(ctx, s.pool, a.User.TenantID, func(tx pgx.Tx) error {
+		var current, subnet string
+		err := tx.QueryRow(ctx, `SELECT host(address), subnet_id::text FROM ipam_addresses WHERE id = $1`, id).Scan(&current, &subnet)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, a, "ipam.address_change", address, subnet)
+		if text := strings.TrimSpace(in.Address); text != "" && text != current {
+			address, err := netip.ParseAddr(text)
+			if err != nil {
+				return auth.FormError("That isn't an IP address.")
+			}
+			address = address.Unmap()
+			if subnet, _, _, err = subnetFor(ctx, tx, subnet, address); err != nil {
+				return err
+			}
+			current = address.String()
+		}
+		custom, err := customJSON(ctx, tx, "address", in.Custom)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ipam_addresses SET address = $2::inet, subnet_id = $3, state = $4, hostname = $5, description = $6, owner = $7, mac = $8, client_id = $9, service_id = $10, vlan_id = $11, vrf_id = $12, custom = $13, source = 'manual' WHERE id = $1`,
+			id, current, subnet, in.State, in.Hostname, in.Description, in.Owner, in.MAC, in.ClientID, in.ServiceID, in.VLANID, in.VRFID, custom); err != nil {
+			return err
+		}
+		return record(ctx, tx, a, "ipam.address_change", current, subnet)
 	})
+	return friendlyLink(duplicate(err, "That address is already recorded."))
 }
 
 // DeleteAddress removes an address. If a device still reports it, discovery will add it back.
@@ -922,6 +1113,15 @@ func importSubnet(ctx context.Context, tx pgx.Tx, tenantID string, get func(stri
 	if err := in.validate(); err != nil {
 		return err
 	}
+	if in.ClientID, err = namedLink(ctx, tx, tenantID, "ipam_clients", get("client")); err != nil {
+		return err
+	}
+	if in.ServiceID, err = namedLink(ctx, tx, tenantID, "ipam_services", get("service")); err != nil {
+		return err
+	}
+	if in.Custom, err = customFromColumns(ctx, tx, "subnet", get); err != nil {
+		return err
+	}
 	if text := get("vlan"); text != "" {
 		number, err := strconv.Atoi(text)
 		if err != nil || number < 1 || number > 4094 {
@@ -962,8 +1162,22 @@ func importAddress(ctx context.Context, tx pgx.Tx, tenantID string, get func(str
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO ipam_addresses (tenant_id, subnet_id, address, state, hostname, description, owner, mac) VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8)`,
-		tenantID, subnet, address.String(), in.State, in.Hostname, in.Description, in.Owner, in.MAC)
+	if in.ClientID, err = namedLink(ctx, tx, tenantID, "ipam_clients", get("client")); err != nil {
+		return err
+	}
+	if in.ServiceID, err = namedLink(ctx, tx, tenantID, "ipam_services", get("service")); err != nil {
+		return err
+	}
+	values, err := customFromColumns(ctx, tx, "address", get)
+	if err != nil {
+		return err
+	}
+	custom, err := customJSON(ctx, tx, "address", values)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO ipam_addresses (tenant_id, subnet_id, address, state, hostname, description, owner, mac, client_id, service_id, custom) VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		tenantID, subnet, address.String(), in.State, in.Hostname, in.Description, in.Owner, in.MAC, in.ClientID, in.ServiceID, custom)
 	return duplicate(err, address.String()+" is already recorded.")
 }
 
@@ -975,7 +1189,7 @@ func (s *Store) WriteCSV(ctx context.Context, tenantID, id string, w io.Writer) 
 		if err != nil {
 			return err
 		}
-		if err := out.Write([]string{"cidr", "section", "description", "vlan", "vrf", "location", "used", "capacity"}); err != nil {
+		if err := out.Write([]string{"cidr", "section", "description", "vlan", "vrf", "location", "client", "service", "used", "reserved", "taken", "free", "capacity"}); err != nil {
 			return err
 		}
 		for _, n := range subnets {
@@ -983,7 +1197,7 @@ func (s *Store) WriteCSV(ctx context.Context, tenantID, id string, w io.Writer) 
 			if n.VLANNumber != nil {
 				vlan = strconv.Itoa(*n.VLANNumber)
 			}
-			if err := out.Write([]string{n.CIDR, CSVSafe(n.SectionName), CSVSafe(n.Description), vlan, CSVSafe(n.VRFName), CSVSafe(n.Location), strconv.Itoa(n.Used), n.Capacity}); err != nil {
+			if err := out.Write([]string{n.CIDR, CSVSafe(n.SectionName), CSVSafe(n.Description), vlan, CSVSafe(n.VRFName), CSVSafe(n.Location), CSVSafe(n.ClientName), CSVSafe(n.ServiceName), strconv.Itoa(n.Used), strconv.Itoa(n.Reserved), n.Taken, n.FreeCount, n.Capacity}); err != nil {
 				return err
 			}
 		}
@@ -992,7 +1206,7 @@ func (s *Store) WriteCSV(ctx context.Context, tenantID, id string, w io.Writer) 
 		if err != nil {
 			return err
 		}
-		if err := out.Write([]string{"address", "hostname", "description", "owner", "mac", "state", "device", "port", "last_seen"}); err != nil {
+		if err := out.Write([]string{"address", "hostname", "description", "owner", "client", "service", "vlan", "vrf", "mac", "state", "device", "port", "last_seen"}); err != nil {
 			return err
 		}
 		for _, a := range d.Addresses {
@@ -1000,7 +1214,11 @@ func (s *Store) WriteCSV(ctx context.Context, tenantID, id string, w io.Writer) 
 			if a.LastSeen != nil {
 				seen = a.LastSeen.UTC().Format(time.RFC3339)
 			}
-			if err := out.Write([]string{a.Address, CSVSafe(a.Hostname), CSVSafe(a.Description), CSVSafe(a.Owner), a.MAC, a.State, CSVSafe(a.DeviceName), CSVSafe(a.Port), seen}); err != nil {
+			vlan := ""
+			if a.VLANNumber != nil {
+				vlan = strconv.Itoa(*a.VLANNumber)
+			}
+			if err := out.Write([]string{a.Address, CSVSafe(a.Hostname), CSVSafe(a.Description), CSVSafe(a.Owner), CSVSafe(a.ClientName), CSVSafe(a.ServiceName), vlan, CSVSafe(a.VRFName), a.MAC, a.State, CSVSafe(a.DeviceName), CSVSafe(a.Port), seen}); err != nil {
 				return err
 			}
 		}

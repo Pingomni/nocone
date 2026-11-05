@@ -131,8 +131,11 @@ export interface Overview {
 }
 
 export interface IpamSection { id: string; name: string; description: string; subnets: number }
-export interface IpamVRF { id: string; name: string; rd: string; description: string; source: string; subnets: number }
-export interface IpamVLAN { id: string; number: number; name: string; description: string; source: string; subnets: number; devices: number }
+export interface IpamClient { id: string; name: string; contact: string; email: string; phone: string; notes: string; source: string; custom: Record<string, string> | null; subnets: number; addresses: number; vlans: number }
+export interface IpamService { id: string; name: string; description: string; custom: Record<string, string> | null; subnets: number; addresses: number; vlans: number }
+export interface IpamField { id: string; applies_to: string; name: string; kind: string; choices: string[]; required: boolean; position: number }
+export interface IpamVRF { id: string; name: string; rd: string; description: string; source: string; subnets: number; client_id: string | null; client_name: string; custom: Record<string, string> | null }
+export interface IpamVLAN { id: string; number: number; name: string; description: string; source: string; subnets: number; devices: number; client_id: string | null; client_name: string; service_id: string | null; service_name: string; custom: Record<string, string> | null }
 export interface IpamSubnet {
   id: string
   section_id: string
@@ -142,6 +145,11 @@ export interface IpamSubnet {
   vlan_id: string | null
   vlan_number: number | null
   vlan_name: string
+  client_id: string | null
+  client_name: string
+  service_id: string | null
+  service_name: string
+  custom: Record<string, string> | null
   cidr: string
   description: string
   location: string
@@ -150,6 +158,9 @@ export interface IpamSubnet {
   source: string
   parent_id: string | null
   used: number
+  reserved: number
+  taken: string
+  free_count: string
   capacity: string
   percent: number
   scanning: boolean
@@ -159,6 +170,7 @@ export interface IpamSubnet {
 export interface IpamAddress {
   id: string
   subnet_id: string
+  subnet_cidr: string
   address: string
   state: string
   hostname: string
@@ -171,6 +183,16 @@ export interface IpamAddress {
   seen_on: string
   source: string
   last_seen: string | null
+  client_id: string | null
+  client_name: string
+  service_id: string | null
+  service_name: string
+  vlan_id: string | null
+  vlan_number: number | null
+  vlan_name: string
+  vrf_id: string | null
+  vrf_name: string
+  custom: Record<string, string> | null
 }
 export interface IpamSubnetDetail extends IpamSubnet {
   addresses: IpamAddress[]
@@ -179,6 +201,9 @@ export interface IpamSubnetDetail extends IpamSubnet {
   next_free: string
   truncated: boolean
 }
+export interface IpamSpace { levels: { prefix: number; count: string }[]; blocks: string[]; level: number; list: string[] }
+export interface IpamLinkedPort { id: string; device_id: string; device_name: string; name: string; alias: string; admin_up: boolean; oper_up: boolean; in_bps: number; out_bps: number }
+export interface IpamLinked { subnets: IpamSubnet[]; addresses: IpamAddress[]; vlans: IpamVLAN[]; ports: IpamLinkedPort[] }
 export interface IpamChange { at: string; actor: string; action: string; target: string }
 export interface IpamImportResult { added: number; skipped: number; errors: string[] }
 

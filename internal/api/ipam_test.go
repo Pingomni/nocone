@@ -96,14 +96,14 @@ func TestAddressPlan(t *testing.T) {
 		return send(http.MethodPost, "/ipam/addresses", fmt.Sprintf(`{"subnet_id":%q,"address":%q%s}`, subnet, address, extra), want)
 	}
 	first := idOf(addAddr("10.50.0.10", `,"hostname":"printer","owner":"Anna","mac":"AA-BB-CC-00-11-22","state":"reserved"`, 200))
-	addAddr("10.50.0.10", ``, 400)   // Already recorded.
-	addAddr("10.50.1.1", ``, 400)    // Outside it.
-	addAddr("10.50.0.0", ``, 400)    // The network address.
-	addAddr("10.50.0.255", ``, 400)  // The broadcast address.
+	addAddr("10.50.0.10", ``, 400)  // Already recorded.
+	addAddr("10.50.1.1", ``, 400)   // Outside it.
+	addAddr("10.50.0.0", ``, 400)   // The network address.
+	addAddr("10.50.0.255", ``, 400) // The broadcast address.
 	addAddr("10.50.0.11", `,"state":"nope"`, 400)
 	addAddr("10.50.0.11", `,"mac":"nope"`, 400)
 	d = get(subnet)
-	if len(d.Addresses) != 1 || d.Addresses[0].MAC != "aa:bb:cc:00:11:22" || d.Used != 1 {
+	if len(d.Addresses) != 1 || d.Addresses[0].MAC != "aa:bb:cc:00:11:22" || d.Used != 0 || d.Reserved != 1 || d.Taken != "1" || d.FreeCount != "253" {
 		t.Fatalf("after adding: %+v", d)
 	}
 	if len(d.Free) != 2 || d.Free[0].Last != "10.50.0.9" || d.Free[1].First != "10.50.0.11" {
@@ -116,7 +116,7 @@ func TestAddressPlan(t *testing.T) {
 	}
 	// The parent counts what's inside it, and treats the smaller subnet as taken.
 	p := get(parent)
-	if p.Used != 2 || len(p.Children) != 1 || p.Children[0].ID != subnet || p.Free[0].First != "10.50.1.0" {
+	if p.Used != 1 || p.Reserved != 1 || p.Taken != "255" || len(p.Children) != 1 || p.Children[0].ID != subnet || p.Free[0].First != "10.50.1.0" {
 		t.Fatalf("parent: %+v", p)
 	}
 	// The other routing table isn't affected.
@@ -349,5 +349,333 @@ func TestAddressPlan(t *testing.T) {
 	}
 	if status, body := call(t, http.MethodGet, base+"/search?q=printer-2", "", other2); status != 200 || strings.Contains(body, "printer-2") {
 		t.Fatalf("other tenant search: %d %s", status, body)
+	}
+}
+
+func TestAddressPlanLinksAndFreeSpace(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM users WHERE username = 'admin'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	wipe := func() {
+		_ = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM ipam_subnets; DELETE FROM ipam_sections; DELETE FROM ipam_vlans; DELETE FROM ipam_vrfs; DELETE FROM ipam_clients; DELETE FROM ipam_services; DELETE FROM ipam_fields`)
+			return err
+		})
+	}
+	wipe()
+	t.Cleanup(wipe)
+	send := func(method, path, body string, want int) string {
+		t.Helper()
+		status, reply := call(t, method, base+path, body, admin)
+		if status != want {
+			t.Fatalf("%s %s: %d %s", method, path, status, reply)
+		}
+		return reply
+	}
+	idOf := func(reply string) string {
+		t.Helper()
+		var out struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(reply), &out); err != nil || out.ID == "" {
+			t.Fatalf("no id in %s", reply)
+		}
+		return out.ID
+	}
+	section := idOf(send(http.MethodPost, "/ipam/sections", `{"name":"Customers"}`, 200))
+	client := idOf(send(http.MethodPost, "/ipam/clients", `{"name":"Acme","contact":"Anna","phone":"+355","email":"a@example.com"}`, 200))
+	send(http.MethodPost, "/ipam/clients", `{"name":"Acme"}`, 400)
+	send(http.MethodPost, "/ipam/clients", `{"name":""}`, 400)
+	service := idOf(send(http.MethodPost, "/ipam/services", `{"name":"Internet 1G"}`, 200))
+	vlan := idOf(send(http.MethodPost, "/ipam/vlans", fmt.Sprintf(`{"number":712,"name":"Acme","client_id":%q,"service_id":%q}`, client, service), 200))
+	vrf := idOf(send(http.MethodPost, "/ipam/vrfs", fmt.Sprintf(`{"name":"acme-vrf","client_id":%q}`, client), 200))
+
+	// A primary /24, a carved-out /26 for the client, and one address in the /24.
+	primary := idOf(send(http.MethodPost, "/ipam/subnets", fmt.Sprintf(`{"cidr":"10.40.0.0/24","section_id":%q,"threshold":90}`, section), 200))
+	child := idOf(send(http.MethodPost, "/ipam/subnets", fmt.Sprintf(`{"cidr":"10.40.0.64/26","section_id":%q,"threshold":90,"client_id":%q,"service_id":%q,"vlan_id":%q}`, section, client, service, vlan), 200))
+	send(http.MethodPost, "/ipam/addresses", fmt.Sprintf(`{"subnet_id":%q,"address":"10.40.0.1","state":"active"}`, primary), 200)
+	send(http.MethodPost, "/ipam/addresses", fmt.Sprintf(`{"subnet_id":%q,"address":"10.40.0.65","state":"active"}`, primary), 200) // Lands in the /26.
+	reserved := idOf(send(http.MethodPost, "/ipam/addresses", fmt.Sprintf(`{"subnet_id":%q,"address":"10.40.0.66","state":"reserved"}`, child), 200))
+
+	var d ipam.SubnetDetail
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+primary, "", 200)), &d); err != nil {
+		t.Fatal(err)
+	}
+	// Used is what's in use, reserved is held, taken also counts the /26 carved out, free is what's left.
+	if d.Used != 2 || d.Reserved != 1 || d.Taken != "65" || d.FreeCount != "189" {
+		t.Fatalf("use: used %d reserved %d taken %s free %s", d.Used, d.Reserved, d.Taken, d.FreeCount)
+	}
+	var space ipam.Space
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+primary+"/space?level=26", "", 200)), &space); err != nil {
+		t.Fatal(err)
+	}
+	counts := map[int]string{}
+	for _, l := range space.Levels {
+		counts[l.Prefix] = l.Count
+	}
+	// Free: .0/32, .2/31, .4/30, .8/29, .16/28, .32/27, .128/25.
+	if counts[25] != "1" || counts[26] != "2" || counts[27] != "5" || counts[32] != "189" || len(space.Levels) != 8 {
+		t.Fatalf("levels: %+v", space.Levels)
+	}
+	if strings.Join(space.List, " ") != "10.40.0.128/26 10.40.0.192/26" {
+		t.Fatalf("/26 list: %v", space.List)
+	}
+	if strings.Join(space.Blocks, " ") != "10.40.0.0/32 10.40.0.2/31 10.40.0.4/30 10.40.0.8/29 10.40.0.16/28 10.40.0.32/27 10.40.0.128/25" {
+		t.Fatalf("blocks: %v", space.Blocks)
+	}
+
+	// Addresses follow their subnet's links unless they have their own.
+	var c ipam.SubnetDetail
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Addresses[0].ClientName != "Acme" || c.Addresses[0].ServiceName != "Internet 1G" || c.Addresses[0].VLANNumber == nil || *c.Addresses[0].VLANNumber != 712 {
+		t.Fatalf("inherited: %+v", c.Addresses[0])
+	}
+	other := idOf(send(http.MethodPost, "/ipam/clients", `{"name":"Bravo"}`, 200))
+	send(http.MethodPut, "/ipam/addresses/"+reserved, fmt.Sprintf(`{"state":"reserved","client_id":%q,"vrf_id":%q}`, other, vrf), 204)
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Addresses[1].ClientName != "Bravo" || c.Addresses[1].VRFName != "acme-vrf" {
+		t.Fatalf("own links: %+v", c.Addresses[1])
+	}
+	// A link to something that doesn't exist is refused clearly.
+	send(http.MethodPut, "/ipam/addresses/"+reserved, `{"state":"reserved","client_id":"00000000-0000-4000-8000-000000000009"}`, 400)
+
+	// From a client, VLAN or VRF, everything linked to it.
+	var linked ipam.Linked
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/linked/client/"+client, "", 200)), &linked); err != nil {
+		t.Fatal(err)
+	}
+	if len(linked.Subnets) != 1 || linked.Subnets[0].ID != child || len(linked.VLANs) != 1 || len(linked.Addresses) != 1 || linked.Addresses[0].Address != "10.40.0.65" {
+		t.Fatalf("client: %+v", linked)
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/linked/vlan/"+vlan, "", 200)), &linked); err != nil {
+		t.Fatal(err)
+	}
+	if len(linked.Subnets) != 1 || len(linked.Addresses) != 2 {
+		t.Fatalf("VLAN: %+v", linked)
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/linked/vrf/"+vrf, "", 200)), &linked); err != nil {
+		t.Fatal(err)
+	}
+	if len(linked.Addresses) != 1 || linked.Addresses[0].Address != "10.40.0.66" {
+		t.Fatalf("VRF: %+v", linked)
+	}
+	send(http.MethodGet, "/ipam/linked/sessions/"+vrf, "", 404)
+	if !strings.Contains(send(http.MethodGet, "/ipam/clients", "", 200), `"subnets":1`) {
+		t.Fatal("client counts")
+	}
+
+	// Custom fields: each kind is checked, and an unknown one is dropped.
+	field := func(body string) string { return idOf(send(http.MethodPost, "/ipam/fields", body, 200)) }
+	circuit := field(`{"applies_to":"subnet","name":"Circuit ID","kind":"text","required":true}`)
+	speed := field(`{"applies_to":"subnet","name":"Speed","kind":"number"}`)
+	tier := field(`{"applies_to":"subnet","name":"Tier","kind":"choice","choices":["Gold","Silver"]}`)
+	until := field(`{"applies_to":"subnet","name":"Contract end","kind":"date"}`)
+	doc := field(`{"applies_to":"subnet","name":"Docs","kind":"link"}`)
+	send(http.MethodPost, "/ipam/fields", `{"applies_to":"subnet","name":"Tier","kind":"text"}`, 400)
+	send(http.MethodPost, "/ipam/fields", `{"applies_to":"nothing","name":"X","kind":"text"}`, 400)
+	send(http.MethodPost, "/ipam/fields", `{"applies_to":"subnet","name":"Y","kind":"choice"}`, 400)
+	put := func(custom string, want int) {
+		t.Helper()
+		send(http.MethodPut, "/ipam/subnets/"+child, fmt.Sprintf(`{"section_id":%q,"threshold":90,"client_id":%q,"custom":%s}`, section, client, custom), want)
+	}
+	put(`{}`, 400) // The circuit is required.
+	put(fmt.Sprintf(`{%q:"C1",%q:"fast"}`, circuit, speed), 400)
+	put(fmt.Sprintf(`{%q:"C1",%q:"Bronze"}`, circuit, tier), 400)
+	put(fmt.Sprintf(`{%q:"C1",%q:"soon"}`, circuit, until), 400)
+	put(fmt.Sprintf(`{%q:"C1",%q:"javascript:alert(1)"}`, circuit, doc), 400)
+	put(fmt.Sprintf(`{%q:"C1",%q:"1000",%q:"Gold",%q:"2027-01-31",%q:"https://example.com/c1","00000000-0000-4000-8000-000000000001":"dropped"}`, circuit, speed, tier, until, doc), 204)
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Custom[circuit] != "C1" || c.Custom[tier] != "Gold" || len(c.Custom) != 5 {
+		t.Fatalf("custom: %+v", c.Custom)
+	}
+	send(http.MethodDelete, "/ipam/fields/"+circuit, "", 204)
+
+	// Resizing: it must still hold its addresses, and growing takes in what's now inside.
+	resize := func(cidr string, want int) {
+		t.Helper()
+		send(http.MethodPut, "/ipam/subnets/"+child, fmt.Sprintf(`{"cidr":%q,"section_id":%q,"threshold":90}`, cidr, section), want)
+	}
+	resize("10.40.0.64/28", 204)
+	resize("10.40.0.128/28", 400) // Its addresses would be outside.
+	resize("10.40.0.0/26", 400)
+	resize("10.40.0.0/24", 400) // That range already exists.
+	resize("10.40.0.64/26", 204)
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.CIDR != "10.40.0.64/26" || len(c.Addresses) != 2 {
+		t.Fatalf("resized: %+v", c.Subnet)
+	}
+	// An address can be changed too, and moves to the subnet it now belongs in.
+	send(http.MethodPut, "/ipam/addresses/"+reserved, `{"state":"reserved","address":"10.40.0.70"}`, 204)
+	send(http.MethodPut, "/ipam/addresses/"+reserved, `{"state":"reserved","address":"10.40.1.1"}`, 400)
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Addresses[1].Address != "10.40.0.70" {
+		t.Fatalf("changed address: %+v", c.Addresses)
+	}
+
+	// Bulk: many at once.
+	ids := []string{reserved, c.Addresses[0].ID}
+	body, _ := json.Marshal(ipam.BulkChange{IDs: ids, Set: map[string]string{"client_id": other, "vlan_id": vlan, "state": "dhcp"}})
+	if reply := send(http.MethodPost, "/ipam/addresses/bulk", string(body), 200); !strings.Contains(reply, `"changed":2`) {
+		t.Fatalf("bulk: %s", reply)
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Addresses[0].ClientName != "Bravo" || c.Addresses[0].State != "dhcp" || c.Addresses[1].ClientName != "Bravo" {
+		t.Fatalf("after bulk: %+v", c.Addresses)
+	}
+	body, _ = json.Marshal(ipam.BulkChange{IDs: ids, Set: map[string]string{"client_id": ""}})
+	send(http.MethodPost, "/ipam/addresses/bulk", string(body), 200)
+	send(http.MethodPost, "/ipam/addresses/bulk", `{"ids":["not-an-id"],"set":{"state":"dhcp"}}`, 400)
+	body, _ = json.Marshal(ipam.BulkChange{IDs: ids, Set: map[string]string{"state": "broken"}})
+	send(http.MethodPost, "/ipam/addresses/bulk", string(body), 400)
+	body, _ = json.Marshal(ipam.BulkChange{IDs: ids})
+	send(http.MethodPost, "/ipam/addresses/bulk", string(body), 400)
+	body, _ = json.Marshal(ipam.BulkChange{IDs: ids, Delete: true})
+	if reply := send(http.MethodPost, "/ipam/addresses/bulk", string(body), 200); !strings.Contains(reply, `"changed":2`) {
+		t.Fatalf("bulk delete: %s", reply)
+	}
+
+	// Deleting a client leaves its subnets, unlinked.
+	send(http.MethodDelete, "/ipam/clients/"+client, "", 204)
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+child, "", 200)), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.ClientID != nil {
+		t.Fatalf("still linked: %+v", c.Subnet)
+	}
+
+	// Discovery reads clients and VLANs from real-looking port descriptions.
+	status, reply := call(t, http.MethodPost, base+"/devices", `{"host":"192.0.2.141","force":true,"snmp":{"version":"2c","community":"x"}}`, admin)
+	if status != http.StatusCreated {
+		t.Fatalf("device %d %s", status, reply)
+	}
+	device := idOf(reply)
+	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO ports (tenant_id, device_id, if_index, name, alias) VALUES
+			($1, $2, 1, 'ae10.712', 'Cust: Skrapar [1312] {internet 1G}'), ($1, $2, 2, 'irb.5', 'Tibo-ptp-BGP'), ($1, $2, 3, 'ae10.800', 'Cust: Edited [1]')`, tenant, device); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO entities (tenant_id, device_id, kind, key, name, attrs, first_seen, last_seen) VALUES
+			($1, $2, 'ip_address', 'ipv4-address:10.30.0.1', '10.30.0.1', '{"port":"ae10.712","address":"10.30.0.1","netmask":"255.255.255.252"}', now(), now()),
+			($1, $2, 'ip_address', 'ipv4-address:10.31.0.1', '10.31.0.1', '{"port":"irb.5","address":"10.31.0.1","netmask":"255.255.255.252"}', now(), now()),
+			($1, $2, 'ip_address', 'ipv4-address:10.32.0.1', '10.32.0.1', '{"port":"ae10.800","address":"10.32.0.1","netmask":"255.255.255.252"}', now(), now())`, tenant, device)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store := ipam.NewStore(pool)
+	if _, err := store.Discover(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	var list []ipam.Subnet
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets", "", 200)), &list); err != nil {
+		t.Fatal(err)
+	}
+	find := func(cidr string) ipam.Subnet {
+		t.Helper()
+		for _, n := range list {
+			if n.CIDR == cidr {
+				return n
+			}
+		}
+		t.Fatalf("no %s in %+v", cidr, list)
+		return ipam.Subnet{}
+	}
+	skrapar := find("10.30.0.0/30")
+	if skrapar.ClientName != "Skrapar" || skrapar.VLANNumber == nil || *skrapar.VLANNumber != 712 || skrapar.Description != "Cust: Skrapar [1312] {internet 1G}" {
+		t.Fatalf("discovered links: %+v", skrapar)
+	}
+	if tibo := find("10.31.0.0/30"); tibo.ClientName != "" || tibo.Description != "Tibo-ptp-BGP" {
+		t.Fatalf("named a client from no customer: %+v", tibo)
+	}
+	// Once someone edits a discovered subnet, discovery leaves it alone, even with a link cleared.
+	edited := find("10.32.0.0/30")
+	send(http.MethodPut, "/ipam/subnets/"+edited.ID, fmt.Sprintf(`{"section_id":%q,"threshold":90,"description":"Mine"}`, edited.SectionID), 204)
+	if _, err := store.Discover(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets", "", 200)), &list); err != nil {
+		t.Fatal(err)
+	}
+	if e := find("10.32.0.0/30"); e.Description != "Mine" || e.ClientID != nil || e.Source != "manual" {
+		t.Fatalf("overwrote an edit: %+v", e)
+	}
+	// A client page shows the monitored ports that mention them.
+	var skraparID string
+	for _, row := range strings.Split(send(http.MethodGet, "/ipam/clients", "", 200), `{"id":"`)[1:] {
+		if strings.Contains(row[:80], `"name":"Skrapar"`) {
+			skraparID = row[:36]
+		}
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/linked/client/"+skraparID, "", 200)), &linked); err != nil {
+		t.Fatal(err)
+	}
+	if len(linked.Ports) != 1 || linked.Ports[0].Name != "ae10.712" || linked.Ports[0].DeviceID != device {
+		t.Fatalf("ports: %+v", linked.Ports)
+	}
+
+	// Import with links, and search.
+	if out := send(http.MethodPost, "/ipam/import", `{"csv":"cidr,client,service\n10.33.0.0/24,Imported Co,MPLS\n"}`, 200); !strings.Contains(out, `"added":1`) {
+		t.Fatalf("import: %s", out)
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets", "", 200)), &list); err != nil {
+		t.Fatal(err)
+	}
+	if n := find("10.33.0.0/24"); n.ClientName != "Imported Co" || n.ServiceName != "MPLS" {
+		t.Fatalf("imported links: %+v", n)
+	}
+	if out := send(http.MethodGet, "/search?q=Skrapar", "", 200); !strings.Contains(out, "/ipam/clients/") {
+		t.Fatalf("search: %s", out)
+	}
+	if out := send(http.MethodGet, "/search?q=712", "", 200); !strings.Contains(out, "/ipam/vlans/") {
+		t.Fatalf("VLAN search: %s", out)
+	}
+
+	// A viewer reads but doesn't change, and another customer sees none of it.
+	if err := auth.CreateUser(ctx, pool, "Acme", "links-viewer", "", "viewer", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	viewer := signIn(t, srv.URL, "links-viewer", "correct horse battery")
+	for _, path := range []string{"/ipam/clients", "/ipam/services", "/ipam/fields", "/ipam/addresses/bulk"} {
+		if status, _ := call(t, http.MethodPost, base+path, `{"name":"x"}`, viewer); status != 403 {
+			t.Fatalf("viewer %s: %d", path, status)
+		}
+	}
+	if err := auth.CreateUser(ctx, pool, "Other", "links-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	stranger := signIn(t, srv.URL, "links-other", "correct horse battery")
+	if status, body := call(t, http.MethodGet, base+"/ipam/clients", "", stranger); status != 200 || strings.Contains(body, "Skrapar") {
+		t.Fatalf("other tenant clients: %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/ipam/subnets/"+primary+"/space", "", stranger); status != 404 {
+		t.Fatalf("other tenant space: %d", status)
+	}
+	if status, body := call(t, http.MethodGet, base+"/ipam/linked/client/"+skraparID, "", stranger); status != 404 && !strings.Contains(body, `"addresses":[]`) {
+		t.Fatalf("other tenant links: %d %s", status, body)
+	}
+	if status, _ := call(t, http.MethodDelete, base+"/ipam/clients/"+skraparID, "", stranger); status != 404 {
+		t.Fatalf("other tenant delete: %d", status)
+	}
+	body, _ = json.Marshal(ipam.BulkChange{IDs: []string{c.ID}, Delete: true})
+	if status, out := call(t, http.MethodPost, base+"/ipam/addresses/bulk", string(body), stranger); status != 200 || !strings.Contains(out, `"changed":0`) {
+		t.Fatalf("other tenant bulk: %d %s", status, out)
 	}
 }

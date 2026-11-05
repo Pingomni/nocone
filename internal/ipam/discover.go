@@ -183,9 +183,81 @@ func (s *Store) Discover(ctx context.Context, tenantID string) (DiscoverResult, 
 				ON CONFLICT (subnet_id, address) DO UPDATE SET seen_on = EXCLUDED.seen_on, last_seen = GREATEST(x.last_seen, EXCLUDED.last_seen),
 					mac = CASE WHEN x.mac = '' OR x.source <> 'manual' THEN EXCLUDED.mac ELSE x.mac END`, tenantID, subnet, a.addr.String(), a.mac, a.seenOn, a.at)
 		}
-		return tx.SendBatch(ctx, batch).Close()
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+			return err
+		}
+		return s.linkFromPorts(ctx, tx, tenantID)
 	})
 	return result, err
+}
+
+// linkFromPorts fills in clients, VLANs and descriptions from the interfaces addresses sit on. It only
+// touches records nobody has edited, and only what's empty, so a person's changes always stand.
+func (s *Store) linkFromPorts(ctx context.Context, tx pgx.Tx, tenantID string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT a.id::text, a.subnet_id::text, n.source = 'discovered', a.port, COALESCE(p.alias, '')
+		FROM ipam_addresses a JOIN ipam_subnets n ON n.id = a.subnet_id
+		LEFT JOIN ports p ON p.device_id = a.device_id AND p.name = a.port
+		WHERE a.device_id IS NOT NULL AND a.port <> ''`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id, subnet, port, alias string
+		open                    bool
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		err := r.Scan(&x.id, &x.subnet, &x.open, &x.port, &x.alias)
+		return x, err
+	})
+	if err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, `SELECT number, id::text FROM ipam_vlans`)
+	if err != nil {
+		return err
+	}
+	vlans := map[int]string{}
+	if err := func() error {
+		defer rows.Close()
+		for rows.Next() {
+			var number int
+			var id string
+			if err := rows.Scan(&number, &id); err != nil {
+				return err
+			}
+			vlans[number] = id
+		}
+		return rows.Err()
+	}(); err != nil {
+		return err
+	}
+	clients := map[string]string{}
+	batch := &pgx.Batch{}
+	for _, x := range list {
+		var vlan, client *string
+		if id, ok := vlans[VLANFromPort(x.port)]; ok {
+			vlan = &id
+		}
+		if name := ClientFromDescription(x.alias); name != "" {
+			id, known := clients[name]
+			if !known {
+				if err := tx.QueryRow(ctx, `INSERT INTO ipam_clients (tenant_id, name, source) VALUES ($1, $2, 'discovered') ON CONFLICT (tenant_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id::text`, tenantID, name).Scan(&id); err != nil {
+					return err
+				}
+				clients[name] = id
+			}
+			client = &id
+		}
+		batch.Queue(`UPDATE ipam_addresses SET vlan_id = COALESCE(vlan_id, $2::uuid), client_id = COALESCE(client_id, $3::uuid),
+			description = CASE WHEN description = '' THEN $4 ELSE description END WHERE id = $1 AND source <> 'manual'`, x.id, vlan, client, x.alias)
+		if x.open {
+			batch.Queue(`UPDATE ipam_subnets SET vlan_id = COALESCE(vlan_id, $2::uuid), client_id = COALESCE(client_id, $3::uuid),
+				description = CASE WHEN description = '' THEN $4 ELSE description END WHERE id = $1 AND source = 'discovered'`, x.subnet, vlan, client, x.alias)
+		}
+	}
+	return tx.SendBatch(ctx, batch).Close()
 }
 
 // Prober says whether a host answers.

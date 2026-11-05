@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,3 +190,160 @@ func CSVSafe(text string) string {
 	}
 	return text
 }
+
+// FreeBlocks divides what's free in p into the fewest subnets. Unlike FreeRanges it includes p's
+// network and broadcast addresses, because those stop being special once p is divided.
+func FreeBlocks(p netip.Prefix, used []netip.Addr, children []netip.Prefix) []netip.Prefix {
+	type span struct{ from, to *big.Int }
+	spans := make([]span, 0, len(used)+len(children))
+	for _, a := range used {
+		if p.Contains(a) {
+			n := toInt(a)
+			spans = append(spans, span{n, n})
+		}
+	}
+	for _, c := range children {
+		c = c.Masked()
+		if c.Bits() > p.Bits() && p.Overlaps(c) {
+			spans = append(spans, span{toInt(c.Addr()), toInt(lastAddr(c))})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].from.Cmp(spans[j].from) < 0 })
+	v4 := p.Addr().Is4()
+	out := []netip.Prefix{}
+	cursor := toInt(p.Addr())
+	end := toInt(lastAddr(p))
+	one := big.NewInt(1)
+	fill := func(from, to *big.Int) {
+		width := p.Addr().BitLen()
+		at := new(big.Int).Set(from)
+		for at.Cmp(to) <= 0 {
+			// The largest aligned block that starts here and still fits.
+			host := int(at.TrailingZeroBits())
+			if at.Sign() == 0 {
+				host = width
+			}
+			remaining := new(big.Int).Add(new(big.Int).Sub(to, at), one)
+			if fits := remaining.BitLen() - 1; host > fits {
+				host = fits
+			}
+			out = append(out, netip.PrefixFrom(toAddr(at, v4), width-host))
+			at.Add(at, new(big.Int).Lsh(one, uint(host)))
+		}
+	}
+	for _, s := range spans {
+		if s.from.Cmp(cursor) > 0 {
+			fill(cursor, new(big.Int).Sub(s.from, one))
+		}
+		if next := new(big.Int).Add(s.to, one); next.Cmp(cursor) > 0 {
+			cursor = next
+		}
+	}
+	if cursor.Cmp(end) <= 0 {
+		fill(cursor, end)
+	}
+	return out
+}
+
+// SpaceLevel says how many subnets of one size could still be made.
+type SpaceLevel struct {
+	Prefix int    `json:"prefix"`
+	Count  string `json:"count"`
+}
+
+// reservedEnds are the single addresses that can't be handed out while p stays one network.
+func reservedEnds(p netip.Prefix) (netip.Addr, netip.Addr, bool) {
+	if p.Addr().Is4() && p.Bits() <= 30 {
+		return p.Addr(), lastAddr(p), true
+	}
+	return netip.Addr{}, netip.Addr{}, false
+}
+
+// Levels counts the subnets available at every size from p down to a single address. A block of
+// one size also counts as two of the next, so these overlap: each row answers its own question.
+func Levels(p netip.Prefix, blocks []netip.Prefix) []SpaceLevel {
+	width := p.Addr().BitLen()
+	out := make([]SpaceLevel, 0, width-p.Bits())
+	first, last, reserved := reservedEnds(p)
+	for size := p.Bits() + 1; size <= width; size++ {
+		total := new(big.Int)
+		for _, b := range blocks {
+			if b.Bits() <= size {
+				total.Add(total, new(big.Int).Lsh(big.NewInt(1), uint(size-b.Bits())))
+			}
+		}
+		if size == width && reserved {
+			for _, b := range blocks {
+				if b.Contains(first) {
+					total.Sub(total, big.NewInt(1))
+				}
+				if b.Contains(last) {
+					total.Sub(total, big.NewInt(1))
+				}
+			}
+		}
+		out = append(out, SpaceLevel{Prefix: size, Count: total.String()})
+	}
+	return out
+}
+
+// BlocksAt lists the available subnets of one size, in order, up to limit.
+func BlocksAt(p netip.Prefix, blocks []netip.Prefix, size, limit int) []string {
+	out := []string{}
+	first, last, reserved := reservedEnds(p)
+	single := size == p.Addr().BitLen()
+	for _, b := range blocks {
+		if b.Bits() > size {
+			continue
+		}
+		step := new(big.Int).Lsh(big.NewInt(1), uint(p.Addr().BitLen()-size))
+		at := toInt(b.Addr())
+		end := toInt(lastAddr(b))
+		for at.Cmp(end) <= 0 {
+			if len(out) >= limit {
+				return out
+			}
+			addr := toAddr(at, p.Addr().Is4())
+			at = new(big.Int).Add(at, step)
+			if single && reserved && (addr == first || addr == last) {
+				continue
+			}
+			out = append(out, netip.PrefixFrom(addr, size).String())
+		}
+	}
+	return out
+}
+
+// ClientFromDescription reads a customer's name out of a port description such as
+// "Cust: Skrapar [1312] {internet 1G}" or "Customer - Acme ~123~". Anything else names nobody.
+func ClientFromDescription(text string) string {
+	match := clientPattern.FindStringSubmatch(text)
+	if match == nil {
+		return ""
+	}
+	name := clientNoise.ReplaceAllString(match[1], " ")
+	return strings.Join(strings.Fields(name), " ")
+}
+
+// VLANFromPort reads a VLAN number from an interface name such as irb.3104, vlan120, BD710, or ae10.712.
+func VLANFromPort(name string) int {
+	match := vlanNamePattern.FindStringSubmatch(name)
+	if match == nil {
+		match = vlanSuffixPattern.FindStringSubmatch(name)
+	}
+	if match == nil {
+		return 0
+	}
+	number, err := strconv.Atoi(match[1])
+	if err != nil || number < 1 || number > 4094 {
+		return 0
+	}
+	return number
+}
+
+var (
+	clientPattern     = regexp.MustCompile(`(?i)^\s*cust(?:omer)?\s*[:\-]\s*(.+)$`)
+	clientNoise       = regexp.MustCompile(`\[[^\]]*\]|\{[^}]*\}|~[^~]*~`)
+	vlanNamePattern   = regexp.MustCompile(`(?i)^(?:irb|vlan|vlanif|vl|bd|bvi)[.\-_ ]?(\d{1,4})(?:\D.*)?$`)
+	vlanSuffixPattern = regexp.MustCompile(`\.(\d{1,4})$`)
+)

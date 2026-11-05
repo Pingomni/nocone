@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -44,6 +45,21 @@ func (s *Server) ipamRoutes(r chi.Router) {
 		r.With(manage, validParam("itemID")).Put("/addresses/{itemID}", s.handleUpdateIPAMAddress)
 		r.With(manage, validParam("itemID")).Delete("/addresses/{itemID}", s.handleDeleteIPAMAddress)
 		r.With(manage).Post("/import", s.handleIPAMImport)
+		r.With(manage).Post("/addresses/bulk", s.handleIPAMBulk)
+		r.With(validParam("itemID")).Get("/subnets/{itemID}/space", s.handleIPAMSpace)
+		r.Get("/clients", s.handleIPAMClients)
+		r.With(manage).Post("/clients", s.handleSaveIPAMClient)
+		r.With(manage, validParam("itemID")).Put("/clients/{itemID}", s.handleSaveIPAMClient)
+		r.With(manage, validParam("itemID")).Delete("/clients/{itemID}", s.handleDeleteIPAMClient)
+		r.Get("/services", s.handleIPAMServices)
+		r.With(manage).Post("/services", s.handleSaveIPAMService)
+		r.With(manage, validParam("itemID")).Put("/services/{itemID}", s.handleSaveIPAMService)
+		r.With(manage, validParam("itemID")).Delete("/services/{itemID}", s.handleDeleteIPAMService)
+		r.Get("/fields", s.handleIPAMFields)
+		r.With(manage).Post("/fields", s.handleSaveIPAMField)
+		r.With(manage, validParam("itemID")).Put("/fields/{itemID}", s.handleSaveIPAMField)
+		r.With(manage, validParam("itemID")).Delete("/fields/{itemID}", s.handleDeleteIPAMField)
+		r.With(validParam("itemID")).Get("/linked/{kind}/{itemID}", s.handleIPAMLinked)
 		r.With(manage).Post("/discover", s.handleIPAMDiscover)
 	})
 }
@@ -260,4 +276,84 @@ func (s *Server) handleIPAMImport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleIPAMDiscover(w http.ResponseWriter, r *http.Request) {
 	result, err := s.ipamStore().Discover(r.Context(), userFrom(r.Context()).TenantID)
 	ipamReply(s, w, "discover addresses", result, err)
+}
+
+func (s *Server) handleIPAMBulk(w http.ResponseWriter, r *http.Request) {
+	var in ipam.BulkChange
+	if !decodeLargeJSON(w, r, &in) {
+		return
+	}
+	for _, id := range in.IDs {
+		if !uuidPattern.MatchString(id) {
+			writeError(w, http.StatusBadRequest, "Choose addresses from the list.")
+			return
+		}
+	}
+	changed, err := s.ipamStore().Bulk(r.Context(), ipamActor(r), in)
+	ipamReply(s, w, "change addresses", map[string]int{"changed": changed}, err)
+}
+
+func (s *Server) handleIPAMSpace(w http.ResponseWriter, r *http.Request) {
+	level, _ := strconv.Atoi(r.URL.Query().Get("level"))
+	space, err := s.ipamStore().GetSpace(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "itemID"), level)
+	ipamReply(s, w, "read free space", space, err)
+}
+
+func (s *Server) handleIPAMClients(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().Clients(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list clients", list, err)
+}
+
+func (s *Server) handleSaveIPAMClient(w http.ResponseWriter, r *http.Request) {
+	var in ipam.Client
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().SaveClient(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in)
+	s.ipamSaved(w, "save client", id, err)
+}
+
+func (s *Server) handleDeleteIPAMClient(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete client", s.ipamStore().DeleteClient(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMServices(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().Services(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list services", list, err)
+}
+
+func (s *Server) handleSaveIPAMService(w http.ResponseWriter, r *http.Request) {
+	var in ipam.Service
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().SaveService(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in)
+	s.ipamSaved(w, "save service", id, err)
+}
+
+func (s *Server) handleDeleteIPAMService(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete service", s.ipamStore().DeleteService(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMFields(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ipamStore().Fields(r.Context(), userFrom(r.Context()).TenantID)
+	ipamReply(s, w, "list fields", list, err)
+}
+
+func (s *Server) handleSaveIPAMField(w http.ResponseWriter, r *http.Request) {
+	var in ipam.Field
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := s.ipamStore().SaveField(r.Context(), ipamActor(r), chi.URLParam(r, "itemID"), in)
+	s.ipamSaved(w, "save field", id, err)
+}
+
+func (s *Server) handleDeleteIPAMField(w http.ResponseWriter, r *http.Request) {
+	s.ipamDone(w, "delete field", s.ipamStore().DeleteField(r.Context(), ipamActor(r), chi.URLParam(r, "itemID")))
+}
+
+func (s *Server) handleIPAMLinked(w http.ResponseWriter, r *http.Request) {
+	linked, err := s.ipamStore().LinkedTo(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "kind"), chi.URLParam(r, "itemID"))
+	ipamReply(s, w, "read links", linked, err)
 }
