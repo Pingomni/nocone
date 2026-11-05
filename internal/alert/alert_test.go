@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -255,6 +256,55 @@ func TestThresholdRulesAndStaleDataAndMaintenance(t *testing.T) {
 	f.evaluate(t, start.Add(6*time.Second))
 	if len(f.firing(t)) != 0 {
 		t.Fatal("disabled rule's alert should resolve")
+	}
+}
+
+func TestOneFailedLinkRaisesOneAlert(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.evaluate(t, start) // seeds rules
+	f.exec(t, `UPDATE alert_rules SET for_seconds = 0`)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.exec(t, `INSERT INTO ports (tenant_id, device_id, if_index, name, alias, speed_bps, admin_up, oper_up) VALUES
+		($1, $2, 1, 'ae10', 'LAG to core', 1000, true, true),
+		($1, $2, 2, 'ae10.100', 'Cust A', 1000, true, false),
+		($1, $2, 3, 'ae10.200', 'Cust B', 1000, true, false),
+		($1, $2, 4, 'xe-0/0/1', '', 1000, true, false),
+		($1, $2, 5, 'xe-0/0/1.5', 'Under an unnamed port', 1000, true, false),
+		($1, $2, 6, 'xe-0/0/2', 'Shut on purpose', 1000, false, false),
+		($1, $2, 7, 'Tunnel9', 'Over the shut port', 1000, true, false)`, f.user.TenantID, f.device.ID)
+	f.exec(t, `INSERT INTO entities (tenant_id, device_id, kind, key, attrs) VALUES ($1, $2, 'port_stack', 'port-stack:7.6', '{"child": "xe-0/0/2", "parent": "Tunnel9"}')`, f.user.TenantID, f.device.ID)
+	messages := func() string {
+		var list []string
+		for _, a := range f.firing(t) {
+			list = append(list, a.Message)
+		}
+		sort.Strings(list)
+		return strings.Join(list, " | ")
+	}
+	// With the LAG up, its sub-interfaces are faults of their own. One under a port nobody would hear
+	// about stays reported, or the fault would never be raised at all.
+	f.evaluate(t, start.Add(time.Second))
+	got := messages()
+	if !strings.Contains(got, "ae10.100 (Cust A) is down") || !strings.Contains(got, "ae10.200 (Cust B) is down") || !strings.Contains(got, "xe-0/0/1.5") {
+		t.Fatalf("before the LAG failed: %s", got)
+	}
+	if strings.Contains(got, "Tunnel9") {
+		t.Fatalf("a port over one shut on purpose should say nothing: %s", got)
+	}
+	// The LAG fails: one alert, saying how many depend on it.
+	f.exec(t, `UPDATE ports SET oper_up = false WHERE name = 'ae10'`)
+	f.evaluate(t, start.Add(2*time.Second))
+	got = messages()
+	if !strings.Contains(got, "ae10 (LAG to core) is down, with 2 interfaces on it") || strings.Contains(got, "ae10.100") || strings.Contains(got, "ae10.200") {
+		t.Fatalf("after the LAG failed: %s", got)
+	}
+	// Coming back, a sub-interface still down is reported again.
+	f.exec(t, `UPDATE ports SET oper_up = true WHERE name IN ('ae10', 'ae10.100')`)
+	f.evaluate(t, start.Add(3*time.Second))
+	got = messages()
+	if strings.Contains(got, "ae10 (") || strings.Contains(got, "ae10.100") || !strings.Contains(got, "ae10.200 (Cust B) is down") {
+		t.Fatalf("after the LAG recovered: %s", got)
 	}
 }
 

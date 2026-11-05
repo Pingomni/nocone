@@ -61,7 +61,9 @@ type Spec struct {
 	Attrs       map[string]Attr     `yaml:"attrs"`        // more fields to keep and show
 	Require     map[int][]string    `yaml:"require"`      // only rows where a column holds one of these
 	Exclude     map[int][]string    `yaml:"exclude"`      // skip rows where a column holds one of these
-	Join        []Join              `yaml:"join"`         // pull columns from a table sharing the index
+	// ExcludeMatch skips rows where a column matches one of these regular expressions.
+	ExcludeMatch map[int][]string `yaml:"exclude_match"`
+	Join         []Join           `yaml:"join"` // pull columns from a table sharing the index
 	// NameAttr names each row after one of its attributes, for columns needing a format.
 	NameAttr string `yaml:"name_attr"`
 	// ExcludeIndex skips rows where a 1-based index part holds one of these.
@@ -294,6 +296,13 @@ func (l *Library) Lint() []error {
 			}
 			if s.Table == "" && len(s.Scalar) == 0 {
 				report("%s: needs a table or scalar OIDs", where)
+			}
+			for _, patterns := range s.ExcludeMatch {
+				for _, pattern := range patterns {
+					if _, err := regexp.Compile(pattern); err != nil {
+						report("%s: exclude_match %q: %v", where, pattern, err)
+					}
+				}
 			}
 			if s.Table != "" && !oidPattern.MatchString(s.Table) {
 				report("%s: table %q is not an OID", where, s.Table)

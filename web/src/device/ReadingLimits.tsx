@@ -58,7 +58,7 @@ export function ReadingLimits({ deviceId }: { deviceId: string }) {
   return (
     <section className="panel" style={{ marginTop: 14 }}>
       <h2 className="panel-title">Sensors and limits</h2>
-      <p className="dim">Empty boxes use the calculated limit shown in grey, worked out from the first reading. Anything you enter replaces it.</p>
+      <p className="dim">Empty boxes use the calculated limit shown in grey, worked out from the first reading. Temperatures never get a limit below 60 °C for a warning and 70 °C for an alert, so equipment first read somewhere cold doesn't alert as it warms up. Anything you enter replaces it.</p>
       <div className="tbl"><table>
         <thead><tr><th>Description</th><th>Class</th><th className="num">Current</th><th>Status</th><th>Low</th><th>Low warn</th><th>High warn</th><th>High</th><th>Auto</th><th>Alerts</th><th /></tr></thead>
         <tbody>{readings.map(e => <LimitRow key={e.id} deviceId={deviceId} entity={e} />)}</tbody>

@@ -41,6 +41,9 @@ entities:
     interval: 60
     require:
       2: ["1.3.6.1.2.1.25.2.1.2", "1.3.6.1.2.1.25.2.1.3"]
+    exclude:
+      # Junos lists its process file systems as memory, one unit in size and always full.
+      5: ["0", "1"]
 
   - id: hr-storage
     kind: storage
@@ -51,6 +54,10 @@ entities:
     unit: "%"
     require:
       2: ["1.3.6.1.2.1.25.2.1.4", "1.3.6.1.2.1.25.2.1.10"]
+    exclude_match:
+      # Junos and FreeBSD list every read-only software image and device file system as a disk, and
+      # they're always 100% full. Its real disks and /tmp stay.
+      3: ["^devfs: ", "procfs[:,] ", "\\.uzip, mounted on: ", ", mounted on: /packages/", ", mounted on: /\\.mount/"]
 
   - id: ucd-diskio
     kind: diskio

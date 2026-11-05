@@ -176,6 +176,19 @@ const behindFailure = `EXISTS (
 	SELECT 1 FROM chain c JOIN devices p ON p.id = c.parent_id WHERE p.status = 'down'
 )`
 
+// portCovered is true for a port that's down because of a port beneath it, as a sub-interface is when
+// its LAG fails: one fault shouldn't send thirty alerts. The port beneath must itself be reported, or
+// be turned off on purpose, or this would hide the fault altogether. Sub-interfaces go by name as well
+// as by the stack table, because Junos stacks ae10.712 on xe-5/0/6.712 rather than on ae10.
+const portCovered = `EXISTS (
+	SELECT 1 FROM ports low
+	WHERE low.device_id = p.device_id AND low.id <> p.id AND NOT low.oper_up
+	  AND (NOT low.admin_up OR (low.alias <> '' AND NOT low.ignored))
+	  AND (low.name = split_part(p.name, '.', 1) OR low.name IN (
+		SELECT s.attrs->>'child' FROM entities s
+		WHERE s.device_id = p.device_id AND s.kind = 'port_stack' AND s.attrs->>'parent' = p.name))
+)`
+
 // findViolations returns what breaks a rule right now. Devices in maintenance are skipped. Port and
 // CPU rules skip devices that are down: their data is stale, and "Device down" already covers them.
 func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]violation, error) {
@@ -212,9 +225,12 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		query = `SELECT d.id::text, d.id::text, ` + deviceLabel + ` || ' CPU is at ' || round(d.cpu_percent::numeric, 0) || '%'
 			FROM devices d WHERE d.status = 'up' AND d.cpu_percent > $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "port_down":
-		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' (' || p.alias || ') is down'
+		query = `SELECT p.id::text, d.id::text, ` + deviceLabel + ` || ' port ' || p.name || ' (' || p.alias || ') is down' || COALESCE(', with ' || NULLIF((
+				SELECT count(*) FROM ports sub WHERE sub.device_id = p.device_id AND sub.name LIKE p.name || '.%'
+				  AND sub.admin_up AND NOT sub.oper_up AND sub.alias <> '' AND NOT sub.ignored), 0) || ' interfaces on it', '')
 			FROM ports p JOIN devices d ON d.id = p.device_id
-			WHERE d.status = 'up' AND NOT p.ignored AND p.admin_up AND NOT p.oper_up AND p.alias <> '' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+			WHERE d.status = 'up' AND NOT p.ignored AND p.admin_up AND NOT p.oper_up AND p.alias <> '' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			  AND NOT ` + portCovered
 	case "entity_state":
 		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
 			FROM entities e JOIN devices d ON d.id = e.device_id
@@ -307,8 +323,33 @@ func logViolations(ctx context.Context, tx pgx.Tx, query string, r rule, now tim
 	return out, rows.Err()
 }
 
+// coveredPorts lists the ports now reported through the port beneath them.
+func coveredPorts(ctx context.Context, tx pgx.Tx, r rule) (map[string]bool, error) {
+	covered := map[string]bool{}
+	if r.kind != "port_down" {
+		return covered, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT p.id::text FROM ports p WHERE NOT p.oper_up AND `+portCovered)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		covered[id] = true
+	}
+	return covered, rows.Err()
+}
+
 func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	violations, err := findViolations(ctx, tx, r, now)
+	if err != nil {
+		return err
+	}
+	covered, err := coveredPorts(ctx, tx, r)
 	if err != nil {
 		return err
 	}
@@ -389,7 +430,8 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 			if _, err := tx.Exec(ctx, `UPDATE alerts SET state = 'resolved', resolved_at = $2 WHERE id = $1`, o.id, now); err != nil {
 				return err
 			}
-			if r.sendRecovery && !o.ignored {
+			// A port now covered by the one beneath it hasn't recovered, so don't say it has.
+			if r.sendRecovery && !o.ignored && !covered[o.key] {
 				if err := enqueue(ctx, tx, r, o.id, "resolved"); err != nil {
 					return err
 				}

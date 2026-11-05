@@ -1301,7 +1301,7 @@ func TestSensorEventsAreLoggedAndTheBaselineStays(t *testing.T) {
 		}
 		return baseline, event, changed, logged
 	}
-	store(40) // calculated limits are then a warning at 60 and an alert at 64
+	store(40) // calculated limits are then a warning at 60 and an alert at 70
 	if baseline, event, changed, logged := read(); baseline != 40 || event != "ok" || !changed || logged != 0 {
 		t.Fatalf("first reading: %v %s %v %d", baseline, event, changed, logged)
 	}
@@ -1313,11 +1313,11 @@ func TestSensorEventsAreLoggedAndTheBaselineStays(t *testing.T) {
 	if _, event, _, logged := read(); event != "warning" || logged != 1 {
 		t.Fatalf("warning: %s %d", event, logged)
 	}
-	store(70)
+	store(75)
 	if _, event, _, logged := read(); event != "alert" || logged != 2 {
 		t.Fatalf("alert: %s %d", event, logged)
 	}
-	store(70)
+	store(75)
 	if _, _, _, logged := read(); logged != 2 {
 		t.Fatalf("no change shouldn't log again: %d", logged)
 	}

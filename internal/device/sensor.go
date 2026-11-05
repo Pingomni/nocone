@@ -47,6 +47,9 @@ func fixed(v float64) *float64 { return &v }
 // the kinds of reading where that says something about what's normal. They're never worked out from
 // the reading now, because then it could never go outside them.
 func calculatedLimits(class string, baseline float64) SensorLimits {
+	if class == "temperature" {
+		return temperatureLimits(baseline)
+	}
 	if baseline == 0 {
 		return SensorLimits{}
 	}
@@ -55,11 +58,6 @@ func calculatedLimits(class string, baseline float64) SensorLimits {
 		upper, lower = -baseline, -baseline
 	}
 	switch class {
-	case "temperature":
-		if baseline < 0 {
-			return SensorLimits{High: fixed(0)} // a negative temperature is a margin below a critical point
-		}
-		return SensorLimits{Low: fixed(0), WarnHigh: scaled(baseline, 1.5), High: scaled(baseline, 1.6)}
 	case "voltage":
 		return SensorLimits{Low: fixed(baseline - 0.15*lower), WarnLow: fixed(baseline - 0.10*lower), WarnHigh: fixed(baseline + 0.10*upper), High: fixed(baseline + 0.15*upper)}
 	case "humidity":
@@ -72,6 +70,27 @@ func calculatedLimits(class string, baseline float64) SensorLimits {
 		return SensorLimits{Low: scaled(baseline, 0.8), WarnLow: scaled(baseline, 0.85), WarnHigh: scaled(baseline, 1.5), High: scaled(baseline, 1.8)}
 	}
 	return SensorLimits{}
+}
+
+// Equipment is comfortable well above any room or outdoor air, so limits never fall below these. A
+// module first read on a cold morning would otherwise alert as soon as the sun came up: scaling
+// a reading of 2 °C by 1.6 gives a limit of 3.2 °C.
+const (
+	warmestNormalWarn  = 60.0
+	warmestNormalAlert = 70.0
+	coldestPlausible   = -40.0 // below this the sensor is broken; outdoor gear reads under zero all winter
+	marginBelow        = -20.0 // well below any first reading outdoors, so it's a margin to a critical point
+)
+
+func temperatureLimits(baseline float64) SensorLimits {
+	if baseline < marginBelow {
+		return SensorLimits{High: fixed(0)} // reaching zero is reaching the critical point
+	}
+	return SensorLimits{
+		Low:      fixed(coldestPlausible),
+		WarnHigh: fixed(max(baseline*1.5, warmestNormalWarn)),
+		High:     fixed(max(baseline*1.6, warmestNormalAlert)),
+	}
 }
 
 func first(chosen, calculated *float64) *float64 {

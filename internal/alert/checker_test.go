@@ -449,11 +449,11 @@ func TestSensorLimitsAreCalculatedFromTheFirstReading(t *testing.T) {
 		t.Fatalf("within its limits: %+v", f.firing(t))
 	}
 	// The voltage is way out, but this checker only covers temperature.
-	f.exec(t, `UPDATE entities SET value = 70 WHERE key = 'a'`)
+	f.exec(t, `UPDATE entities SET value = 75 WHERE key = 'a'`)
 	f.exec(t, `UPDATE entities SET value = 20 WHERE key = 'b'`)
 	f.evaluate(t, start.Add(2*time.Second))
 	got := f.firing(t)
-	if len(got) != 1 || !strings.Contains(got[0].Message, "Inlet") || !strings.Contains(got[0].Message, "64") {
+	if len(got) != 1 || !strings.Contains(got[0].Message, "Inlet") || !strings.Contains(got[0].Message, "70") {
 		t.Fatalf("above its calculated limit: %+v", got)
 	}
 	// Your own limit replaces the calculated one, and turning calculation off removes the rest.

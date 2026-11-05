@@ -4,8 +4,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -220,7 +222,32 @@ func allowed(s Spec, cell func(int) snmp.Var) bool {
 			return false
 		}
 	}
+	for col, patterns := range s.ExcludeMatch {
+		for _, pattern := range patterns {
+			if matches(pattern, rawText(cell(col))) {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+var compiledPatterns sync.Map
+
+// matches caches compiled patterns, since this runs for every row of every poll. Lint refuses a bad
+// pattern, and one that gets past it here excludes nothing.
+func matches(pattern, text string) bool {
+	if re, ok := compiledPatterns.Load(pattern); ok {
+		r, _ := re.(*regexp.Regexp)
+		return r != nil && r.MatchString(text)
+	}
+	r, err := regexp.Compile(pattern)
+	if err != nil {
+		compiledPatterns.Store(pattern, (*regexp.Regexp)(nil))
+		return false
+	}
+	compiledPatterns.Store(pattern, r)
+	return r.MatchString(text)
 }
 
 func contains(list []string, item string) bool {

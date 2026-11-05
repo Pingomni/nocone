@@ -131,6 +131,53 @@ func TestRunPercentAllocationAndFilter(t *testing.T) {
 	}
 }
 
+// Junos lists software images and device file systems as full disks. Real disks stay, and so does
+// a Linux RAID device, which has a similar name.
+func TestPretendDisksAreLeftOut(t *testing.T) {
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec Spec
+	for _, s := range lib.byID["generic"].Entities {
+		if s.ID == "hr-storage" {
+			spec = s
+		}
+	}
+	var vars []snmp.Var
+	names := map[string]bool{
+		"/dev/md0.uzip, mounted on: /":                  false,
+		"/dev/md8, mounted on: /packages/mnt/jsdn-i386": false,
+		"devfs: dev file system, mounted on: /dev":      false,
+		"junosprocfs, mounted on: /proc":                false,
+		"tmpfs, mounted on: /.mount/mfs":                false,
+		"/dev/ad1s1a, mounted on: /var/log":             true,
+		"/dev/md15, mounted on: /tmp":                   true,
+		"/dev/md0":                                      true,
+		"/":                                             true,
+	}
+	i := 0
+	for name := range names {
+		i++
+		vars = append(vars, intVar(fmt.Sprintf("1.3.6.1.2.1.25.2.3.1.2.%d", i), 0))
+		vars[len(vars)-1].Value = ".1.3.6.1.2.1.25.2.1.4"
+		vars = append(vars, strVar(fmt.Sprintf("1.3.6.1.2.1.25.2.3.1.3.%d", i), name), intVar(fmt.Sprintf("1.3.6.1.2.1.25.2.3.1.5.%d", i), 100), intVar(fmt.Sprintf("1.3.6.1.2.1.25.2.3.1.6.%d", i), 100))
+	}
+	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{spec.Table: vars}}, spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]bool{}
+	for _, e := range got {
+		kept[e.Name] = true
+	}
+	for name, want := range names {
+		if kept[name] != want {
+			t.Errorf("%q kept: %v, want %v", name, kept[name], want)
+		}
+	}
+}
+
 func TestRunEntitySensorExponentJoinAndState(t *testing.T) {
 	lib, err := Load()
 	if err != nil {
