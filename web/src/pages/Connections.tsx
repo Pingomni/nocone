@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Card, Meter, Status, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { bits, count, speed } from '../lib/format'
@@ -11,7 +11,7 @@ interface Connection {
   device_id: string
   device_name: string
   port_name: string
-  role: 'customer' | 'transit' | 'peering' | 'core' | 'server'
+  role: 'customer' | 'uplink' | 'exchange' | 'transit' | 'peering' | 'core' | 'server'
   name: string
   circuit: string
   note: string
@@ -26,11 +26,18 @@ interface Connection {
 
 const ROLES = [
   { key: 'customer', label: 'Customers' },
+  { key: 'uplink', label: 'Uplink', prefix: 'UPLINK:' },
+  { key: 'exchange', label: 'Exchange', prefix: 'EX:' },
   { key: 'transit', label: 'Transit' },
   { key: 'peering', label: 'Peering' },
   { key: 'core', label: 'Core links' },
   { key: 'server', label: 'Servers' },
-] as const
+] as { key: Connection['role']; label: string; prefix?: string }[]
+
+// The traffic through both a port and its sub-interface is the same traffic, so it counts once.
+function countsOnce(c: Connection, shown: Connection[]) {
+  return !shown.some(o => o.device_id === c.device_id && o.port_id !== c.port_id && c.port_name.startsWith(`${o.port_name}.`))
+}
 
 // Use is measured against what was agreed, where the description gives it, or else the port's speed.
 function portUse(c: Connection) {
@@ -46,10 +53,12 @@ function state(c: Connection) {
 export function Connections() {
   usePageTitle('Connections')
   const list = useQuery({ queryKey: ['connections'], queryFn: () => api.get<Connection[]>('/connections'), refetchInterval: 30_000 })
-  const [role, setRole] = useState<Connection['role'] | null>(null)
+  const [params] = useSearchParams()
+  const [role, setRole] = useState(params.get('role'))
   const [query, setQuery] = useState('')
   const rows = list.data ?? []
-  const available = ROLES.filter(r => rows.some(c => c.role === r.key))
+  // Uplink and Exchange stay on the list when empty, to say how to fill them.
+  const available = ROLES.filter(r => r.prefix || rows.some(c => c.role === r.key))
   const active = role && available.some(r => r.key === role) ? role : available[0]?.key
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -59,17 +68,19 @@ export function Connections() {
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [rows, active, query])
   const down = shown.filter(c => c.admin_up && !c.oper_up).length
-  const inTotal = shown.reduce((sum, c) => sum + c.in_bps, 0)
-  const outTotal = shown.reduce((sum, c) => sum + c.out_bps, 0)
+  const counted = shown.filter(c => countsOnce(c, shown))
+  const inTotal = counted.reduce((sum, c) => sum + c.in_bps, 0)
+  const outTotal = counted.reduce((sum, c) => sum + c.out_bps, 0)
+  const prefix = ROLES.find(r => r.key === active)?.prefix
   return (
     <>
-      <div className="head"><h1>Connections<span className="sub">Customers, transit, peering and core links, read from port descriptions.</span></h1></div>
+      <div className="head"><h1>Connections<span className="sub">Customers, uplinks, exchanges, transit, peering and core links, read from port descriptions.</span></h1></div>
       {list.isPending && <p role="status" className="loading">Loading…</p>}
       {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
       {list.data && rows.length === 0 && (
         <Card title="Describe your ports to fill this page">
           <p>Set a port's description on the device like this, and it appears here at its next poll:</p>
-          <pre className="config-text">Cust: Acme Corp [100M] {'{C-1042}'} (Rack 7){'\n'}Transit: Example Carrier [10G]{'\n'}Peer: City IX{'\n'}Core: Link to site B{'\n'}Server: Mail 1</pre>
+          <pre className="config-text">Cust: Acme Corp [100M] {'{C-1042}'} (Rack 7){'\n'}Uplink: Example Carrier [10G]{'\n'}EX: City IX{'\n'}Transit: Example Carrier [10G]{'\n'}Peer: City IX{'\n'}Core: Link to site B{'\n'}Server: Mail 1</pre>
           <p className="dim" style={{ marginTop: 10 }}>The role and name are all that's needed. [100M] is the agreed speed, used to work out how full it is. {'{…}'} is a circuit ID, and (…) is a note.</p>
         </Card>
       )}
@@ -87,7 +98,7 @@ export function Connections() {
             <Tile className="s4" label="Outbound now" value={bits(outTotal)} detail="All shown" />
           </div>
           <section className="panel">
-            {shown.length === 0 ? <p className="dim">Nothing matches that.</p> : (
+            {shown.length === 0 ? <p className="dim">{query.trim() || !prefix ? 'Nothing matches that.' : <>No ports yet. Start a port's description with <code>{prefix}</code> on the device, for example <code>{prefix} Example Carrier [10G]</code>, and it appears here at its next poll.</>}</p> : (
               <div className="tbl">
                 <table>
                   <thead><tr><th>Name</th><th>Status</th><th>Device and port</th><th>Circuit</th><th className="num">In</th><th className="num">Out</th><th className="num">Agreed</th><th className="num">Use</th><th /></tr></thead>

@@ -494,9 +494,9 @@ func IsPhysicalType(ifType int) bool {
 	return false
 }
 
-// PortRoles says what a port is for, from how its description starts, such as "UPLINK:: Telia 10G".
-// The two colons are what make it deliberate: a description like "Existing VLAN" must not count.
-var PortRoles = map[string]string{"uplink": `^\s*uplink\s*::`, "exchange": `^\s*ex\s*::`}
+// PortRoles says what a port is for, from how its description starts, such as "UPLINK: Telia 10G".
+// The colon is what makes it deliberate: a description like "Existing VLAN" must not count.
+var PortRoles = map[string]string{"uplink": `^\s*uplink\s*:`, "exchange": `^\s*ex\s*:`}
 
 // RoleTraffic is the traffic through every port with one role, now.
 type RoleTraffic struct {

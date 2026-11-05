@@ -118,8 +118,8 @@ export function RefreshBar({ at, every }: { at: number; every: number }) {
 }
 
 const ROLES = {
-  uplink: { title: 'Uplink traffic', prefix: 'UPLINK::' },
-  exchange: { title: 'Exchange traffic', prefix: 'EX::' },
+  uplink: { title: 'Uplink traffic', prefix: 'UPLINK:' },
+  exchange: { title: 'Exchange traffic', prefix: 'EX:' },
 } as const
 
 export type PortRole = keyof typeof ROLES
@@ -149,7 +149,7 @@ export function RoleTile({ role, total, range, className = 's6' }: { role: PortR
       <div className="tile-text">
         <div className="label">{title}</div>
         <div className="value role-value"><span><CountUp value={total.in_bps} format={bits} /><small> in</small></span><span><CountUp value={total.out_bps} format={bits} /><small> out</small></span></div>
-        <div className="delta"><Link to={`/ports?q=${encodeURIComponent(prefix)}`}>{count(total.ports)} {total.ports === 1 ? 'port' : 'ports'}</Link>{total.down > 0 && <span className="role-down">, {count(total.down)} down</span>}</div>
+        <div className="delta"><Link to={`/connections?role=${role}`}>{count(total.ports)} {total.ports === 1 ? 'port' : 'ports'}</Link>{total.down > 0 && <span className="role-down">, {count(total.down)} down</span>}</div>
       </div>
       <div className="tile-visual"><TrafficSpark data={history.data} /></div>
     </section>

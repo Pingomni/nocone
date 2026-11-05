@@ -1469,7 +1469,7 @@ func TestRoutedVLANInterfacesAreFoundAndNotPhysical(t *testing.T) {
 	}
 }
 
-// A description starting UPLINK:: or EX:: says what a port is for, and nothing else does.
+// A description starting UPLINK: or EX: says what a port is for, and nothing else does.
 func TestUplinkAndExchangeTraffic(t *testing.T) {
 	pool, store, box, user := setup(t)
 	ctx := context.Background()
@@ -1483,9 +1483,9 @@ func TestUplinkAndExchangeTraffic(t *testing.T) {
 	}
 	job := Job{ID: d.ID, TenantID: user.TenantID}
 	if err := p.store(ctx, job, DeviceData{SysName: "r", UptimeSec: 1000, Ports: []PortData{
-		port(1, "xe-0/0/1", "UPLINK:: Telia 10G", true), port(2, "xe-0/0/1.100", "UPLINK:: Telia customer VLAN", true), // The same traffic, so once.
-		port(3, "xe-0/0/2", "uplink :: HE", false), port(4, "xe-0/0/3", "EX:: ANIX", true), port(5, "xe-0/0/4", " ex::RIPE", true),
-		port(6, "xe-0/0/5", "Existing management VLAN 10", true), port(7, "xe-0/0/6", "EX customer", true), port(8, "xe-0/0/7", "Uplink to rack 24", true), port(9, "xe-0/0/8", "Cust: UPLINK:: nope", true),
+		port(1, "xe-0/0/1", "UPLINK: Telia 10G", true), port(2, "xe-0/0/1.100", "UPLINK: Telia customer VLAN", true), // The same traffic, so once.
+		port(3, "xe-0/0/2", "uplink : HE", false), port(4, "xe-0/0/3", "EX: ANIX", true), port(5, "xe-0/0/4", " ex::RIPE", true),
+		port(6, "xe-0/0/5", "Existing management VLAN 10", true), port(7, "xe-0/0/6", "EX customer", true), port(8, "xe-0/0/7", "Uplink to rack 24", true), port(9, "xe-0/0/8", "Cust: UPLINK: nope", true),
 	}}, time.Now(), 1); err != nil {
 		t.Fatal(err)
 	}

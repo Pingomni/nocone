@@ -156,7 +156,7 @@ paths:
   /collector-sites:
     get: {summary: "Remote sites that have a collector", responses: {'200': {description: Success}}}
   /overview/role-traffic:
-    get: {summary: "Traffic through ports described UPLINK:: or EX::. role is uplink or exchange", responses: {'200': {description: Success}}}
+    get: {summary: "Traffic through ports described UPLINK: or EX:. role is uplink or exchange", responses: {'200': {description: Success}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}

@@ -393,7 +393,7 @@ func (s *Server) handleAlertBuckets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, buckets)
 }
 
-// handleRoleTraffic graphs the ports described UPLINK:: or EX::, added together.
+// handleRoleTraffic graphs the ports described UPLINK: or EX:, added together.
 func (s *Server) handleRoleTraffic(w http.ResponseWriter, r *http.Request) {
 	start, end, step, rate, ok := window(r)
 	if !ok {

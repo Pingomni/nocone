@@ -44,12 +44,13 @@ type Description struct {
 var (
 	descriptionRoles = map[string]string{
 		"cust": "customer", "customer": "customer",
+		"uplink": "uplink", "ex": "exchange",
 		"transit": "transit", "upstream": "transit",
 		"peer": "peering", "peering": "peering", "ix": "peering",
 		"core": "core", "link": "core", "backbone": "core",
 		"server": "server", "srv": "server",
 	}
-	descriptionPrefix = regexp.MustCompile(`(?i)^\s*([a-z]+)\s*:[\s_]*(.*)$`)
+	descriptionPrefix = regexp.MustCompile(`(?i)^\s*([a-z]+)\s*:+[\s_]*(.*)$`)
 	descriptionTag    = regexp.MustCompile(`\[([^\]]*)\]`)
 	descriptionCircut = regexp.MustCompile(`\{([^}]*)\}`)
 	descriptionNote   = regexp.MustCompile(`\(([^)]*)\)`)

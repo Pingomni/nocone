@@ -572,7 +572,7 @@ type Overview struct {
 	BusiestPorts      []Port       `json:"busiest_ports"`
 	Events            []Event      `json:"events"`
 	Devices           []LiveDevice `json:"devices"`
-	// Uplink and Exchange add up the ports described UPLINK:: and EX::.
+	// Uplink and Exchange add up the ports described UPLINK: and EX:.
 	Uplink   RoleTraffic `json:"uplink"`
 	Exchange RoleTraffic `json:"exchange"`
 }
