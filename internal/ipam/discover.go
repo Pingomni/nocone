@@ -449,6 +449,11 @@ func (s *Store) once(ctx context.Context, probe Prober) error {
 			slog.Error("discover addresses", "tenant", tenant, "error", err)
 		}
 	}
+	for _, tenant := range tenants {
+		if _, err := s.CheckDNS(ctx, tenant, "", "", net.DefaultResolver, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Error("check DNS names", "tenant", tenant, "error", err)
+		}
+	}
 	for _, d := range scans {
 		prefix, err := s.StartScan(ctx, d.tenant, d.id)
 		if err != nil {

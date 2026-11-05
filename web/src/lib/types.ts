@@ -193,6 +193,9 @@ export interface IpamAddress {
   vrf_id: string | null
   vrf_name: string
   custom: Record<string, string> | null
+  dns_name: string
+  dns_status: '' | 'match' | 'mismatch' | 'no_forward' | 'none'
+  dns_checked_at: string | null
 }
 export interface IpamSubnetDetail extends IpamSubnet {
   addresses: IpamAddress[]
@@ -204,6 +207,21 @@ export interface IpamSubnetDetail extends IpamSubnet {
 export interface IpamSpace { levels: { prefix: number; count: string }[]; blocks: string[]; level: number; list: string[] }
 export interface IpamLinkedPort { id: string; device_id: string; device_name: string; name: string; alias: string; admin_up: boolean; oper_up: boolean; in_bps: number; out_bps: number }
 export interface IpamLinked { subnets: IpamSubnet[]; addresses: IpamAddress[]; vlans: IpamVLAN[]; ports: IpamLinkedPort[] }
+export interface IpamLookup {
+  query: string
+  kind: 'address' | 'name'
+  server: string
+  took_ms: number
+  status: '' | 'match' | 'mismatch' | 'no_forward' | 'none'
+  names: { name: string; addresses: string[]; matches: boolean }[]
+  a: string[]
+  aaaa: string[]
+  cname: string
+  mx: { host: string; preference: number }[]
+  ns: string[]
+  txt: string[]
+  error: string
+}
 export interface IpamChange { at: string; actor: string; action: string; target: string }
 export interface IpamImportResult { added: number; skipped: number; errors: string[] }
 

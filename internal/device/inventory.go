@@ -277,7 +277,7 @@ func (s *Store) Search(ctx context.Context, tenantID, query string) ([]SearchRes
 			 FROM ipam_subnets n WHERE n.cidr::text ILIKE $1 OR n.description ILIKE $1 OR n.location ILIKE $1 LIMIT 20)
 			UNION ALL
 			(SELECT 'address plan', host(a.address), concat_ws(' ', NULLIF(a.hostname, ''), NULLIF(a.description, ''), NULLIF(a.owner, ''), NULLIF(a.mac, '')), '', '/ipam/subnets/' || a.subnet_id::text
-			 FROM ipam_addresses a WHERE host(a.address) ILIKE $1 OR a.hostname ILIKE $1 OR a.description ILIKE $1 OR a.owner ILIKE $1 OR a.mac ILIKE $1 OR a.custom::text ILIKE $1 LIMIT 30)
+			 FROM ipam_addresses a WHERE host(a.address) ILIKE $1 OR a.hostname ILIKE $1 OR a.description ILIKE $1 OR a.owner ILIKE $1 OR a.mac ILIKE $1 OR a.dns_name ILIKE $1 OR a.custom::text ILIKE $1 LIMIT 30)
 			UNION ALL
 			(SELECT 'client', c.name, concat_ws(' ', NULLIF(c.contact, ''), NULLIF(c.email, ''), NULLIF(c.phone, '')), '', '/ipam/clients/' || c.id::text
 			 FROM ipam_clients c WHERE c.name ILIKE $1 OR c.contact ILIKE $1 OR c.email ILIKE $1 OR c.phone ILIKE $1 OR c.notes ILIKE $1 OR c.custom::text ILIKE $1 LIMIT 20)

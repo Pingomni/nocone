@@ -18,7 +18,7 @@ import { Users } from './pages/Users'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { CheckerDetail, CheckerEditor } from './pages/AlertCheckers'
 import { BillDetail, BillForm, Bills } from './pages/Bills'
-import { IpamCalculator, IpamClientPage, IpamClients, IpamFields, IpamImport, IpamServicePage, IpamServices, IpamSubnetPage, IpamSubnets, IpamVlanPage, IpamVlans, IpamVrfPage, IpamVrfs } from './pages/Ipam'
+import { IpamCalculator, IpamClientPage, IpamClients, IpamDns, IpamFields, IpamImport, IpamServicePage, IpamServices, IpamSubnetPage, IpamSubnets, IpamVlanPage, IpamVlans, IpamVrfPage, IpamVrfs } from './pages/Ipam'
 import { Problems } from './pages/Problems'
 import { PortDetail } from './pages/PortDetail'
 import { Devices } from './pages/Devices'
@@ -97,6 +97,7 @@ export default function App() {
         <Route path="/ipam/vlans" element={<IpamVlans canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/vrfs" element={<IpamVrfs canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/calculator" element={<IpamCalculator />} />
+        <Route path="/ipam/dns" element={<IpamDns canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/vlans/:id" element={<IpamVlanPage canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/vrfs/:id" element={<IpamVrfPage canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/clients" element={<IpamClients canWrite={can('ipam.manage')} />} />

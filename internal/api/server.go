@@ -51,7 +51,9 @@ const (
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
 	// ipamProbe replaces the real ping when testing subnet scans.
-	ipamProbe     ipam.Prober
+	ipamProbe ipam.Prober
+	// ipamResolver replaces real DNS when testing lookups.
+	ipamResolver  ipam.Resolver
 	auth          *auth.Service
 	devices       *device.Store
 	metrics       *metrics.Client

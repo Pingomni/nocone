@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Calculator, ChevronDown, ChevronRight, Download, FileUp, Layers, ListPlus, Network, Pencil, Plus, Radar, Search, SlidersHorizontal, Trash2, Users, Waypoints } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { Boxes, Calculator, Check, ChevronDown, ChevronRight, Download, FileUp, Layers, ListPlus, Network, Pencil, Plus, Radar, Search, SearchCheck, SlidersHorizontal, Trash2, Users, Waypoints } from 'lucide-react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Confirm, Meter, PortStatus, Status, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
 import { calculate, hostsOf, parseIPv4, parseIPv6, split } from '../lib/ipcalc'
-import type { IpamAddress, IpamChange, IpamClient, IpamField, IpamImportResult, IpamLinked, IpamSection, IpamService, IpamSpace, IpamSubnet, IpamSubnetDetail, IpamVLAN, IpamVRF, Port } from '../lib/types'
+import type { IpamAddress, IpamChange, IpamClient, IpamField, IpamImportResult, IpamLinked, IpamLookup, IpamSection, IpamService, IpamSpace, IpamSubnet, IpamSubnetDetail, IpamVLAN, IpamVRF, Port } from '../lib/types'
 
 const STATES = [['active', 'In use'], ['reserved', 'Reserved'], ['dhcp', 'DHCP'], ['offline', 'Offline']] as const
 const stateLabel = (state: string) => STATES.find(([key]) => key === state)?.[1] ?? state
@@ -33,6 +33,7 @@ function Tabs({ active }: { active: string }) {
     { to: '/ipam/vlans', key: 'vlans', label: 'VLANs', icon: Layers },
     { to: '/ipam/vrfs', key: 'vrfs', label: 'VRFs', icon: Waypoints },
     { to: '/ipam/calculator', key: 'calculator', label: 'Calculator', icon: Calculator },
+    { to: '/ipam/dns', key: 'dns', label: 'DNS lookup', icon: SearchCheck },
     { to: '/ipam/import', key: 'import', label: 'Import', icon: FileUp },
     { to: '/ipam/fields', key: 'fields', label: 'Custom fields', icon: SlidersHorizontal },
   ]
@@ -344,6 +345,7 @@ function AddressForm({ subnet, address, startAddress, onClose }: { subnet: IpamS
     mutationFn: () => api.delete(`/ipam/addresses/${address?.id}`),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose() },
   })
+  const lookup = useLookup()
   const follows = (name: string) => `Same as the subnet${name ? ` (${name})` : ''}`
   return (
     <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
@@ -367,6 +369,11 @@ function AddressForm({ subnet, address, startAddress, onClose }: { subnet: IpamS
         <button className="btn primary" disabled={save.isPending}>Save</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         {address && <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate()}><Trash2 size={14} aria-hidden="true" /> Delete</button>}
+      </div>
+      <div className="ipam-form-lookup">
+        <button type="button" className="btn small" disabled={!text.trim() || lookup.isPending} onClick={() => lookup.mutate({ query: text.trim() })}><SearchCheck size={13} aria-hidden="true" /> {lookup.isPending ? 'Looking up…' : `nslookup ${text.trim()}`}</button>
+        {lookup.isError && <div className="notice" role="alert">{errorText(lookup.error)}</div>}
+        {lookup.data && <LookupResult result={lookup.data} onUseName={name => setHostname(name)} />}
       </div>
       {address?.source === 'discovered' && <p className="dim">If a device still reports this address, NOCOne will add it back after you delete it.</p>}
     </form>
@@ -524,18 +531,111 @@ function BulkBar({ selected, onDone }: { selected: string[]; onDone: () => void 
   )
 }
 
+const DNS_LABELS = {
+  match: 'Name and address agree',
+  mismatch: 'Name points to a different address',
+  no_forward: 'Name has no address',
+  none: 'No DNS name',
+} as const
+
+function DnsBadge({ address }: { address: IpamAddress }) {
+  if (!address.dns_status) return <span className="dim">Not checked</span>
+  const label = DNS_LABELS[address.dns_status]
+  if (address.dns_status === 'none') return <span className="dim" title={label}>No name</span>
+  return <span className="ipam-dns"><Status kind={address.dns_status === 'match' ? 'good' : 'warning'}><span className="sr-label">{label}</span></Status><span title={label}>{address.dns_name}</span></span>
+}
+
+// What DNS says about one IP or name, as nslookup would show it.
+function LookupResult({ result, onUseName }: { result: IpamLookup; onUseName?: (name: string) => void }) {
+  const list = (label: string, values: string[]) => values.length > 0 && <div key={label}><dt>{label}</dt><dd className="mono">{values.map(v => <span key={v}>{v}</span>)}</dd></div>
+  const nothing = !result.error && (result.kind === 'address' ? result.names.length === 0 : result.a.length + result.aaaa.length + result.mx.length + result.ns.length + result.txt.length === 0 && !result.cname)
+  return (
+    <div className="ipam-lookup-result" role="status">
+      <p className="dim">{result.query} · {result.server ? `Server ${result.server}` : 'This server\'s DNS'} · {count(result.took_ms)} ms</p>
+      {result.error && <div className="notice" role="alert">{result.error}</div>}
+      {nothing && <p><strong>{result.kind === 'address' ? 'No DNS name for this address.' : 'No records found for this name.'}</strong></p>}
+      {result.kind === 'address' && result.names.map(n => (
+        <div className="ipam-lookup-name" key={n.name}>
+          <Status kind={n.matches ? 'good' : 'warning'}><span className="sr-label">{n.matches ? 'Agrees' : 'Disagrees'}</span></Status>
+          <div>
+            <strong className="mono">{n.name}</strong>
+            <p className="dim">{n.matches ? `Points back to this address${n.addresses.length > 1 ? `, and to ${n.addresses.filter(a => a !== result.query).join(', ')}` : ''}.` : n.addresses.length ? `Points to ${n.addresses.join(', ')}, not this address.` : 'This name has no address of its own.'}</p>
+          </div>
+          {onUseName && <button type="button" className="btn small" onClick={() => onUseName(n.name)}><Check size={13} aria-hidden="true" /> Use as hostname</button>}
+        </div>
+      ))}
+      {result.kind === 'name' && (
+        <dl className="ipam-lookup-records">
+          {result.cname && <div><dt>Canonical name</dt><dd className="mono"><span>{result.cname}</span></dd></div>}
+          {list('IPv4 (A)', result.a)}
+          {list('IPv6 (AAAA)', result.aaaa)}
+          {list('Mail (MX)', result.mx.map(m => `${m.preference} ${m.host}`))}
+          {list('Name servers (NS)', result.ns)}
+          {list('Text (TXT)', result.txt)}
+        </dl>
+      )}
+    </div>
+  )
+}
+
+function useLookup() {
+  return useMutation({
+    mutationFn: ({ query, server }: { query: string; server?: string }) => {
+      const params = new URLSearchParams({ q: query })
+      if (server) params.set('server', server)
+      return api.get<IpamLookup>(`/ipam/lookup?${params}`)
+    },
+  })
+}
+
+// Looks up one recorded address where it's listed, and saves the answer for the table.
+function AddressLookup({ address, canWrite }: { address: IpamAddress; canWrite: boolean }) {
+  const queryClient = useQueryClient()
+  const [ran, setRan] = useState<IpamLookup | null>(null)
+  const lookup = useQuery({
+    queryKey: ['ipam-lookup', address.id],
+    queryFn: async () => {
+      const result = await api.get<IpamLookup>(`/ipam/lookup?q=${encodeURIComponent(address.address)}`)
+      setRan(result)
+      if (canWrite) {
+        await api.post(`/ipam/addresses/${address.id}/dns`)
+        queryClient.invalidateQueries({ queryKey: ['ipam', 'subnet'] })
+      }
+      return result
+    },
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const useName = useMutation({
+    mutationFn: (name: string) => api.put(`/ipam/addresses/${address.id}`, { address: address.address, state: address.state, hostname: name, description: address.description, owner: address.owner, mac: address.mac, client_id: address.client_id, service_id: address.service_id, vlan_id: address.vlan_id, vrf_id: address.vrf_id, custom: address.custom ?? {} }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ipam'] }),
+  })
+  if (lookup.isError) return <div className="notice" role="alert">{errorText(lookup.error)}</div>
+  if (!ran) return <p role="status" className="dim">Looking up {address.address}…</p>
+  return (
+    <>
+      {useName.isError && <div className="notice" role="alert">{errorText(useName.error)}</div>}
+      <LookupResult result={ran} onUseName={canWrite && ran.names.length > 0 ? name => useName.mutate(name) : undefined} />
+    </>
+  )
+}
+
 function AddressRows({ addresses, canWrite, selected, onToggle, onEdit, showSubnet }: { addresses: IpamAddress[]; canWrite: boolean; selected?: Set<string>; onToggle?: (id: string) => void; onEdit?: (a: IpamAddress) => void; showSubnet?: boolean }) {
+  const [looking, setLooking] = useState('')
   return (
     <div className="tbl"><table>
-      <thead><tr>{selected && <th className="ipam-select"><span className="sr-label">Select</span></th>}<th>Address</th>{showSubnet && <th>Subnet</th>}<th>State</th><th>Hostname</th><th>Client</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th>MAC</th><th>On device</th><th>Last seen</th></tr></thead>
+      <thead><tr>{selected && <th className="ipam-select"><span className="sr-label">Select</span></th>}<th>Address</th>{showSubnet && <th>Subnet</th>}<th>State</th><th>Hostname</th><th>DNS name</th><th>Client</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th>MAC</th><th>On device</th><th>Last seen</th><th><span className="sr-label">nslookup</span></th></tr></thead>
       <tbody>
         {addresses.map(a => (
-          <tr key={a.id}>
+          <Fragment key={a.id}>
+          <tr>
             {selected && <td className="ipam-select"><input type="checkbox" aria-label={`Select ${a.address}`} checked={selected.has(a.id)} onChange={() => onToggle?.(a.id)} /></td>}
             <td className="mono nw">{canWrite && onEdit ? <button type="button" className="ipam-link" onClick={() => onEdit(a)}>{a.address}</button> : <Link to={`/ipam/subnets/${a.subnet_id}`}>{a.address}</Link>}</td>
             {showSubnet && <td className="mono nw"><Link to={`/ipam/subnets/${a.subnet_id}`}>{a.subnet_cidr}</Link></td>}
             <td className="nw"><Status kind={a.state === 'active' ? 'good' : a.state === 'offline' ? 'off' : 'warning'}>{stateLabel(a.state)}</Status></td>
             <td>{a.hostname || <span className="dim">–</span>}</td>
+            <td className="nw"><DnsBadge address={a} /></td>
             <td className="nw">{a.client_name || <span className="dim">–</span>}</td>
             <td className="nw">{a.service_name || <span className="dim">–</span>}</td>
             <td className="nw">{a.vlan_number ?? <span className="dim">–</span>}</td>
@@ -544,7 +644,10 @@ function AddressRows({ addresses, canWrite, selected, onToggle, onEdit, showSubn
             <td className="mono nw dim">{a.mac || '–'}</td>
             <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : (a.seen_on ? <span className="dim">Seen on {a.seen_on}</span> : <span className="dim">–</span>)}{a.device_id && a.port && <span className="dim"> {a.port}</span>}</td>
             <td className="dim nw">{a.last_seen ? ago(a.last_seen) : 'Never'}</td>
+            <td className="nw"><button type="button" className="btn small" aria-expanded={looking === a.id} aria-label={`nslookup ${a.address}`} onClick={() => setLooking(looking === a.id ? '' : a.id)}><SearchCheck size={13} aria-hidden="true" /> nslookup</button></td>
           </tr>
+          {looking === a.id && <tr className="ipam-lookup-row"><td colSpan={15}><AddressLookup address={a} canWrite={canWrite} /></td></tr>}
+          </Fragment>
         ))}
       </tbody>
     </table></div>
@@ -576,11 +679,12 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
     onSuccess: reply => { setGiven(reply.address); queryClient.invalidateQueries({ queryKey: ['ipam'] }) },
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/ipam/subnets/${id}`), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); navigate('/ipam') } })
+  const lookupAll = useMutation({ mutationFn: () => api.post<{ checked: number }>(`/ipam/subnets/${id}/dns`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['ipam'] }) })
   if (detail.isPending) return <p role="status">Loading…</p>
   if (detail.isError) return <div className="notice" role="alert">{detail.error.message}</div>
   const d = detail.data
   const needle = filter.trim().toLowerCase()
-  const addresses = d.addresses.filter(a => !needle || [a.address, a.hostname, a.description, a.owner, a.mac, a.device_name, a.port, a.seen_on, a.client_name, a.service_name, a.vrf_name, String(a.vlan_number ?? '')].some(v => v.toLowerCase().includes(needle)))
+  const addresses = d.addresses.filter(a => !needle || [a.address, a.hostname, a.dns_name, a.description, a.owner, a.mac, a.device_name, a.port, a.seen_on, a.client_name, a.service_name, a.vrf_name, String(a.vlan_number ?? '')].some(v => v.toLowerCase().includes(needle)))
   const pick = (address: string) => {
     if (!canWrite) return
     const known = d.addresses.find(a => a.address === address)
@@ -640,9 +744,12 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
           <div className="ipam-buttons">
             <label><span className="sr-label">Filter addresses</span><input className="input" type="search" placeholder="Filter…" value={filter} onChange={e => setFilter(e.target.value)} /></label>
             {canWrite && addresses.length > 0 && <button type="button" className="btn small" onClick={() => setSelected(selected.size === addresses.length ? new Set() : new Set(addresses.map(a => a.id)))}>{selected.size === addresses.length ? 'Select none' : 'Select all'}</button>}
+            {canWrite && d.addresses.length > 0 && <button type="button" className="btn small" disabled={lookupAll.isPending} onClick={() => lookupAll.mutate()}><SearchCheck size={13} aria-hidden="true" /> {lookupAll.isPending ? 'Looking up…' : 'nslookup all'}</button>}
             {canWrite && <button type="button" className="btn small" onClick={() => setPicking({ start: d.next_free })}><Plus size={13} aria-hidden="true" /> Record address</button>}
           </div>
         </div>
+        {lookupAll.isError && <div className="notice" role="alert">{errorText(lookupAll.error)}</div>}
+        {lookupAll.data && <p className="problem-result" role="status">Looked up {count(lookupAll.data.checked)} of {count(d.addresses.length)} addresses.{lookupAll.data.checked < d.addresses.length ? ' The DNS server didn\'t answer for the rest, so what was saved for them is unchanged.' : ''}</p>}
         {canWrite && selected.size > 0 && <BulkBar selected={[...selected]} onDone={() => setSelected(new Set())} />}
         {d.truncated && <p className="dim">Showing the first 5,000 addresses. Export to see them all.</p>}
         {d.addresses.length === 0 ? <p className="dim">No addresses recorded directly in this subnet.</p> : <AddressRows addresses={addresses} canWrite={canWrite} selected={canWrite ? selected : undefined} onToggle={toggle} onEdit={a => setPicking({ address: a })} />}
@@ -1140,6 +1247,37 @@ export function IpamCalculator() {
           )}
         </section>
       )}
+    </>
+  )
+}
+
+export function IpamDns({ canWrite }: { canWrite: boolean }) {
+  usePageTitle('DNS lookup')
+  const [params, setParams] = useSearchParams()
+  const [query, setQuery] = useState(params.get('q') ?? '')
+  const [server, setServer] = useState(() => {
+    try { return window.localStorage.getItem('nocone-dns-server') ?? '' } catch { return '' }
+  })
+  const lookup = useLookup()
+  const run = () => {
+    const q = query.trim()
+    if (!q) return
+    setParams({ q }, { replace: true })
+    const chosen = canWrite ? server.trim() : ''
+    try { window.localStorage.setItem('nocone-dns-server', chosen) } catch { /* It's only a convenience. */ }
+    lookup.mutate({ query: q, server: chosen })
+  }
+  return (
+    <>
+      <div className="head"><h1>DNS lookup<span className="sub">nslookup for any IP address or name</span></h1></div>
+      <Tabs active="dns" />
+      <form className="card ipam-form ipam-inline" onSubmit={e => { e.preventDefault(); run() }}>
+        <Field label="IP address or name"><input className="input mono ipam-calc" required autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="192.0.2.1 or example.com" /></Field>
+        {canWrite && <Field label="DNS server (optional)"><input className="input mono" value={server} onChange={e => setServer(e.target.value)} placeholder="This server's DNS" /></Field>}
+        <button className="btn primary" disabled={lookup.isPending}><SearchCheck size={15} aria-hidden="true" /> {lookup.isPending ? 'Looking up…' : 'Look up'}</button>
+      </form>
+      {lookup.isError && <div className="notice" role="alert">{errorText(lookup.error)}</div>}
+      {lookup.data && <section className="card"><LookupResult result={lookup.data} /></section>}
     </>
   )
 }

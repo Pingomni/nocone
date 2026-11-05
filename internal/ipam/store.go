@@ -138,6 +138,9 @@ type Address struct {
 	VRFID       *string           `json:"vrf_id"`
 	VRFName     string            `json:"vrf_name"`
 	SubnetCIDR  string            `json:"subnet_cidr"`
+	DNSName     string            `json:"dns_name"`
+	DNSStatus   string            `json:"dns_status"`
+	DNSChecked  *time.Time        `json:"dns_checked_at"`
 	Custom      map[string]string `json:"custom"`
 }
 
@@ -532,7 +535,7 @@ func (s *Store) GetSubnet(ctx context.Context, tenantID, id string) (SubnetDetai
 const addressColumns = `a.id::text, a.subnet_id::text, host(a.address), a.state, a.hostname, a.description, a.owner, a.mac, a.device_id::text,
 	COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), a.port, a.seen_on, a.source, a.last_seen,
 	a.client_id::text, COALESCE(k.name, ''), a.service_id::text, COALESCE(x.name, ''), a.vlan_id::text, l.number, COALESCE(l.name, ''),
-	a.vrf_id::text, COALESCE(f.name, ''), n.cidr::text, a.custom`
+	a.vrf_id::text, COALESCE(f.name, ''), n.cidr::text, a.custom, a.dns_name, a.dns_status, a.dns_checked_at`
 
 // A link set on the address wins, and otherwise it follows its subnet.
 const addressFrom = ` FROM ipam_addresses a JOIN ipam_subnets n ON n.id = a.subnet_id LEFT JOIN devices d ON d.id = a.device_id
@@ -542,7 +545,7 @@ const addressFrom = ` FROM ipam_addresses a JOIN ipam_subnets n ON n.id = a.subn
 func scanAddress(r pgx.CollectableRow) (Address, error) {
 	var a Address
 	err := r.Scan(&a.ID, &a.SubnetID, &a.Address, &a.State, &a.Hostname, &a.Description, &a.Owner, &a.MAC, &a.DeviceID, &a.DeviceName, &a.Port, &a.SeenOn, &a.Source, &a.LastSeen,
-		&a.ClientID, &a.ClientName, &a.ServiceID, &a.ServiceName, &a.VLANID, &a.VLANNumber, &a.VLANName, &a.VRFID, &a.VRFName, &a.SubnetCIDR, &a.Custom)
+		&a.ClientID, &a.ClientName, &a.ServiceID, &a.ServiceName, &a.VLANID, &a.VLANNumber, &a.VLANName, &a.VRFID, &a.VRFName, &a.SubnetCIDR, &a.Custom, &a.DNSName, &a.DNSStatus, &a.DNSChecked)
 	return a, err
 }
 
@@ -1206,7 +1209,7 @@ func (s *Store) WriteCSV(ctx context.Context, tenantID, id string, w io.Writer) 
 		if err != nil {
 			return err
 		}
-		if err := out.Write([]string{"address", "hostname", "description", "owner", "client", "service", "vlan", "vrf", "mac", "state", "device", "port", "last_seen"}); err != nil {
+		if err := out.Write([]string{"address", "hostname", "dns_name", "description", "owner", "client", "service", "vlan", "vrf", "mac", "state", "device", "port", "last_seen"}); err != nil {
 			return err
 		}
 		for _, a := range d.Addresses {
@@ -1218,7 +1221,7 @@ func (s *Store) WriteCSV(ctx context.Context, tenantID, id string, w io.Writer) 
 			if a.VLANNumber != nil {
 				vlan = strconv.Itoa(*a.VLANNumber)
 			}
-			if err := out.Write([]string{a.Address, CSVSafe(a.Hostname), CSVSafe(a.Description), CSVSafe(a.Owner), CSVSafe(a.ClientName), CSVSafe(a.ServiceName), vlan, CSVSafe(a.VRFName), a.MAC, a.State, CSVSafe(a.DeviceName), CSVSafe(a.Port), seen}); err != nil {
+			if err := out.Write([]string{a.Address, CSVSafe(a.Hostname), CSVSafe(a.DNSName), CSVSafe(a.Description), CSVSafe(a.Owner), CSVSafe(a.ClientName), CSVSafe(a.ServiceName), vlan, CSVSafe(a.VRFName), a.MAC, a.State, CSVSafe(a.DeviceName), CSVSafe(a.Port), seen}); err != nil {
 				return err
 			}
 		}

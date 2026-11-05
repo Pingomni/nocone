@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -727,5 +728,143 @@ func TestAddressPlanLinksAndFreeSpace(t *testing.T) {
 	body, _ = json.Marshal(ipam.BulkChange{IDs: []string{c.ID}, Delete: true})
 	if status, out := call(t, http.MethodPost, base+"/ipam/addresses/bulk", string(body), stranger); status != 200 || !strings.Contains(out, `"changed":0`) {
 		t.Fatalf("other tenant bulk: %d %s", status, out)
+	}
+}
+
+type planDNS struct{ *net.Resolver }
+
+func (planDNS) LookupAddr(_ context.Context, addr string) ([]string, error) {
+	switch addr {
+	case "10.41.0.1":
+		return []string{"router.example."}, nil
+	case "10.41.0.2":
+		return []string{"elsewhere.example."}, nil
+	case "10.41.0.3":
+		return nil, &net.DNSError{Err: "timeout", IsTimeout: true}
+	}
+	return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+}
+
+func (planDNS) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	switch host {
+	case "router.example":
+		return []net.IPAddr{{IP: net.ParseIP("10.41.0.1")}}, nil
+	case "elsewhere.example":
+		return []net.IPAddr{{IP: net.ParseIP("10.41.9.9")}}, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+}
+
+func TestLookingUpAddressesInThePlan(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(s *Server, p *pgxpool.Pool) {
+		pool = p
+		s.ipamResolver = planDNS{net.DefaultResolver}
+	})
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	wipe := func() {
+		_ = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM ipam_subnets; DELETE FROM ipam_sections`)
+			return err
+		})
+	}
+	wipe()
+	t.Cleanup(wipe)
+	send := func(method, path, body string, want int) string {
+		t.Helper()
+		status, reply := call(t, method, base+path, body, admin)
+		if status != want {
+			t.Fatalf("%s %s: %d %s", method, path, status, reply)
+		}
+		return reply
+	}
+	id := func(reply string) string {
+		t.Helper()
+		var out struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(reply), &out); err != nil || out.ID == "" {
+			t.Fatalf("no id in %s", reply)
+		}
+		return out.ID
+	}
+	section := id(send(http.MethodPost, "/ipam/sections", `{"name":"S"}`, 200))
+	subnet := id(send(http.MethodPost, "/ipam/subnets", fmt.Sprintf(`{"cidr":"10.41.0.0/24","section_id":%q,"threshold":90}`, section), 200))
+	addresses := map[string]string{}
+	for _, ip := range []string{"10.41.0.1", "10.41.0.2", "10.41.0.3", "10.41.0.4"} {
+		addresses[ip] = id(send(http.MethodPost, "/ipam/addresses", fmt.Sprintf(`{"subnet_id":%q,"address":%q}`, subnet, ip), 200))
+	}
+	typed := id(send(http.MethodPost, "/ipam/addresses", fmt.Sprintf(`{"subnet_id":%q,"address":"10.41.0.5","hostname":"typed"}`, subnet), 200))
+	_ = typed
+
+	// The tool, for any address, whether it's recorded or not.
+	var result ipam.LookupResult
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/lookup?q=10.41.0.1", "", 200)), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "match" || result.Names[0].Name != "router.example" {
+		t.Fatalf("lookup: %+v", result)
+	}
+	send(http.MethodGet, "/ipam/lookup?q=not%20valid", "", 400)
+
+	// A whole subnet, saved. The one that timed out isn't marked as having no name.
+	if reply := send(http.MethodPost, "/ipam/subnets/"+subnet+"/dns", "", 200); !strings.Contains(reply, `"checked":4`) {
+		t.Fatalf("subnet: %s", reply)
+	}
+	var d ipam.SubnetDetail
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/subnets/"+subnet, "", 200)), &d); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]ipam.Address{}
+	for _, a := range d.Addresses {
+		got[a.Address] = a
+	}
+	if a := got["10.41.0.1"]; a.DNSName != "router.example" || a.DNSStatus != "match" || a.Hostname != "router.example" || a.DNSChecked == nil {
+		t.Fatalf(".1: %+v", a)
+	}
+	if a := got["10.41.0.2"]; a.DNSName != "elsewhere.example" || a.DNSStatus != "mismatch" {
+		t.Fatalf(".2: %+v", a)
+	}
+	if a := got["10.41.0.3"]; a.DNSStatus != "" || a.DNSChecked != nil {
+		t.Fatalf(".3 timed out: %+v", a)
+	}
+	if a := got["10.41.0.4"]; a.DNSStatus != "none" || a.DNSChecked == nil {
+		t.Fatalf(".4: %+v", a)
+	}
+	// Someone's hostname stays, even when DNS says otherwise or nothing.
+	if a := got["10.41.0.5"]; a.Hostname != "typed" {
+		t.Fatalf(".5: %+v", a)
+	}
+	// One address, on demand.
+	send(http.MethodPost, "/ipam/addresses/"+addresses["10.41.0.1"]+"/dns", "", 200)
+	send(http.MethodPost, "/ipam/addresses/00000000-0000-4000-8000-000000000009/dns", "", 404)
+	// Search finds a DNS name.
+	if out := send(http.MethodGet, "/search?q=elsewhere", "", 200); !strings.Contains(out, "10.41.0.2") {
+		t.Fatalf("search: %s", out)
+	}
+
+	// A viewer can look up, but not choose the server or save anything.
+	if err := auth.CreateUser(ctx, pool, "Acme", "dns-viewer", "", "viewer", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	viewer := signIn(t, srv.URL, "dns-viewer", "correct horse battery")
+	if status, _ := call(t, http.MethodGet, base+"/ipam/lookup?q=10.41.0.1", "", viewer); status != 200 {
+		t.Fatalf("viewer lookup: %d", status)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/ipam/lookup?q=10.41.0.1&server=8.8.8.8", "", viewer); status != 403 {
+		t.Fatalf("viewer server: %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, base+"/ipam/subnets/"+subnet+"/dns", "", viewer); status != 403 {
+		t.Fatalf("viewer save: %d", status)
+	}
+	// Another customer can't check someone else's addresses.
+	if err := auth.CreateUser(ctx, pool, "Other", "dns-other", "", "admin", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other := signIn(t, srv.URL, "dns-other", "correct horse battery")
+	if status, _ := call(t, http.MethodPost, base+"/ipam/addresses/"+addresses["10.41.0.1"]+"/dns", "", other); status != 404 {
+		t.Fatalf("other tenant: %d", status)
 	}
 }

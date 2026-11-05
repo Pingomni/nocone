@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -46,6 +47,9 @@ func (s *Server) ipamRoutes(r chi.Router) {
 		r.With(manage, validParam("itemID")).Delete("/addresses/{itemID}", s.handleDeleteIPAMAddress)
 		r.With(manage).Post("/import", s.handleIPAMImport)
 		r.With(manage).Post("/addresses/bulk", s.handleIPAMBulk)
+		r.Get("/lookup", s.handleIPAMLookup)
+		r.With(manage, validParam("itemID")).Post("/addresses/{itemID}/dns", s.handleIPAMAddressDNS)
+		r.With(manage, validParam("itemID")).Post("/subnets/{itemID}/dns", s.handleIPAMSubnetDNS)
 		r.With(validParam("itemID")).Get("/subnets/{itemID}/space", s.handleIPAMSpace)
 		r.Get("/clients", s.handleIPAMClients)
 		r.With(manage).Post("/clients", s.handleSaveIPAMClient)
@@ -356,4 +360,47 @@ func (s *Server) handleDeleteIPAMField(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleIPAMLinked(w http.ResponseWriter, r *http.Request) {
 	linked, err := s.ipamStore().LinkedTo(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "kind"), chi.URLParam(r, "itemID"))
 	ipamReply(s, w, "read links", linked, err)
+}
+
+func (s *Server) ipamDNS(server string) (ipam.Resolver, error) {
+	if s.ipamResolver != nil {
+		return s.ipamResolver, nil
+	}
+	return ipam.ResolverFor(server)
+}
+
+func (s *Server) handleIPAMLookup(w http.ResponseWriter, r *http.Request) {
+	server := r.URL.Query().Get("server")
+	// Choosing the server makes this one send packets where someone says, so it needs more than viewing.
+	if server != "" && !userFrom(r.Context()).Can(auth.PermIPAMManage) {
+		writeError(w, http.StatusForbidden, "Your role doesn't allow choosing a DNS server.")
+		return
+	}
+	resolver, err := s.ipamDNS(server)
+	if err != nil {
+		s.ipamError(w, "start lookup", err)
+		return
+	}
+	result, err := ipam.Lookup(r.Context(), resolver, r.URL.Query().Get("q"), server)
+	ipamReply(s, w, "look up", result, err)
+}
+
+func (s *Server) handleIPAMAddressDNS(w http.ResponseWriter, r *http.Request) {
+	resolver, err := s.ipamDNS("")
+	if err != nil {
+		s.ipamError(w, "start lookup", err)
+		return
+	}
+	checked, err := s.ipamStore().CheckDNS(r.Context(), userFrom(r.Context()).TenantID, "", chi.URLParam(r, "itemID"), resolver, time.Now())
+	ipamReply(s, w, "check DNS", map[string]int{"checked": checked}, err)
+}
+
+func (s *Server) handleIPAMSubnetDNS(w http.ResponseWriter, r *http.Request) {
+	resolver, err := s.ipamDNS("")
+	if err != nil {
+		s.ipamError(w, "start lookup", err)
+		return
+	}
+	checked, err := s.ipamStore().CheckDNS(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "itemID"), "", resolver, time.Now())
+	ipamReply(s, w, "check DNS", map[string]int{"checked": checked}, err)
 }

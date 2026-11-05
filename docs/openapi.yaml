@@ -126,6 +126,12 @@ paths:
     delete: {summary: Delete a custom field, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /ipam/linked/{kind}/{itemID}:
     get: {summary: Everything linked to one client service VLAN or VRF, responses: {'200': {description: Success}}}
+  /ipam/lookup:
+    get: {summary: "nslookup an IP address or a name. q is what to look up, and server optionally chooses a DNS server", responses: {'200': {description: Success}}}
+  /ipam/addresses/{itemID}/dns:
+    post: {summary: "Look up one recorded address now and save the answer", responses: {'200': {description: Success}}}
+  /ipam/subnets/{itemID}/dns:
+    post: {summary: "Look up a subnet's recorded addresses now and save the answers", responses: {'200': {description: Success}}}
   /dashboards:
     get: {summary: "Your dashboards, and those shared with you", responses: {'200': {description: Success}}}
     post: {summary: "Add a dashboard", responses: {'201': {description: Success}}}
