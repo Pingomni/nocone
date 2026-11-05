@@ -19,15 +19,15 @@ const whole = (n: number) => count(Math.round(n))
 const percent = (n: number) => `${n.toFixed(1)}%`
 
 const deviceParts = (o: Overview): RingPart[] => [
-  { value: o.devices_up, color: 'var(--good)', label: 'up' },
-  { value: o.devices_total - o.devices_up - o.devices_unreachable, color: 'var(--warning)', label: 'not answering or waiting' },
-  { value: o.devices_unreachable, color: 'var(--critical)', label: 'down' },
+  { value: o.devices_up, color: 'var(--good)', label: 'up', to: '/devices?status=up' },
+  { value: o.devices_total - o.devices_up - o.devices_unreachable, color: 'var(--warning)', label: 'not answering or waiting', to: '/devices?status=waiting' },
+  { value: o.devices_unreachable, color: 'var(--critical)', label: 'down', to: '/devices?status=down' },
 ]
 
 const portParts = (o: Overview): RingPart[] => [
-  { value: o.ports_up, color: 'var(--good)', label: 'up' },
-  { value: o.ports_down, color: 'var(--serious)', label: 'down' },
-  { value: o.ports_total - o.ports_up - o.ports_down, color: 'var(--neutral)', label: 'disabled' },
+  { value: o.ports_up, color: 'var(--good)', label: 'up', to: '/ports?state=up' },
+  { value: o.ports_down, color: 'var(--serious)', label: 'down', to: '/ports?state=down' },
+  { value: o.ports_total - o.ports_up - o.ports_down, color: 'var(--neutral)', label: 'disabled', to: '/ports?state=disabled' },
 ]
 
 // The answer to "is my network OK?", before any numbers.
@@ -60,13 +60,13 @@ export function HealthBanner() {
 export function DevicesTile() {
   const o = useOverview().data
   if (!o) return null
-  return <Tile className="" label="Devices up" value={<CountUp value={o.devices_up} format={whole} />} visual={<Ring parts={deviceParts(o)} />} detail={`of ${count(o.devices_total)} · ${count(o.devices_down)} down`} />
+  return <Tile className="" label="Devices up" value={<CountUp value={o.devices_up} format={whole} />} visual={<Ring parts={deviceParts(o)} />} detail={`${count(o.devices_down)} down of ${count(o.devices_total)}`} />
 }
 
 export function PortsTile() {
   const o = useOverview().data
   if (!o) return null
-  return <Tile className="" label="Ports up" value={o.ports_total ? <CountUp value={(o.ports_up / o.ports_total) * 100} format={percent} /> : '–'} visual={<Ring parts={portParts(o)} />} detail={`${count(o.ports_up)} of ${count(o.ports_total)} · ${count(o.ports_down)} down, on devices that are up`} />
+  return <Tile className="" label="Ports up" value={o.ports_total ? <CountUp value={(o.ports_up / o.ports_total) * 100} format={percent} /> : '–'} visual={<Ring parts={portParts(o)} />} detail={`${count(o.ports_down)} down of ${count(o.ports_total)}`} />
 }
 
 export function AlertsTile() {
@@ -74,7 +74,18 @@ export function AlertsTile() {
   const critical = firing.filter(a => a.severity === 'critical').length
   const serious = firing.filter(a => a.severity === 'serious').length
   const worst = critical ? 'var(--critical)' : serious ? 'var(--serious)' : 'var(--warning)'
-  return <Tile className="" label="Active alerts" value={<CountUp value={firing.length} format={whole} />} visual={<Ring pulse={firing.length ? worst : undefined} parts={firing.length ? [{ value: critical, color: 'var(--critical)', label: 'critical' }, { value: serious, color: 'var(--serious)', label: 'serious' }, { value: firing.length - critical - serious, color: 'var(--warning)', label: 'warning' }] : [{ value: 1, color: 'var(--good)', label: 'all clear' }]} />} detail={firing.length ? `${count(critical)} critical · ${count(serious)} serious · ${count(firing.length - critical - serious)} warning` : 'Nothing needs attention'} />
+  return <Tile className="" label="Active alerts" value={<CountUp value={firing.length} format={whole} />} visual={<Ring pulse={firing.length ? worst : undefined} parts={firing.length ? [{ value: critical, color: 'var(--critical)', label: 'critical', to: '/alerts?severity=critical' }, { value: serious, color: 'var(--serious)', label: 'serious', to: '/alerts?severity=serious' }, { value: firing.length - critical - serious, color: 'var(--warning)', label: 'warning', to: '/alerts?severity=warning' }] : [{ value: 1, color: 'var(--good)', label: 'all clear' }]} />} detail={firing.length ? <SeverityCounts counts={[critical, serious, firing.length - critical - serious]} /> : 'Nothing needs attention'} />
+}
+
+// Counts by severity as colored dots, short enough for a tile, with the words for screen readers.
+function SeverityCounts({ counts }: { counts: number[] }) {
+  const names = ['critical', 'serious', 'warning']
+  const words = counts.map((n, i) => `${count(n)} ${names[i]}`).join(', ')
+  return (
+    <span className="sev-counts" title={words} aria-label={words}>
+      {counts.map((n, i) => n > 0 && <span key={names[i]} className={`sev-count ${names[i]}`} aria-hidden="true"><i />{count(n)} {names[i] === 'warning' ? 'warn' : names[i] === 'critical' ? 'crit' : 'ser'}</span>)}
+    </span>
+  )
 }
 
 export function TrafficTile({ range }: { range: Range }) {
@@ -90,44 +101,33 @@ export function NetworkSummary() {
   if (!o) return null
   return (
     <div className="combo combo-2">
-      <Link className="combo-cell" to="/devices">
-        <span className="combo-text">
+      <div className="combo-cell">
+        <Link className="combo-text" to="/devices">
           <span className="label">Devices up</span>
           <span className="combo-value"><CountUp value={o.devices_up} format={whole} /></span>
-          <span className="combo-detail">of {count(o.devices_total)} · {count(o.devices_down)} down</span>
-        </span>
+          <span className="combo-detail">{count(o.devices_down)} down of {count(o.devices_total)}</span>
+        </Link>
         <span className="combo-ring"><Ring parts={deviceParts(o)} /></span>
-      </Link>
-      <Link className="combo-cell" to="/ports" title="Ports down are counted on devices that are up">
-        <span className="combo-text">
+      </div>
+      <div className="combo-cell">
+        <Link className="combo-text" to="/ports" title="Ports down are counted on devices that are up">
           <span className="label">Ports up</span>
           <span className="combo-value">{o.ports_total ? <CountUp value={(o.ports_up / o.ports_total) * 100} format={percent} /> : '–'}</span>
-          <span className="combo-detail">{count(o.ports_up)} of {count(o.ports_total)} · {count(o.ports_down)} down</span>
-        </span>
+          <span className="combo-detail">{count(o.ports_down)} down of {count(o.ports_total)}</span>
+        </Link>
         <span className="combo-ring"><Ring parts={portParts(o)} /></span>
-      </Link>
+      </div>
     </div>
   )
 }
 
-const ROLE_CELLS: Record<PortRole, { label: string; prefix: string }> = {
-  uplink: { label: 'Uplink', prefix: 'UPLINK:' },
-  exchange: { label: 'Exchange', prefix: 'EX:' },
-}
+const ROLE_LABEL: Record<PortRole, string> = { uplink: 'Uplink', exchange: 'Exchange' }
 
+// Shown only once some port's description matches, so a network without them has no empty box.
 function RoleCell({ role, total, range }: { role: PortRole; total: RoleTraffic; range: Range }) {
-  const { label, prefix } = ROLE_CELLS[role]
+  const label = ROLE_LABEL[role]
   const history = useLive<RangeResult>(['role-traffic', role, range], `/overview/role-traffic?role=${role}&range=${range}`, total.ports > 0)
-  if (total.ports === 0) {
-    return (
-      <Link className="combo-cell" to={`/connections?role=${role}`}>
-        <span className="combo-text">
-          <span className="label">{label}</span>
-          <span className="combo-detail combo-hint">No ports yet. Start a description with <code>{prefix}</code></span>
-        </span>
-      </Link>
-    )
-  }
+  if (total.ports === 0) return null
   return (
     <div className="combo-cell">
       <Link className="combo-text" to={`/connections?role=${role}`}>
@@ -164,14 +164,31 @@ export function TrafficSummary({ range }: { range: Range }) {
 /** Whether there's anything for the attention module to show. */
 export const attentionCount = (problems: Problem[], alerts: Alert[]) => problems.length + groupAlerts(alerts).length
 
+// The answer to "is my network OK?" in one line, at the top of the list that explains it.
+function AttentionSummary() {
+  const o = useOverview().data
+  const alerts = useAlerts().data ?? []
+  const problems = useProblems().data ?? []
+  if (!o) return null
+  const health = healthOf(o, problems.filter(p => !p.acked_at), alerts.filter(a => !a.acked_at && !alertSilenced(a)))
+  return (
+    <div className={`attention-summary ${health.kind}`} role="status">
+      <Status kind={health.kind}>{health.word}</Status>
+      <strong>{health.title}</strong>
+      {health.detail && <span className="dim">{health.detail}</span>}
+    </div>
+  )
+}
+
 export function AttentionModule() {
   const canAck = useContext(AckContext)
   const alerts = useAlerts().data ?? []
   const problems = useProblems().data ?? []
   const total = attentionCount(problems, alerts)
-  if (total === 0) return <p className="dim widget-empty">Nothing needs attention.</p>
+  if (total === 0) return <AttentionSummary />
   return (
     <>
+      <AttentionSummary />
       <AttentionList problems={problems} alerts={alerts} canAck={canAck} limit={6} />
       {total > 6 && <p className="widget-more"><Link className="btn small" to="/alerts">View all {count(total)}</Link></p>}
     </>

@@ -1298,3 +1298,34 @@ a.combo-text{color:inherit;text-decoration:none}
 .port-graph-history{position:absolute;top:6px;right:6px;padding:2px 4px;background:var(--surface)}
 .widget-corner{display:inline-flex;gap:6px}
 .problem-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+
+/* The attention module opens with the one-line answer to "is my network OK?". */
+.attention-summary{--tone:var(--good);display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:8px 12px;margin-bottom:10px;border-radius:8px;border-left:3px solid var(--tone);background:color-mix(in srgb,var(--tone) 9%,transparent);font-size:14px}
+.attention-summary.serious{--tone:var(--serious)}
+.attention-summary.critical{--tone:var(--critical)}
+.attention-summary .dim{font-size:13px}
+.widget-attention .widget-body:has(>.attention-summary:only-child){justify-content:center}
+.widget-attention .widget-body>.attention-summary:only-child{margin-bottom:0}
+
+/* Each part of a ring opens the list it counts. */
+.ring-link{cursor:pointer;pointer-events:stroke}
+.ring-link:hover,.ring-link:focus-visible{stroke-width:10;outline:none}
+
+/* A filter that came from a link, shown so it can be cleared. */
+.filter-chip-row{margin:0 0 10px}
+.filter-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 6px 3px 10px;border:1px solid var(--ring);border-radius:999px;background:var(--accent-wash);font-size:13px;color:var(--ink)}
+.filter-chip button{display:inline-flex;border:0;background:none;color:var(--ink2);cursor:pointer;padding:2px;border-radius:50%}
+.filter-chip button:hover{background:var(--surface);color:var(--ink)}
+
+/* Compact dashboards: smaller padding and type, so more fits on a screen. */
+.dash-screen.dense .card{padding:8px 10px;border-radius:8px}
+.dash-screen.dense .widget.bare{padding:8px 10px}
+.dash-screen.dense .card-head{margin-bottom:4px}
+.dash-screen.dense .card-head h2{font-size:13px}
+.dash-screen.dense .widget-body{font-size:12.5px}
+
+.sev-counts{display:inline-flex;gap:10px}
+.sev-count{display:inline-flex;align-items:center;gap:4px}
+.sev-count i{width:7px;height:7px;border-radius:50%;background:var(--warning)}
+.sev-count.critical i{background:var(--critical)}
+.sev-count.serious i{background:var(--serious)}

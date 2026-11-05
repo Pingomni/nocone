@@ -19,10 +19,11 @@ const ROW = 42 // A grid row and the gap below it.
 // arranges their own page chooses the sizes themselves.
 function standardLayout(attention: number, devices: number): Placed[] {
   const rows = (items: number, each: number, extra: number) => Math.max(4, Math.ceil((items * each + extra + 12) / ROW))
-  const attentionH = rows(Math.min(attention, 6), 56, attention > 6 ? 110 : 66)
+  // With nothing to show, the module is just its one-line all clear.
+  const attentionH = attention === 0 ? 2 : rows(Math.min(attention, 6), 56, (attention > 6 ? 110 : 66) + 44)
   const liveH = rows(devices, 56, 92)
   const heights: Record<string, number> = { attention: attentionH, live: liveH }
-  const shift = (y: number) => y + (y > 5 ? attentionH - 9 : 0) + (y > 23 ? liveH - 9 : 0)
+  const shift = (y: number) => y + (y > 3 ? attentionH - 9 : 0) + (y > 21 ? liveH - 9 : 0)
   return OVERVIEW_LAYOUT.map(p => ({ ...p, y: shift(p.y), h: heights[p.id] ?? p.h }))
 }
 
@@ -80,8 +81,6 @@ export function Overview({ canWrite, canAck }: { canWrite: boolean; canAck: bool
   const attention = attentionCount(problems.data ?? [], alerts.data ?? [])
   const placed = saved.data?.layout ?? standardLayout(attention, o.devices.length)
   const custom = saved.data?.layout != null
-  // While arranging, every module stays visible so that it can be moved or removed.
-  const hidden = !editing && attention === 0 ? ['attention'] : []
   function addModule(key: string) {
     const type = WIDGETS[key]
     const module: Placed = { id: crypto.randomUUID(), widget: key, ...firstFreeSpot(placed, type.w, type.h), w: type.w, h: type.h, config: {} }
@@ -120,7 +119,7 @@ export function Overview({ canWrite, canAck }: { canWrite: boolean; canAck: bool
           <RefreshContext.Provider value={15_000}>
             {placed.length === 0
               ? <div className="card empty"><h2>This page is empty</h2><button type="button" className="btn primary" onClick={() => { setEditing(true); setAdding(true) }}>Add a module</button></div>
-              : <ModuleGrid placed={placed} hidden={hidden} range={range} editing={editing} onChange={change} onSettings={setSettingsFor} />}
+              : <ModuleGrid placed={placed} range={range} editing={editing} onChange={change} onSettings={setSettingsFor} />}
           </RefreshContext.Provider>
         </AckContext.Provider>
       </div>

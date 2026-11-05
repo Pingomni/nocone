@@ -103,17 +103,18 @@ export interface Template {
 
 // The overview page, for anyone who hasn't arranged their own.
 export const OVERVIEW_LAYOUT: Placed[] = [
-  { id: 'health', widget: 'health_banner', x: 0, y: 0, w: 12, h: 2 },
-  { id: 'network', widget: 'network_summary', x: 0, y: 2, w: 4, h: 3 },
-  { id: 'alerts', widget: 'alerts_tile', x: 4, y: 2, w: 3, h: 3 },
-  { id: 'traffic-now', widget: 'traffic_summary', x: 7, y: 2, w: 5, h: 3 },
-  { id: 'attention', widget: 'attention', x: 0, y: 5, w: 12, h: 9 },
-  { id: 'traffic', widget: 'traffic', x: 0, y: 14, w: 8, h: 9, config: { title: 'Traffic, all ports', style: 'area' } },
-  { id: 'changes', widget: 'recent_changes', x: 8, y: 14, w: 4, h: 9 },
-  { id: 'live', widget: 'live_network', x: 0, y: 23, w: 12, h: 9 },
-  { id: 'raised', widget: 'alert_history', x: 0, y: 32, w: 4, h: 8 },
-  { id: 'busiest', widget: 'busiest_ports', x: 4, y: 32, w: 4, h: 8 },
-  { id: 'down', widget: 'devices_down', x: 8, y: 32, w: 4, h: 8 },
+// "What needs attention" opens with the one-line answer the health banner gave, so the banner isn't in
+// it; it's still in Add module for anyone who wants it.
+  { id: 'network', widget: 'network_summary', x: 0, y: 0, w: 4, h: 3 },
+  { id: 'alerts', widget: 'alerts_tile', x: 4, y: 0, w: 3, h: 3 },
+  { id: 'traffic-now', widget: 'traffic_summary', x: 7, y: 0, w: 5, h: 3 },
+  { id: 'attention', widget: 'attention', x: 0, y: 3, w: 12, h: 9 },
+  { id: 'traffic', widget: 'traffic', x: 0, y: 12, w: 8, h: 9, config: { title: 'Traffic, all ports', style: 'area' } },
+  { id: 'changes', widget: 'recent_changes', x: 8, y: 12, w: 4, h: 9 },
+  { id: 'live', widget: 'live_network', x: 0, y: 21, w: 12, h: 9 },
+  { id: 'raised', widget: 'alert_history', x: 0, y: 30, w: 4, h: 8 },
+  { id: 'busiest', widget: 'busiest_ports', x: 4, y: 30, w: 4, h: 8 },
+  { id: 'down', widget: 'devices_down', x: 8, y: 30, w: 4, h: 8 },
 ]
 
 // Starting points for a new dashboard.

@@ -104,7 +104,7 @@ export function AddWidget({ onAdd, onClose, title = 'Add a widget' }: { onAdd: (
 }
 
 // A page of modules: arranged by dragging and resizing while editing, and stacked on a narrow screen.
-export function ModuleGrid({ placed, hidden = [], range, editing, onChange, onSettings }: { placed: Placed[]; hidden?: string[]; range: Range; editing: boolean; onChange: (next: Placed[]) => void; onSettings: (id: string) => void }) {
+export function ModuleGrid({ placed, hidden = [], range, editing, dense, onChange, onSettings }: { placed: Placed[]; hidden?: string[]; range: Range; editing: boolean; dense?: boolean; onChange: (next: Placed[]) => void; onSettings: (id: string) => void }) {
   const { width, containerRef, mounted } = useContainerWidth()
   const narrow = width > 0 && width < 900
   const showing = placed.filter(p => !hidden.includes(p.widget))
@@ -124,7 +124,7 @@ export function ModuleGrid({ placed, hidden = [], range, editing, onChange, onSe
         <ReactGridLayout
           width={width}
           layout={layout}
-          gridConfig={{ cols: 12, rowHeight: 30, margin: [12, 12], containerPadding: [0, 0] }}
+          gridConfig={{ cols: 12, rowHeight: 30, margin: dense ? [6, 6] : [12, 12], containerPadding: [0, 0] }}
           dragConfig={{ enabled: editing && !narrow, handle: '.card-head', cancel: 'button' }}
           resizeConfig={{ enabled: editing && !narrow, handles: ['se'] }}
           onLayoutChange={moved => {

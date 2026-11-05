@@ -1,7 +1,7 @@
 import { AttentionList } from '../components/Attention'
 import { conditionSummary, entityIcon } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, CirclePlus } from 'lucide-react'
+import { CircleCheck, CirclePlus, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom'
 import { LogViewer } from '../components/LogViewer'
@@ -181,6 +181,9 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
   const me = useQuery<{ role: string } | null>({ queryKey: ['me'], enabled: false })
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'list' ? 'list' : 'grouped'
+  // The overview's alert ring links here with a severity.
+  const severity = ['critical', 'serious', 'warning'].includes(params.get('severity') ?? '') ? params.get('severity') : null
+  const keep = (next: Record<string, string>) => setParams(severity ? { ...next, severity } : next, { replace: true })
   const [type, setType] = useState('')
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number][0]>('open')
   const [hideOld, setHideOld] = useState(false)
@@ -189,6 +192,7 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
   const isOldPort = (a: Alert) => a.entity_type === 'port' && now - new Date(a.fired_at ?? a.started_at).getTime() > OLD_PORT_MS
   const hidden = hideOld ? list.filter(isOldPort).length : 0
   const byStatus = list.filter(a => {
+    if (severity && a.severity !== severity) return false
     if (hideOld && isOldPort(a)) return false
     const state = alertState(a).key
     if (status === 'all') return true
@@ -199,14 +203,14 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
   const shown = byStatus.filter(a => !type || a.entity_type === type)
   // Problems are about the same things, so they only show where they fit what's been asked for.
   const showProblems = !type && (status === 'open' || status === 'new' || status === 'all')
-  const problemList = showProblems ? (problems.data ?? []) : []
+  const problemList = showProblems ? (problems.data ?? []).filter(p => !severity || p.severity === severity) : []
   const nothing = shown.length === 0 && problemList.length === 0
   return (
     <AlertTabs title="What needs attention" sub="Problems NOCOne has worked out, and alerts, most urgent first." isAdmin={me.data?.role === 'admin'}>
       <div className="alert-filter panel">
         <div className="segmented" role="group" aria-label="Show as">
-          <button type="button" aria-pressed={view === 'grouped'} onClick={() => setParams({}, { replace: true })}>Grouped</button>
-          <button type="button" aria-pressed={view === 'list'} onClick={() => setParams({ view: 'list' }, { replace: true })}>Every alert</button>
+          <button type="button" aria-pressed={view === 'grouped'} onClick={() => keep({})}>Grouped</button>
+          <button type="button" aria-pressed={view === 'list'} onClick={() => keep({ view: 'list' })}>Every alert</button>
         </div>
         <div className="segmented" role="group" aria-label="Alert type">
           <button type="button" aria-pressed={type === ''} onClick={() => setType('')}>All <small>{byStatus.length}</small></button>
@@ -216,6 +220,7 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
           })}
         </div>
         <label className="ipam-check attention-hide" title="Ports that have been down for over a week are often not news."><input type="checkbox" checked={hideOld} onChange={e => setHideOld(e.target.checked)} /> Hide ports down over a week{hidden > 0 ? ` (${hidden})` : ''}</label>
+        {severity && <span className="filter-chip">Only {severity} <button type="button" aria-label="Show every severity" onClick={() => setParams(view === 'list' ? { view: 'list' } : {}, { replace: true })}><X size={13} aria-hidden="true" /></button></span>}
         <select className="btn alert-status-filter" aria-label="Filter by status" value={status} onChange={e => setStatus(e.target.value as typeof status)}>
           {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>

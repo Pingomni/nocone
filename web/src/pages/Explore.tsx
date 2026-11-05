@@ -15,7 +15,7 @@ export function Ports() {
   usePageTitle('Ports')
   const [params] = useSearchParams()
   const [query, setQuery] = useState(params.get('q') ?? '')
-  const [state, setState] = useState('')
+  const [state, setState] = useState(params.get('state') ?? '')
   const [kind, setKind] = useState('')
   const [duplex, setDuplex] = useState('')
   const [speedBps, setSpeedBps] = useState('')

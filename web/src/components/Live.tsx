@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { historyPath } from '../charts/history'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
@@ -28,10 +28,12 @@ export function CountUp({ value, format }: { value: number; format: (n: number) 
   return <>{format(calm() ? value : shown)}</>
 }
 
-export interface RingPart { value: number; color: string; label: string }
+/** A part of a ring. With `to`, clicking that part opens the list it counts. */
+export interface RingPart { value: number; color: string; label: string; to?: string }
 
 // A donut of parts of a whole. It sweeps in on arrival and glides when the parts change.
 export function Ring({ parts, pulse }: { parts: RingPart[]; pulse?: string }) {
+  const navigate = useNavigate()
   const [ready, setReady] = useState(false)
   useEffect(() => {
     const frame = requestAnimationFrame(() => setReady(true))
@@ -49,7 +51,13 @@ export function Ring({ parts, pulse }: { parts: RingPart[]; pulse?: string }) {
         {parts.map((p, i) => {
           const length = ready ? Math.max(0, shares[i] - gap) : 0
           const offset = ready ? -shares.slice(0, i).reduce((sum, share) => sum + share, 0) : 0
-          return <circle key={p.label} className="ring-part" cx="32" cy="32" r="26" pathLength={100} stroke={p.color} strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={offset} />
+          const to = p.to && p.value > 0 ? p.to : undefined
+          return (
+            <circle key={p.label} className={`ring-part${to ? ' ring-link' : ''}`} cx="32" cy="32" r="26" pathLength={100} stroke={p.color} strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={offset}
+              {...(to ? { role: 'link', tabIndex: 0, 'aria-label': `${count(p.value)} ${p.label}, open the list`, onClick: () => navigate(to), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter') navigate(to) } } : {})}>
+              <title>{`${count(p.value)} ${p.label}${to ? ', click to open the list' : ''}`}</title>
+            </circle>
+          )
         })}
       </svg>
       {pulse && <span className="live-dot" style={{ '--dot': pulse } as CSSProperties} />}

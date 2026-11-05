@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Expand, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
+import { Copy, Expand, Pencil, Plus, Rows3, Share2, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { RangeSelect, type Range } from '../charts/RangeSelect'
@@ -78,6 +78,8 @@ export function Dashboards({ canAck = false }: { canAck?: boolean }) {
   const [range, setRangeState] = useState<Range>(() => loadChoice('nocone.dashboard.range', '1h'))
   const [refresh, setRefreshState] = useState<number>(() => loadChoice('nocone.dashboard.refresh', 30_000))
   const [rotate, setRotateState] = useState<number>(() => loadChoice('nocone.dashboard.rotate', 0))
+  // Compact packs more onto a screen: smaller gaps and padding, for a wall or a busy dashboard.
+  const [dense, setDense] = useState<boolean>(() => loadChoice<number>('nocone.dashboard.dense', 0) === 1)
   const [fullscreen, setFullscreen] = useState(false)
   const screen = useRef<HTMLDivElement>(null)
   const dashboards = (list.data ?? []).map(d => drafts[d.id] ?? d)
@@ -172,6 +174,7 @@ export function Dashboards({ canAck = false }: { canAck?: boolean }) {
           <select className="btn" aria-label="Rotate between dashboards when full screen" value={rotate} onChange={e => { setRotateState(Number(e.target.value)); saveChoice('nocone.dashboard.rotate', e.target.value) }}>
             {ROTATE.map(([s, text]) => <option key={s} value={s}>{text}</option>)}
           </select>
+          <button type="button" className="btn" aria-pressed={dense} title="Smaller gaps and padding, so more fits on a screen" onClick={() => { setDense(!dense); saveChoice('nocone.dashboard.dense', dense ? 0 : 1) }}><Rows3 size={15} aria-hidden="true" /> Compact</button>
           <button type="button" className="btn" onClick={enterFullscreen}><Expand size={15} aria-hidden="true" /> Full screen</button>
         </div>
       </div>
@@ -204,11 +207,11 @@ export function Dashboards({ canAck = false }: { canAck?: boolean }) {
           </span>
         </div>
       )}
-      <div className={`dash-screen${fullscreen ? ' full' : ''}${isEditing ? ' editing' : ''}`} ref={screen}>
+      <div className={`dash-screen${fullscreen ? ' full' : ''}${isEditing ? ' editing' : ''}${dense ? ' dense' : ''}`} ref={screen}>
         {fullscreen && active && <div className="dash-wall-title">{active.name}</div>}
         <AckContext.Provider value={canAck}><RefreshContext.Provider value={refresh}>
           {active && placed.length === 0 && <div className="card empty"><h2>This dashboard is empty</h2>{canEdit && <button type="button" className="btn primary" onClick={() => { setEditing(true); setAdding(true) }}>Add a widget</button>}</div>}
-          {active && placed.length > 0 && <ModuleGrid key={active.id} placed={placed} range={range} editing={isEditing} onChange={layout => change({ ...active, layout })} onSettings={setSettingsFor} />}
+          {active && placed.length > 0 && <ModuleGrid key={active.id} placed={placed} range={range} editing={isEditing} dense={dense} onChange={layout => change({ ...active, layout })} onSettings={setSettingsFor} />}
         </RefreshContext.Provider></AckContext.Provider>
       </div>
       {adding && <AddWidget onAdd={addWidget} onClose={() => setAdding(false)} />}

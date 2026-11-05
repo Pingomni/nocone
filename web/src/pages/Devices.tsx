@@ -1,15 +1,26 @@
 import { VendorLogo } from '../components/VendorLogo'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
 import { DeviceStatus, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count, duration } from '../lib/format'
 import { deviceName, type Device } from '../lib/types'
 
+const STATUS_FILTER: Record<string, { label: string; match: (s: Device['status']) => boolean }> = {
+  up: { label: 'Up', match: s => s === 'up' },
+  down: { label: 'Down', match: s => s === 'down' },
+  waiting: { label: 'Not answering or waiting', match: s => s === 'snmp_down' || s === 'unknown' },
+}
+
 export function Devices({ canWrite }: { canWrite: boolean }) {
   usePageTitle('Devices')
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), refetchInterval: 15_000 })
+  // The overview's rings link here with a status, so a click shows just those devices.
+  const [params, setParams] = useSearchParams()
+  const status = STATUS_FILTER[params.get('status') ?? '']
+  const rows = status ? (devices.data ?? []).filter(d => status.match(d.status)) : devices.data
   return (
     <>
       <div className="head">
@@ -23,9 +34,10 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
       {devices.data?.length === 0 && (
         <div className="card empty"><h2>No devices yet</h2><p>Add a router or switch to start monitoring.</p>{canWrite && <Link className="btn primary" to="/devices/new">Add your first device</Link>}</div>
       )}
-      {!!devices.data?.length && (
+      {status && <p className="filter-chip-row"><span className="filter-chip">Showing: {status.label} <button type="button" aria-label="Show all devices" onClick={() => setParams({})}><X size={13} aria-hidden="true" /></button></span></p>}
+      {!!devices.data?.length && rows && (
         <section className="card">
-          <DataTable id="devices" exportName="devices" rows={devices.data} rowKey={d => d.id} rowClass={() => 'row-link'} defaultSort="status" columns={[
+          <DataTable id="devices" exportName="devices" rows={rows} rowKey={d => d.id} rowClass={() => 'row-link'} defaultSort="status" columns={[
             { key: 'name', label: 'Device', fixed: true, value: deviceName, render: d => <Link to={`/devices/${d.id}`}>{deviceName(d)}</Link> },
             // Trouble sorts first.
             { key: 'status', label: 'Status', value: d => d.status, sortBy: d => (d.status === 'up' ? `9${d.status}` : `0${d.status}`), render: d => <DeviceStatus device={d} /> },
