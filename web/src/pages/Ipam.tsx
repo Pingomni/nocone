@@ -263,7 +263,7 @@ export function IpamSubnets({ canWrite }: { canWrite: boolean }) {
         </label>
         {!filtering && hasChildren.size > 0 && <button type="button" className="btn small" onClick={() => setOpen(open.size ? new Set() : new Set(hasChildren))}>{open.size ? 'Collapse all' : 'Expand all'}</button>}
       </div>
-      {subnets.isPending ? <p role="status">Loading…</p> : all.length === 0 ? (
+      {subnets.isPending ? <p role="status" className="loading">Loading…</p> : all.length === 0 ? (
         <div className="card empty"><h2>No subnets yet</h2><p>NOCOne reads subnets from your devices every 5 minutes, or you can add one yourself.</p></div>
       ) : (
         <section className="card">
@@ -664,7 +664,7 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/ipam/subnets/${id}`), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); navigate('/ipam') } })
   const lookupAll = useMutation({ mutationFn: () => api.post<{ checked: number }>(`/ipam/subnets/${id}/dns`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['ipam'] }) })
-  if (detail.isPending) return <p role="status">Loading…</p>
+  if (detail.isPending) return <p role="status" className="loading">Loading…</p>
   if (detail.isError) return <div className="notice" role="alert">{detail.error.message}</div>
   const d = detail.data
   const needle = filter.trim().toLowerCase()
@@ -765,7 +765,7 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
 // What's attached to a client, service, VLAN or VRF.
 function LinkedLists({ kind, id, canWrite }: { kind: string; id: string; canWrite: boolean }) {
   const linked = useQuery({ queryKey: ['ipam', 'linked', kind, id], queryFn: () => api.get<IpamLinked>(`/ipam/linked/${kind}/${id}`) })
-  if (linked.isPending) return <p role="status">Loading…</p>
+  if (linked.isPending) return <p role="status" className="loading">Loading…</p>
   if (linked.isError) return <div className="notice" role="alert">{linked.error.message}</div>
   const { subnets, addresses, vlans, ports } = linked.data
   const empty = subnets.length + addresses.length + vlans.length + ports.length === 0

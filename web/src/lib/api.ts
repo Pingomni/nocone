@@ -20,10 +20,24 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.")
   }
-  if (res.status === 204) return undefined as T
+  if (res.status === 204) {
+    confirmWrite(method, path)
+    return undefined as T
+  }
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(res.status, data?.error ?? 'Something went wrong. Try again.', data)
+  confirmWrite(method, path)
   return data as T
+}
+
+// Requests that either look something up, or show their own result or none: no "Saved" for these.
+const QUIET = /^\/(auth|dashboards|account\/dashboard)|\/(test|once|scan|discover|run|poll|dns|lookup|next|import)(\/|$)/
+
+// Says a change worked, because a form that just closes leaves people wondering.
+function confirmWrite(method: string, path: string) {
+  if (method === 'GET' || QUIET.test(path)) return
+  const text = method === 'DELETE' ? 'Deleted' : path.endsWith('/ack') ? 'Acknowledged' : path.endsWith('/ignore') ? 'Notifications updated' : 'Saved'
+  window.dispatchEvent(new CustomEvent('nocone:toast', { detail: text }))
 }
 
 export const api = {

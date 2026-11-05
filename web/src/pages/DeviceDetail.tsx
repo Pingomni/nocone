@@ -156,7 +156,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   })
   usePageTitle(device.data ? deviceName(device.data) : 'Device')
 
-  if (device.isPending) return <p role="status">Loading…</p>
+  if (device.isPending) return <p role="status" className="loading">Loading…</p>
   if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
   const d = device.data
   const portList = ports.data ?? []

@@ -1,0 +1,130 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight, Network } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api } from '../lib/api'
+import { agoShort, count } from '../lib/format'
+import type { Alert, Problem } from '../lib/types'
+import { AlertTable, alertSilenced } from '../pages/Alerts'
+import { Status } from './ui'
+
+const RANK = { critical: 0, serious: 1, warning: 2 } as const
+const LABEL = { critical: 'Critical', serious: 'Serious', warning: 'Warning' } as const
+type Severity = keyof typeof RANK
+
+interface AlertGroup { key: string; deviceId: string; device: string; rule: string; severity: Severity; alerts: Alert[]; since: string; fresh: number }
+
+function worst(alerts: Alert[]): Severity {
+  return alerts.reduce<Severity>((best, a) => (RANK[a.severity as Severity] < RANK[best] ? a.severity as Severity : best), 'warning')
+}
+
+const isFresh = (a: Alert) => !a.acked_at && !alertSilenced(a) && a.state !== 'pending'
+
+// The same kind of alert on one device is one thing to deal with, however many ports it covers.
+export function groupAlerts(alerts: Alert[]): AlertGroup[] {
+  const groups = new Map<string, Alert[]>()
+  for (const a of alerts) {
+    const key = `${a.device_id}|${a.rule_name}`
+    groups.set(key, [...(groups.get(key) ?? []), a])
+  }
+  return [...groups].map(([key, list]) => ({
+    key,
+    deviceId: list[0].device_id,
+    device: list[0].device_name,
+    rule: list[0].rule_name,
+    severity: worst(list),
+    alerts: list,
+    since: list.map(a => a.fired_at ?? a.started_at).sort()[0],
+    fresh: list.filter(isFresh).length,
+  }))
+}
+
+function GroupRow({ group, canAck, nested }: { group: AlertGroup; canAck: boolean; nested?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const ackAll = useMutation({
+    mutationFn: async () => {
+      for (const a of group.alerts.filter(item => !item.acked_at)) await api.post(`/alerts/${a.id}/ack`)
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['alerts'] })
+      queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
+    },
+  })
+  const one = group.alerts.length === 1
+  const title = one ? group.alerts[0].message : `${count(group.alerts.length)} alerts: ${group.rule}`
+  return (
+    <li className={`attention ${group.severity}${group.fresh === 0 ? ' handled' : ''}${nested ? ' nested' : ''}`}>
+      <div className="attention-head">
+        <button type="button" className="attention-toggle" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} details of ${title}`} onClick={() => setOpen(!open)}><ChevronRight size={16} aria-hidden="true" /></button>
+        <Status kind={group.severity}>{LABEL[group.severity]}</Status>
+        <span className="attention-title"><strong>{title}</strong>
+          <small>
+            {!nested && (group.deviceId ? <Link to={`/devices/${group.deviceId}`}>{group.device}</Link> : group.device)}
+            <span title={new Date(group.since).toLocaleString()}>For {agoShort(group.since)}</span>
+            <span>{group.fresh === 0 ? 'All handled' : group.fresh === group.alerts.length ? (one ? 'New' : 'All new') : `${count(group.fresh)} new`}</span>
+          </small>
+        </span>
+        {canAck && group.alerts.some(a => !a.acked_at) && <button type="button" className="btn small" disabled={ackAll.isPending} onClick={() => ackAll.mutate()}>{ackAll.isPending ? 'Working…' : one ? 'Acknowledge' : 'Acknowledge all'}</button>}
+      </div>
+      {ackAll.isError && <div className="notice" role="alert">{ackAll.error.message}</div>}
+      {open && <div className="attention-body"><AlertTable alerts={group.alerts} canAck={canAck} hideDevice={Boolean(group.deviceId)} /></div>}
+    </li>
+  )
+}
+
+function ProblemRow({ problem, related, canAck }: { problem: Problem; related: AlertGroup[]; canAck: boolean }) {
+  const [open, setOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const ack = useMutation({ mutationFn: () => api.post(`/problems/${problem.id}/ack`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }) })
+  const alertCount = related.reduce((sum, g) => sum + g.alerts.length, 0)
+  return (
+    <li className={`attention ${problem.severity}${problem.acked_at ? ' handled' : ''}`}>
+      <div className="attention-head">
+        <button type="button" className="attention-toggle" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} details of ${problem.title}`} onClick={() => setOpen(!open)}><ChevronRight size={16} aria-hidden="true" /></button>
+        <Status kind={problem.severity}>{LABEL[problem.severity]}</Status>
+        <span className="attention-title"><strong>{problem.title}</strong>
+          <small>
+            {problem.device_id ? <Link to={`/devices/${problem.device_id}`}>{problem.device_name}</Link> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>}
+            {problem.opened_at && <span title={new Date(problem.opened_at).toLocaleString()}>For {agoShort(problem.opened_at)}</span>}
+            {alertCount > 0 && <span>{count(alertCount)} more {alertCount === 1 ? 'alert' : 'alerts'} on this device</span>}
+            {problem.acked_at && <span>Acknowledged by {problem.acked_by}</span>}
+          </small>
+        </span>
+        {canAck && !problem.acked_at && <button type="button" className="btn small" disabled={ack.isPending} onClick={() => ack.mutate()}>Acknowledge</button>}
+      </div>
+      {ack.isError && <div className="notice" role="alert">{ack.error.message}</div>}
+      {open && (
+        <div className="attention-body">
+          <p>{problem.cause}</p>
+          {problem.advice && <p><span className="dim">What to check:</span> {problem.advice}</p>}
+          {problem.evidence.filter(Boolean).length > 0 && <ul className="problem-evidence">{problem.evidence.filter(Boolean).map(line => <li key={line}>{line}</li>)}</ul>}
+          {related.length > 0 && <ul className="attention-list nested-list">{related.map(g => <GroupRow key={g.key} group={g} canAck={canAck} nested />)}</ul>}
+        </div>
+      )}
+    </li>
+  )
+}
+
+// One list of what's wrong: problems NOCOne worked out, and alerts, with the most urgent first.
+export function AttentionList({ problems, alerts, canAck, limit }: { problems: Problem[]; alerts: Alert[]; canAck: boolean; limit?: number }) {
+  const groups = groupAlerts(alerts)
+  const onProblemDevice = new Map<string, Problem>()
+  for (const p of [...problems].sort((a, b) => RANK[a.severity] - RANK[b.severity])) {
+    if (p.device_id && !onProblemDevice.has(p.device_id)) onProblemDevice.set(p.device_id, p)
+  }
+  const relatedTo = new Map<string, AlertGroup[]>()
+  const loose: AlertGroup[] = []
+  for (const g of groups) {
+    const home = onProblemDevice.get(g.deviceId)
+    // Under its device's problem, unless more urgent than that problem, when it needs its own line.
+    if (home && RANK[g.severity] >= RANK[home.severity]) relatedTo.set(home.id, [...(relatedTo.get(home.id) ?? []), g])
+    else loose.push(g)
+  }
+  const items = [
+    ...problems.map(p => ({ key: `p-${p.id}`, rank: RANK[p.severity], handled: Boolean(p.acked_at), at: p.opened_at ?? p.last_seen, node: <ProblemRow key={`p-${p.id}`} problem={p} related={relatedTo.get(p.id) ?? []} canAck={canAck} /> })),
+    ...loose.map(g => ({ key: g.key, rank: RANK[g.severity], handled: g.fresh === 0, at: g.since, node: <GroupRow key={g.key} group={g} canAck={canAck} /> })),
+  ].sort((a, b) => Number(a.handled) - Number(b.handled) || a.rank - b.rank || b.at.localeCompare(a.at))
+  const shown = limit ? items.slice(0, limit) : items
+  return <ul className="attention-list">{shown.map(item => item.node)}</ul>
+}

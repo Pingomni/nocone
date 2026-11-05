@@ -73,8 +73,8 @@ export function PortDetail({ canAck, canWrite }: { canAck: boolean; canWrite: bo
   usePageTitle(port ? port.name : 'Port')
   if (device.isError) return <div className="card empty"><h2>{device.error.message}</h2><Link className="btn" to="/devices">Back to devices</Link></div>
   if (ports.isError) return <div className="notice" role="alert">{ports.error.message}</div>
-  if (!device.data || !ports.data) return <p role="status">Loading…</p>
-  if (!live && removed.isPending) return <p role="status">Loading…</p>
+  if (!device.data || !ports.data) return <p role="status" className="loading">Loading…</p>
+  if (!live && removed.isPending) return <p role="status" className="loading">Loading…</p>
   if (!port) return <div className="card empty"><h2>This port no longer exists</h2><p>It may have been removed from the device.</p><Link className="btn" to={`/devices/${id}?tab=ports`}>Back to the device's ports</Link></div>
   const state = portState(port)
   const mine = (kind: string) => (entities.data ?? []).filter(e => e.kind === kind && onPort(e, port.name))

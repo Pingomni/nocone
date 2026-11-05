@@ -218,7 +218,8 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	case "entity_state":
 		query = `SELECT e.id::text, d.id::text, ` + deviceLabel + ` || ': ' || e.name || ' is ' || lower(COALESCE(NULLIF(e.state_text, ''), e.state))
 			FROM entities e JOIN devices d ON d.id = e.device_id
-			WHERE NOT e.ignored AND d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+			WHERE NOT e.ignored AND d.status = 'up' AND e.state = 'critical' AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			  AND NOT (e.kind = 'bgp_peer' AND e.attrs->>'admin' = 'stopped')` // An administrator stopped that peer on purpose.
 	case "syslog_match":
 		// The wait is the look-back here: the alert clears once no match has arrived for that long.
 		return logViolations(ctx, tx, `

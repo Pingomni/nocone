@@ -268,7 +268,7 @@ const FORMS: Record<string, string> = { listeners: 'Receiving from devices', lda
 export function SystemServices() {
   const config = useQuery({ queryKey: ['system-config'], queryFn: () => api.get<SystemConfig>('/platform/config'), refetchInterval: 5_000 })
   const [open, setOpen] = useState('')
-  if (config.isPending) return <p role="status">Loading…</p>
+  if (config.isPending) return <p role="status" className="loading">Loading…</p>
   if (config.isError) return <div className="notice" role="alert">{config.error.message}</div>
   const c = config.data
   const toggle = (name: string) => setOpen(previous => (previous === name ? '' : name))

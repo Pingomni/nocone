@@ -560,16 +560,18 @@ type Overview struct {
 	DevicesUp    int `json:"devices_up"`
 	DevicesDown  int `json:"devices_down"`
 	// DevicesUnreachable is the part of DevicesDown not answering at all, rather than only over SNMP.
-	DevicesUnreachable int          `json:"devices_unreachable"`
-	PortsTotal         int          `json:"ports_total"`
-	PortsUp            int          `json:"ports_up"`
-	PortsDown          int          `json:"ports_down"`
-	InBps              float64      `json:"in_bps"`
-	OutBps             float64      `json:"out_bps"`
-	Down               []Device     `json:"down"`
-	BusiestPorts       []Port       `json:"busiest_ports"`
-	Events             []Event      `json:"events"`
-	Devices            []LiveDevice `json:"devices"`
+	DevicesUnreachable int `json:"devices_unreachable"`
+	// CustomerLinksDown counts enabled ports down whose description names a customer.
+	CustomerLinksDown int          `json:"customer_links_down"`
+	PortsTotal        int          `json:"ports_total"`
+	PortsUp           int          `json:"ports_up"`
+	PortsDown         int          `json:"ports_down"`
+	InBps             float64      `json:"in_bps"`
+	OutBps            float64      `json:"out_bps"`
+	Down              []Device     `json:"down"`
+	BusiestPorts      []Port       `json:"busiest_ports"`
+	Events            []Event      `json:"events"`
+	Devices           []LiveDevice `json:"devices"`
 }
 
 // GetOverview builds the numbers for the overview page.
@@ -602,9 +604,10 @@ func (s *Store) GetOverview(ctx context.Context, tenantID string) (Overview, err
 		}
 		err = tx.QueryRow(ctx, `
 			SELECT count(*), count(*) FILTER (WHERE oper_up), count(*) FILTER (WHERE admin_up AND NOT oper_up),
-			       COALESCE(sum(in_bps), 0), COALESCE(sum(out_bps), 0)
+			       COALESCE(sum(in_bps), 0), COALESCE(sum(out_bps), 0),
+			       count(*) FILTER (WHERE admin_up AND NOT oper_up AND NOT ignored AND alias ~* '^\s*cust(omer)?\s*[:-]')
 			FROM ports p WHERE EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.status = 'up')`).
-			Scan(&o.PortsTotal, &o.PortsUp, &o.PortsDown, &o.InBps, &o.OutBps)
+			Scan(&o.PortsTotal, &o.PortsUp, &o.PortsDown, &o.InBps, &o.OutBps, &o.CustomerLinksDown)
 		if err != nil {
 			return err
 		}

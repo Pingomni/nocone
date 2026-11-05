@@ -28,7 +28,7 @@ export function Bills({ canWrite }: { canWrite: boolean }) {
       </div>
       <section className="panel">
         {bills.isError && <div className="notice" role="alert">{bills.error.message}</div>}
-        {bills.isPending && <p role="status">Loading…</p>}
+        {bills.isPending && <p role="status" className="loading">Loading…</p>}
         {bills.data?.length === 0 && <p className="dim">No bills yet. A bill measures one or more ports against a committed rate or a transfer quota. {canWrite && <>You can also start one from a port's page.</>}</p>}
         {!!bills.data?.length && (
           <div className="tbl">
@@ -132,7 +132,7 @@ export function BillForm() {
     setError('')
     save.mutate()
   }
-  if (id && existing.isPending) return <p role="status">Loading…</p>
+  if (id && existing.isPending) return <p role="status" className="loading">Loading…</p>
   if (id && existing.isError) return <div className="notice" role="alert">{existing.error.message}</div>
   return (
     <>
@@ -231,7 +231,7 @@ export function BillDetail({ canWrite }: { canWrite: boolean }) {
   })
   usePageTitle(data.data?.bill.name ?? 'Bill')
   if (data.isError) return <div className="card empty"><h2>{data.error.message}</h2><Link className="btn" to="/bills">Back to bills</Link></div>
-  if (!data.data) return <p role="status">Loading…</p>
+  if (!data.data) return <p role="status" className="loading">Loading…</p>
   const { bill, periods } = data.data
   const u = bill.usage
   const seen = coverage(u.samples, bill.expected_so_far)

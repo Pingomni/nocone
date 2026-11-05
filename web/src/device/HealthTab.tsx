@@ -1,5 +1,5 @@
 import { Meter, Status } from '../components/ui'
-import { ago } from '../lib/format'
+import { agoShort } from '../lib/format'
 import type { Entity } from '../lib/types'
 import { healthGroups, statusItems, valueText, type HealthGroup } from './health'
 import { PeriodRow } from './PeriodGraphs'
@@ -94,7 +94,7 @@ function SensorTable({ sensors }: { sensors: Entity[] }) {
                 <td>{e.name}</td>
                 <td className="dim">{e.class}</td>
                 <td className="nw dim">{limitText(e.limits, e.unit)}</td>
-                <td className="num nw">{e.event_changed_at ? ago(e.event_changed_at).replace(' ago', '') : '–'}</td>
+                <td className="num nw">{e.event_changed_at ? agoShort(e.event_changed_at) : '–'}</td>
                 <td>{status && <Status kind={status.kind}>{status.label}</Status>}</td>
                 <td className="num nw">{valueText(e.value ?? 0, e.unit)}</td>
               </tr>

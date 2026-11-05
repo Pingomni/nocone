@@ -52,7 +52,7 @@ export function Audit() {
     <>
       <div className="head"><h1>Audit log<span className="sub">Every sign-in and change. Records can't be edited or deleted.</span></h1></div>
       <section className="card">
-        {audit.isPending && <p role="status">Loading…</p>}
+        {audit.isPending && <p role="status" className="loading">Loading…</p>}
         {audit.isError && <div className="notice" role="alert">{audit.error.message}</div>}
         {audit.isSuccess && entries.length === 0 && <p className="dim">Nothing recorded yet.</p>}
         {entries.length > 0 && (

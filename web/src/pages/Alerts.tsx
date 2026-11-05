@@ -1,13 +1,14 @@
+import { AttentionList } from '../components/Attention'
 import { conditionSummary, entityIcon } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CirclePlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom'
 import { LogViewer } from '../components/LogViewer'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
-import { ago, count } from '../lib/format'
-import type { Alert, AlertRule, Channel, RuleKind } from '../lib/types'
+import { ago, agoShort, count } from '../lib/format'
+import type { Alert, AlertRule, Channel, Problem, RuleKind } from '../lib/types'
 
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
 const KIND: Record<RuleKind, string> = {
@@ -33,40 +34,81 @@ function waitText(seconds: number) {
   return `After ${Math.round(seconds / 60)} min`
 }
 
-export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; canAck: boolean; hideDevice?: boolean }) {
+export const alertSilenced = (a: Alert) => a.ignored_until_ok || (a.ignored_until != null && new Date(a.ignored_until) > new Date())
+
+const SEVERITY_LABEL = { critical: 'Critical', serious: 'Serious', warning: 'Warning' } as const
+
+// Where an alert stands. New is the one that still needs someone.
+export function alertState(a: Alert): { key: 'new' | 'acked' | 'silenced' | 'waiting'; label: string } {
+  if (alertSilenced(a)) return { key: 'silenced', label: 'Silenced' }
+  if (a.state === 'pending') return { key: 'waiting', label: 'Confirming' }
+  if (a.acked_at) return { key: 'acked', label: 'Acknowledged' }
+  return { key: 'new', label: 'New' }
+}
+
+export function AlertTable({ alerts, canAck, hideDevice, selectable }: { alerts: Alert[]; canAck: boolean; hideDevice?: boolean; selectable?: boolean }) {
   const queryClient = useQueryClient()
-  const ack = useMutation({
-    mutationFn: (id: string) => api.post(`/alerts/${id}/ack`),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['alerts'] })
-      queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
-      queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['alerts'] })
+    queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
+    queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
+  }
+  const silenceBody = (choice: string) => (choice === 'ok' ? { until_ok: true } : choice === 'off' ? {} : { until: new Date(Date.now() + Number(choice) * 3_600_000).toISOString() })
+  const ack = useMutation({ mutationFn: (id: string) => api.post(`/alerts/${id}/ack`), onSettled: refresh })
+  const silence = useMutation({ mutationFn: ({ id, choice }: { id: string; choice: string }) => api.post(`/alerts/${id}/ignore`, silenceBody(choice)), onSettled: refresh })
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const chosen = alerts.filter(a => picked.has(a.id))
+  const bulk = useMutation({
+    mutationFn: async ({ action, choice }: { action: 'ack' | 'silence'; choice?: string }) => {
+      for (const a of chosen) {
+        if (action === 'ack' && !a.acked_at) await api.post(`/alerts/${a.id}/ack`)
+        if (action === 'silence') await api.post(`/alerts/${a.id}/ignore`, silenceBody(choice ?? 'ok'))
+      }
     },
+    onSuccess: () => setPicked(new Set()),
+    onSettled: refresh,
   })
-  const silence = useMutation({
-    mutationFn: ({ id, choice }: { id: string; choice: string }) => api.post(`/alerts/${id}/ignore`, choice === 'ok' ? { until_ok: true } : choice === 'off' ? {} : { until: new Date(Date.now() + Number(choice) * 3_600_000).toISOString() }),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['alerts'] })
-      queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
-      queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
-    },
+  const toggle = (id: string) => setPicked(previous => {
+    const next = new Set(previous)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
   })
-  const isSilenced = (a: Alert) => a.ignored_until_ok || (a.ignored_until != null && new Date(a.ignored_until) > new Date())
-  const short = (at: string | null | undefined) => (at ? ago(at).replace(' ago', '') : '–')
+  const allPicked = alerts.length > 0 && chosen.length === alerts.length
+  const showPick = selectable && canAck
   return (
     <div className="tbl">
       {silence.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{silence.error.message}</div>}
       {ack.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{ack.error.message}</div>}
+      {bulk.isError && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{bulk.error.message}</div>}
+      {showPick && chosen.length > 0 && (
+        <div className="ipam-bulk" role="group" aria-label="Change selected alerts">
+          <strong>{chosen.length} selected</strong>
+          <button type="button" className="btn primary small" disabled={bulk.isPending} onClick={() => bulk.mutate({ action: 'ack' })}>Acknowledge</button>
+          <label><span className="sr-label">Silence selected</span>
+            <select className="btn small" value="" disabled={bulk.isPending} onChange={e => e.target.value && bulk.mutate({ action: 'silence', choice: e.target.value })}>
+              <option value="">Silence…</option><option value="ok">Until it clears</option><option value="1">1 hour</option><option value="4">4 hours</option><option value="24">24 hours</option><option value="off">Notify again</option>
+            </select>
+          </label>
+          <button type="button" className="btn small" onClick={() => setPicked(new Set())}>Clear</button>
+        </div>
+      )}
       <table className="alert-entries">
-        <thead><tr>{!hideDevice && <th>Device</th>}<th>Entity</th><th>Alert</th><th>Status</th><th className="num">Checked</th><th className="num">Changed</th><th className="num">Alerted</th><th /></tr></thead>
+        <thead><tr>
+          {showPick && <th className="ipam-select"><label><span className="sr-label">Select all</span><input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(alerts.map(a => a.id)))} /></label></th>}
+          <th>Severity</th>{!hideDevice && <th>Device</th>}<th>What</th><th>Alert</th><th>State</th><th className="num">For</th><th className="num">Checked</th><th />
+        </tr></thead>
         <tbody>
           {alerts.map(a => {
             const Icon = entityIcon(a.entity_type)
-            const silenced = isSilenced(a)
-            const status = silenced ? 'suppressed' : a.state === 'pending' ? 'delayed' : 'failed'
+            const silenced = alertSilenced(a)
+            const state = alertState(a)
             const entity = a.entity_name || (a.entity_type === 'device' ? a.device_name : '') || '–'
+            const since = a.fired_at ?? a.started_at
             return (
-              <tr key={a.id} className={`alert-row ${status} ${a.severity}`}>
+              <tr key={a.id} className={`alert-row ${a.severity} state-${state.key}`}>
+                {showPick && <td className="ipam-select"><input type="checkbox" aria-label={`Select ${a.message}`} checked={picked.has(a.id)} onChange={() => toggle(a.id)} /></td>}
+                <td className="nw"><Status kind={a.severity}>{SEVERITY_LABEL[a.severity]}</Status></td>
                 {!hideDevice && <td className="nw">{a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.device_name}</Link> : a.device_name}</td>}
                 <td>
                   <span className="alert-entity"><Icon size={15} aria-hidden="true" />
@@ -75,10 +117,9 @@ export function AlertTable({ alerts, canAck, hideDevice }: { alerts: Alert[]; ca
                   <div className="dim alert-message">{a.message}</div>
                 </td>
                 <td className="nw">{a.rule_kind === 'checker' ? <Link to={`/alerts/checkers/${a.rule_id}`}>{a.rule_name}</Link> : a.rule_name}</td>
-                <td><span className={`alert-status ${status}`}>{status.toUpperCase()}</span></td>
-                <td className="num nw" title={a.checked_at ? new Date(a.checked_at).toLocaleString() : undefined}>{short(a.checked_at)}</td>
-                <td className="num nw" title={new Date(a.fired_at ?? a.started_at).toLocaleString()}>{short(a.fired_at ?? a.started_at)}</td>
-                <td className="num nw" title={a.last_alerted ? new Date(a.last_alerted).toLocaleString() : undefined}>{short(a.last_alerted)}</td>
+                <td className="nw"><span className={`alert-state ${state.key}`} title={a.acked_at ? `Acknowledged by ${a.acked_by}` : undefined}>{state.label}</span></td>
+                <td className="num nw" title={new Date(since).toLocaleString()}>{agoShort(since)}</td>
+                <td className="num nw dim" title={a.checked_at ? new Date(a.checked_at).toLocaleString() : undefined}>{a.checked_at ? agoShort(a.checked_at) : '–'}</td>
                 <td className="num nw"><div className="alert-actions">
                   {a.acked_at
                     ? <span className="dim" title={`Acknowledged by ${a.acked_by}`}><CircleCheck size={16} aria-label={`Acknowledged by ${a.acked_by}`} /></span>
@@ -127,24 +168,46 @@ export function AlertLogPage({ isAdmin }: { isAdmin: boolean }) {
   return <AlertTabs title="Alerts" sub="Every alert that has been raised, and what became of it." isAdmin={isAdmin}><LogViewer kind="alerts" /></AlertTabs>
 }
 
-const STATUS_FILTERS = [['failed', 'Failed'], ['delayed', 'Delayed'], ['suppressed', 'Suppressed'], ['all', 'All']] as const
+const STATUS_FILTERS = [['open', 'Needs action'], ['new', 'New only'], ['acked', 'Acknowledged'], ['silenced', 'Silenced'], ['waiting', 'Confirming'], ['all', 'All']] as const
+// A port that has been down this long is usually not news.
+const OLD_PORT_MS = 7 * 24 * 3_600_000
+
 const TYPE_LABEL: Record<string, string> = { device: 'Devices', port: 'Ports', sensor: 'Sensors', status: 'Status', processor: 'Processors', memory: 'Memory', storage: 'Storage', bgp_peer: 'BGP peers', syslog_match: 'Syslog', trap_match: 'Traps', check_failed: 'Service checks', collector_offline: 'Collectors' }
 
 export function Alerts({ canWrite }: { canWrite: boolean }) {
-  usePageTitle('Alerts')
+  usePageTitle('What needs attention')
   const open = useQuery({ queryKey: ['alerts-open'], queryFn: () => api.get<Alert[]>('/alerts?open=1'), refetchInterval: 15_000 })
+  const problems = useQuery({ queryKey: ['problems', 'attention'], queryFn: () => api.get<Problem[]>('/problems'), refetchInterval: 30_000 })
   const me = useQuery<{ role: string } | null>({ queryKey: ['me'], enabled: false })
+  const [params, setParams] = useSearchParams()
+  const view = params.get('view') === 'list' ? 'list' : 'grouped'
   const [type, setType] = useState('')
-  const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number][0]>('failed')
+  const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number][0]>('open')
+  const [hideOld, setHideOld] = useState(false)
   const list = open.data ?? []
-  const statusOf = (a: Alert) => (a.ignored_until_ok || (a.ignored_until && new Date(a.ignored_until) > new Date()) ? 'suppressed' : a.state === 'pending' ? 'delayed' : 'failed')
-  const byStatus = list.filter(a => status === 'all' || statusOf(a) === status)
+  const [now] = useState(() => Date.now())
+  const isOldPort = (a: Alert) => a.entity_type === 'port' && now - new Date(a.fired_at ?? a.started_at).getTime() > OLD_PORT_MS
+  const hidden = hideOld ? list.filter(isOldPort).length : 0
+  const byStatus = list.filter(a => {
+    if (hideOld && isOldPort(a)) return false
+    const state = alertState(a).key
+    if (status === 'all') return true
+    if (status === 'open') return state === 'new' || state === 'waiting'
+    return state === status
+  })
   const types = [...new Set(list.map(a => a.entity_type))].sort()
   const shown = byStatus.filter(a => !type || a.entity_type === type)
+  // Problems are about the same things, so they only show where they fit what's been asked for.
+  const showProblems = !type && (status === 'open' || status === 'new' || status === 'all')
+  const problemList = showProblems ? (problems.data ?? []) : []
+  const nothing = shown.length === 0 && problemList.length === 0
   return (
-    <AlertTabs title="Alerts" sub="What needs attention now." isAdmin={me.data?.role === 'admin'}>
+    <AlertTabs title="What needs attention" sub="Problems NOCOne has worked out, and alerts, most urgent first." isAdmin={me.data?.role === 'admin'}>
       <div className="alert-filter panel">
-        <strong>Alert types</strong>
+        <div className="segmented" role="group" aria-label="Show as">
+          <button type="button" aria-pressed={view === 'grouped'} onClick={() => setParams({}, { replace: true })}>Grouped</button>
+          <button type="button" aria-pressed={view === 'list'} onClick={() => setParams({ view: 'list' }, { replace: true })}>Every alert</button>
+        </div>
         <div className="segmented" role="group" aria-label="Alert type">
           <button type="button" aria-pressed={type === ''} onClick={() => setType('')}>All <small>{byStatus.length}</small></button>
           {types.map(t => {
@@ -152,16 +215,20 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
             return <button type="button" key={t} aria-pressed={type === t} onClick={() => setType(t)}><Icon size={14} aria-hidden="true" /> {TYPE_LABEL[t] ?? t.replaceAll('_', ' ')} <small>{byStatus.filter(a => a.entity_type === t).length}</small></button>
           })}
         </div>
+        <label className="ipam-check attention-hide" title="Ports that have been down for over a week are often not news."><input type="checkbox" checked={hideOld} onChange={e => setHideOld(e.target.checked)} /> Hide ports down over a week{hidden > 0 ? ` (${hidden})` : ''}</label>
         <select className="btn alert-status-filter" aria-label="Filter by status" value={status} onChange={e => setStatus(e.target.value as typeof status)}>
-          {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>Filter ({label})</option>)}
+          {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>
       <section className="panel">
         {open.isError && <div className="notice" role="alert">{open.error.message}</div>}
-        {open.isPending && <p role="status">Loading…</p>}
-        {open.data && shown.length === 0 && <p className="dim">{status === 'failed' ? 'Nothing has failed.' : 'Nothing matches that filter.'}</p>}
-        {shown.length > 0 && <AlertTable alerts={shown} canAck={canWrite} />}
+        {problems.isError && <div className="notice" role="alert">{problems.error.message}</div>}
+        {open.isPending && <p role="status" className="loading">Loading…</p>}
+        {open.data && nothing && <div className="empty"><h2>{status === 'open' ? 'Nothing needs attention' : 'Nothing matches that filter'}</h2><p>{status === 'open' ? 'New problems and alerts appear here as soon as they happen.' : 'Try a different filter.'}</p></div>}
+        {!nothing && view === 'grouped' && <AttentionList problems={problemList} alerts={shown} canAck={canWrite} />}
+        {!nothing && view === 'list' && (shown.length > 0 ? <AlertTable alerts={shown} canAck={canWrite} selectable /> : <p className="dim">Only problems match this. Choose Grouped to see them.</p>)}
       </section>
+      <p className="dim attention-foot"><Link to="/problems">Check for problems now, or see resolved ones</Link></p>
     </AlertTabs>
   )
 }
@@ -259,7 +326,7 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
       <div className="grid">
         <section className="card s12">
           {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
-          {rules.isPending && <p role="status">Loading…</p>}
+          {rules.isPending && <p role="status" className="loading">Loading…</p>}
           {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
           {shownRules.length === 0 && rules.data && <p className="dim">{syslog ? 'No syslog rules yet.' : "No checkers yet. New problems won't raise alerts until you add one."}</p>}
           {shownRules.length > 0 && (
@@ -407,7 +474,7 @@ export function Channels() {
       <div className="grid">
         <section className="card s12">
           {notice && <div className={test.isError ? 'flash' : 'saved'} role="status" style={{ marginBottom: 10 }}>{notice}</div>}
-          {channels.isPending && <p role="status">Loading…</p>}
+          {channels.isPending && <p role="status" className="loading">Loading…</p>}
           {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
           {channels.data?.length === 0 && <p className="dim">No notification channels yet. Alerts appear in NOCOne but aren't sent anywhere.</p>}
           {!!channels.data?.length && (

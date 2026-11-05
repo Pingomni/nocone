@@ -70,7 +70,7 @@ function SettingsForm({ title, sub, state, after, children }: { title: string; s
   return (
     <>
       <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
-      {saved.isPending && <p role="status">Loading…</p>}
+      {saved.isPending && <p role="status" className="loading">Loading…</p>}
       {saved.isError && <div className="notice" role="alert">{saved.error.message}</div>}
       {draft && (
         <form className="form settings-form" onSubmit={submit}>
@@ -310,7 +310,7 @@ export function SystemSettings() {
   return (
     <>
       <div className="head"><h1>System<span className="sub">How this installation runs. These apply to every tenant. What the server's config file sets can't be changed here.</span></h1></div>
-      {settings.isPending && <p role="status">Loading…</p>}
+      {settings.isPending && <p role="status" className="loading">Loading…</p>}
       {settings.isError && <div className="notice" role="alert">{settings.error.message}</div>}
       {s && (
         <div className="grid">

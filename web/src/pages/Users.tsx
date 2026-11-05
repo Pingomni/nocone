@@ -109,7 +109,7 @@ export function Users({ me }: { me: User }) {
       <div className="grid">
         <section className="card s12">
           {listError && <div className="flash" role="alert" style={{ marginBottom: 12 }}>{listError}</div>}
-          {users.isPending && <p role="status">Loading…</p>}
+          {users.isPending && <p role="status" className="loading">Loading…</p>}
           {users.isError && <div className="notice" role="alert">{users.error.message}</div>}
           {users.data && (
             <div className="tbl">

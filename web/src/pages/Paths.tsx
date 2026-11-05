@@ -157,7 +157,7 @@ export function Paths({ canWrite }: { canWrite: boolean }) {
       </div>
       {adding && <PathForm key={formHost} startHost={formHost} onClose={id => { setAdding(false); if (start) setParams({}, { replace: true }); if (id) navigate(`/paths/${id}`) }} />}
       {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
-      {list.isPending ? <p role="status">Loading…</p> : targets.length === 0 ? (
+      {list.isPending ? <p role="status" className="loading">Loading…</p> : targets.length === 0 ? (
         <div className="card empty"><h2>No paths yet</h2><p>Add a destination your customers rely on, such as an upstream, a DNS server or a website. NOCOne will trace to it continually and show where trouble starts.</p></div>
       ) : (
         <section className="card">
@@ -214,7 +214,7 @@ export function PathDetail({ canWrite }: { canWrite: boolean }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['traces'] }),
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/traces/${id}`), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['traces'] }); navigate('/paths') } })
-  if (detail.isPending) return <p role="status">Loading…</p>
+  if (detail.isPending) return <p role="status" className="loading">Loading…</p>
   if (detail.isError) return <div className="notice" role="alert">{detail.error.message}</div>
   if (!target || !detail.data) return null
   const { diagnosis, changes, notice } = detail.data

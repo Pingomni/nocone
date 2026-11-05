@@ -87,7 +87,7 @@ export function Maintenance({ canWrite, isAdmin }: { canWrite: boolean; isAdmin:
       <div className="head"><h1>Maintenance<span className="sub">Alerts and notifications are held for these devices while a window runs. Polling and graphs carry on.</span></h1></div>
       <div className="grid">
         <section className="card s12">
-          {windows.isPending && <p role="status">Loading…</p>}
+          {windows.isPending && <p role="status" className="loading">Loading…</p>}
           {windows.isError && <div className="notice" role="alert">{windows.error.message}</div>}
           {windows.data?.length === 0 && <p className="dim">Nothing planned.</p>}
           {list.length > 0 && (

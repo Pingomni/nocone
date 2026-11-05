@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
-import { ago, count } from '../lib/format'
+import { agoShort, count } from '../lib/format'
 import type { AlertRule, Channel, CheckerCatalog, CheckerCondition, CheckerEntry, CheckerMetric, CheckerRuleset, CheckerTest } from '../lib/types'
 import { AlertTabs } from './Alerts'
 
@@ -178,7 +178,7 @@ function EntryTable({ entries, deviceOnly }: { entries: CheckerEntry[]; deviceOn
               {!deviceOnly && <td>{entry.entity}</td>}
               <td className="mono checker-values">{Object.entries(entry.values).filter(([, v]) => v !== '').map(([k, v]) => `${k} ${v}`).join(', ') || '–'}</td>
               <td><Status kind={STATUS[entry.status].kind}>{STATUS[entry.status].label}</Status></td>
-              <td className="num nw">{entry.since ? ago(entry.since).replace(' ago', '') : '–'}</td>
+              <td className="num nw">{entry.since ? agoShort(entry.since) : '–'}</td>
             </tr>
           ))}
         </tbody>
@@ -284,7 +284,7 @@ export function CheckerEditor({ isAdmin }: { isAdmin: boolean }) {
     setConditionText(text => `${text.trim() ? `${text.trimEnd()}\n` : ''}${metric.key} ${metric.text ? 'eq' : 'gt'} `)
   }
   const tabs = (children: React.ReactNode) => <AlertTabs title={id ? 'Edit checker' : 'Add checker'} sub="Choose what to watch and what counts as a problem." isAdmin={isAdmin}>{children}</AlertTabs>
-  if (catalog.isPending || (sourceId && rulesQuery.isPending)) return tabs(<p role="status">Loading…</p>)
+  if (catalog.isPending || (sourceId && rulesQuery.isPending)) return tabs(<p role="status" className="loading">Loading…</p>)
   if (id && rulesQuery.data && !source) return tabs(<div className="card empty"><h2>That checker no longer exists</h2><Link className="btn" to="/alerts/rules">Back to checkers</Link></div>)
   if (!id && !entityType && catalog.data) return tabs(<EntityPicker catalog={catalog.data} rules={rulesQuery.data ?? []} />)
   const Icon = entityIcon(entityType)
@@ -372,7 +372,7 @@ export function CheckerDetail({ canWrite, isAdmin }: { canWrite: boolean; isAdmi
   const catalog = useQuery({ queryKey: ['checker-catalog'], queryFn: () => api.get<CheckerCatalog>('/alert-rules/catalog'), staleTime: 3_600_000 })
   usePageTitle(data.data?.rule.name ?? 'Checker')
   if (data.isError) return <div className="card empty"><h2>{data.error.message}</h2><Link className="btn" to="/alerts/rules">Back to checkers</Link></div>
-  if (!data.data) return <p role="status">Loading…</p>
+  if (!data.data) return <p role="status" className="loading">Loading…</p>
   const { rule, matched, entries } = data.data
   const type = catalog.data?.entity_types.find(t => t.key === rule.entity_type)
   const open = entries.filter(e => e.status === 'firing').length

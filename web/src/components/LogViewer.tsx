@@ -156,7 +156,7 @@ export function LogViewer({ kind, deviceId, emptyHelp }: { kind: LogKind; device
       </div>
       <section className="panel">
         {result.isError && <div className="notice" role="alert">{result.error.message}</div>}
-        {result.isPending && <p role="status">Loading…</p>}
+        {result.isPending && <p role="status" className="loading">Loading…</p>}
         {result.isSuccess && total === 0 && <div className="dim log-empty">{filtered ? 'Nothing matches those filters.' : emptyHelp ?? 'Nothing here yet.'}</div>}
         {items.length > 0 && (
           <div className="tbl">

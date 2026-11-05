@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { ago } from '../lib/format'
 import type { Device, DeviceEvent, Port } from '../lib/types'
@@ -87,8 +87,21 @@ export function Confirm({ open, title, body, confirm, onConfirm, onCancel, busy 
   )
 }
 
+let pageTitle = ''
+const titleWatchers = new Set<() => void>()
+
 export function usePageTitle(title: string) {
   useEffect(() => {
     document.title = `${title} - NOCOne`
+    pageTitle = title
+    titleWatchers.forEach(notify => notify())
   }, [title])
+}
+
+// The current page's name, for the breadcrumbs to use instead of a record's ID.
+export function useCurrentTitle() {
+  return useSyncExternalStore(notify => {
+    titleWatchers.add(notify)
+    return () => { titleWatchers.delete(notify) }
+  }, () => pageTitle)
 }

@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Receipt, Activity, Bell, BellRing, Binary, Cable, ChartColumn, ChevronRight, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Plus, Radar, Route, ScrollText, Server, Settings, Stethoscope, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Receipt, Activity, Bell, BellRing, Binary, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Route, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
+import { CommandPalette } from './CommandPalette'
+import { useCurrentTitle } from './ui'
 import { api, type User } from '../lib/api'
-import type { Alert } from '../lib/types'
+import { deviceName, type Alert, type Device } from '../lib/types'
 import { ThemeContext, applyTheme, type Theme } from '../theme'
 
 function SearchBox() {
@@ -12,7 +14,8 @@ function SearchBox() {
   const [query, setQuery] = useState('')
   return (
     <form role="search" className="top-search" onSubmit={event => { event.preventDefault(); if (query.trim()) navigate(`/search?q=${encodeURIComponent(query.trim())}`) }}>
-      <input className="search" type="search" aria-label="Search devices, ports, addresses" placeholder="Search devices, ports, IPs" value={query} onChange={e => setQuery(e.target.value)} />
+      <input className="search" type="search" aria-label="Search devices, ports, addresses" placeholder="Search devices, ports, IPs" aria-keyshortcuts="Control+K" value={query} onChange={e => setQuery(e.target.value)} />
+      <button type="button" className="search-hint" title="Jump to anything" aria-label="Open quick search" onClick={() => window.dispatchEvent(new Event('nocone:palette'))}><kbd>Ctrl K</kbd></button>
     </form>
   )
 }
@@ -95,21 +98,28 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 }
 
 const CRUMB_NAMES: Record<string, string> = {
-  dashboard: 'Dashboards', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Services', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover',
+  dashboard: 'Dashboards', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
   paths: 'Path monitor', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields',
 }
 const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
 
-// Where you are, from the address. IPAM's Services aren't the same as the monitored ones, but the words match.
+// Where you are, from the address, with real names rather than IDs.
 function Breadcrumbs() {
   const { pathname } = useLocation()
+  const title = useCurrentTitle()
   const parts = pathname.split('/').filter(Boolean)
+  const deviceId = parts[0] === 'devices' && IS_ID.test(parts[1] ?? '') ? parts[1] : ''
+  const device = useQuery({ queryKey: ['device', deviceId], queryFn: () => api.get<Device>(`/devices/${deviceId}`), enabled: Boolean(deviceId) && parts.length > 2 })
   const crumbs = parts.map((part, i) => {
     const under = parts.slice(0, i + 1).join('/')
     // An address like /ipam/subnets only exists as the IPAM list itself.
     const to = under === 'ipam/subnets' ? '/ipam' : `/${under}`
-    return { to, label: IS_ID.test(part) ? 'Details' : CRUMB_NAMES[part] ?? part.charAt(0).toUpperCase() + part.slice(1) }
+    const last = i === parts.length - 1
+    let label = CRUMB_NAMES[part] ?? part.charAt(0).toUpperCase() + part.slice(1)
+    if (IS_ID.test(part)) label = part === deviceId && !last ? (device.data ? deviceName(device.data) : '…') : title
+    if (under === 'ipam/services') label = 'Services'
+    return { to, label }
   })
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
@@ -119,6 +129,25 @@ function Breadcrumbs() {
       </ol>
     </nav>
   )
+}
+
+function Toaster() {
+  const [text, setText] = useState('')
+  const [seen, setSeen] = useState(0)
+  useEffect(() => {
+    const show = (event: Event) => {
+      setText((event as CustomEvent<string>).detail)
+      setSeen(n => n + 1)
+    }
+    window.addEventListener('nocone:toast', show)
+    return () => window.removeEventListener('nocone:toast', show)
+  }, [])
+  useEffect(() => {
+    if (!text) return
+    const timer = setTimeout(() => setText(''), 2600)
+    return () => clearTimeout(timer)
+  }, [text, seen])
+  return <div className="toast-area" role="status" aria-live="polite">{text && <div className="toast" key={seen}><CircleCheck size={16} aria-hidden="true" />{text}</div>}</div>
 }
 
 export function Shell({ user, canAddDevice, children }: { user: User; canAddDevice: boolean; children: ReactNode }) {
@@ -152,9 +181,8 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     { to: '/fleet', label: 'Health', icon: HeartPulse },
     { to: '/connections', label: 'Connections', icon: Cable },
     { to: '/locations', label: 'Locations', icon: MapPin },
-    { to: '/services', label: 'Services', icon: Globe },
+    { to: '/services', label: 'Service checks', icon: Globe },
     { to: '/bills', label: 'Traffic accounting', icon: Receipt },
-    ...(canAddDevice ? [{ to: '/devices/new', label: 'Add a device', icon: Plus }, { to: '/devices/discover', label: 'Discover devices', icon: Radar }] : []),
   ]
   const toggleSide = () => {
     if (window.matchMedia('(max-width:900px)').matches) { setDrawer(!drawer); return }
@@ -184,12 +212,23 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
         </Menu>
       </header>
+      <CommandPalette pages={[
+        { label: 'Network overview', to: '/', group: 'Overview', keywords: 'home dashboard' }, { label: 'Dashboards', to: '/dashboard', group: 'Overview' },
+        ...deviceItems.map(i => ({ label: i.label, to: i.to, group: 'Devices' })),
+        ...(canAddDevice ? [{ label: 'Add a device', to: '/devices/new', group: 'Devices', keywords: 'new create' }, { label: 'Discover devices', to: '/devices/discover', group: 'Devices', keywords: 'scan find' }] : []),
+        { label: 'What needs attention', to: '/alerts', group: 'Alerts', keywords: 'alerts active problems' }, { label: 'Problems and resolved ones', to: '/problems', group: 'Alerts' }, { label: 'Alert rules', to: '/alerts/rules', group: 'Alerts', keywords: 'checkers' }, { label: 'Maintenance', to: '/maintenance', group: 'Alerts' }, { label: 'Logs', to: '/logs', group: 'Alerts', keywords: 'events syslog traps' },
+        { label: 'Map', to: '/map', group: 'Network', keywords: 'topology' }, { label: 'Reports', to: '/reports', group: 'Network' },
+        ...(user.scoped ? [] : [{ label: 'Path monitor', to: '/paths', group: 'Network', keywords: 'traceroute ping' }, ...ipamItems.map(i => ({ label: i.label, to: i.to, group: 'IPAM', keywords: 'ip address' }))]),
+        ...(isAdmin ? [{ label: 'Settings', to: '/settings', group: 'Settings' }] : []),
+        { label: 'Your account', to: '/account', group: 'Settings', keywords: 'password profile' },
+      ]} />
+      <Toaster />
       <div className="app-frame">
         <nav className={`side${tight ? ' tight' : ''}${drawer ? ' open' : ''}`} aria-label="Main">
           <SideGroup label="Overview" icon={LayoutDashboard} tight={tight} onOpenMenu={openSide} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
           <SideGroup label="Devices" icon={Server} tight={tight} onOpenMenu={openSide} items={deviceItems} />
           <SideGroup label="Alerts" icon={Bell} tight={tight} onOpenMenu={openSide} badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
-            items={[{ to: '/alerts', label: 'Active alerts', icon: BellRing, end: true }, { to: '/problems', label: 'Problems', icon: Stethoscope }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]} />
+            items={[{ to: '/alerts', label: 'What needs attention', icon: BellRing, end: true }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]} />
           <SideLink to="/map" label="Map" icon={Network} tight={tight} />
           {!user.scoped && <SideLink to="/paths" label="Path monitor" icon={Route} tight={tight} />}
           {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}

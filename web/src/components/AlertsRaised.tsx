@@ -73,7 +73,7 @@ function Numbers({ data }: { data: Bucket[] }) {
 export function AlertsRaisedBody({ showTable = false, height }: { showTable?: boolean; height?: number }): ReactNode {
   const history = useHistory()
   if (history.isError) return <div className="notice" role="alert">{history.error.message}</div>
-  if (!history.data) return <p role="status">Loading…</p>
+  if (!history.data) return <p role="status" className="loading">Loading…</p>
   return showTable ? <Numbers data={history.data} /> : <Chart data={history.data} height={height} />
 }
 

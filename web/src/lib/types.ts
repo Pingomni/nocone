@@ -123,6 +123,7 @@ export interface Overview {
   devices_up: number
   devices_down: number
   devices_unreachable: number
+  customer_links_down: number
   ports_total: number
   ports_up: number
   ports_down: number

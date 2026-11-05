@@ -66,7 +66,7 @@ export default function App() {
   return (
     <Shell user={me.data} canAddDevice={canManage}>
       <Routes>
-        <Route path="/" element={<Overview canWrite={canManage} />} />
+        <Route path="/" element={<Overview canWrite={canManage} canAck={can('alerts.ack')} />} />
         <Route path="/devices" element={<Devices canWrite={canManage} />} />
         <Route path="/devices/new" element={canManage ? <AddDevice /> : <Navigate to="/devices" replace />} />
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} />} />

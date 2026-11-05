@@ -17,7 +17,7 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
         {canWrite && <Link className="btn" to="/devices/discover">Discover</Link>}
         {canWrite && <Link className="btn primary" to="/devices/new">Add device</Link>}
       </div>
-      {devices.isPending && <p role="status">Loading…</p>}
+      {devices.isPending && <p role="status" className="loading">Loading…</p>}
       {devices.isError && <div className="notice" role="alert">{devices.error.message}</div>}
       {devices.data?.length === 0 && (
         <div className="card empty"><h2>No devices yet</h2><p>Add a router or switch to start monitoring.</p></div>

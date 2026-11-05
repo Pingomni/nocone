@@ -10,7 +10,7 @@ import { DeviceStatus, Status } from '../components/ui'
 import { EVENT_STATUS } from '../device/ReadingLimits'
 import { valueText } from '../device/health'
 import { api } from '../lib/api'
-import { ago, bits, count, duration } from '../lib/format'
+import { agoShort, bits, count, duration } from '../lib/format'
 import { dataSize, packetRate } from '../lib/ports'
 import type { Alert, Bill, Device, Entity, FleetEntity, Overview, Port, RangeResult, ServiceCheck } from '../lib/types'
 import { AlertTable } from '../pages/Alerts'
@@ -313,7 +313,7 @@ function AlertBoxes({ config }: { config: Config }) {
           <Link key={a.id} className={`alert-box ${a.severity}`} to={a.device_id ? `/devices/${a.device_id}` : '/alerts'}>
             <strong><Icon size={14} aria-hidden="true" /> {a.device_name}</strong>
             <span>{a.entity_name || a.rule_name}</span>
-            <small>{a.rule_name}, {ago(a.fired_at ?? a.started_at).replace(' ago', '')}</small>
+            <small>{a.rule_name}, {agoShort(a.fired_at ?? a.started_at)}</small>
           </Link>
         )
       })}
@@ -335,7 +335,7 @@ function Log({ kind, config }: { kind: 'events' | 'syslog' | 'alerts'; config: C
         const at = line.at ?? line.started_at
         return (
           <li key={line.id}>
-            <time className="dim nw" title={at ? new Date(at).toLocaleString() : undefined}>{at ? ago(at).replace(' ago', '') : ''}</time>
+            <time className="dim nw" title={at ? new Date(at).toLocaleString() : undefined}>{at ? agoShort(at) : ''}</time>
             {line.device_id ? <Link className="nw" to={`/devices/${line.device_id}`}>{line.device_name}</Link> : <span className="nw">{line.device_name}</span>}
             <span className="log-message">{line.app && <b>{line.app} </b>}{line.message}</span>
           </li>
@@ -392,7 +392,7 @@ export function WidgetBody({ type, config, range }: { type: string; config: Conf
     case 'port_graph': return <PortGraph config={config} range={widgetRange} />
     case 'reading': return <Reading config={config} range={widgetRange} />
     case 'heatmap': return <Heatmap config={config} />
-    case 'map': return <Suspense fallback={<p role="status">Loading…</p>}><NetworkMap embedded /></Suspense>
+    case 'map': return <Suspense fallback={<p role="status" className="loading">Loading…</p>}><NetworkMap embedded /></Suspense>
     case 'top_ports': case 'ports': return <TopPorts config={config} />
     case 'top_devices': return <TopDevices config={config} />
     case 'talkers': return <TopTalkers showEmpty />

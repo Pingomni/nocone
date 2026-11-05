@@ -155,7 +155,7 @@ export function EditDevice() {
   const { id = '' } = useParams()
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(`/devices/${id}`), refetchOnWindowFocus: false })
   usePageTitle(device.data ? `Edit ${deviceName(device.data)}` : 'Edit device')
-  if (device.isPending) return <p role="status">Loading…</p>
+  if (device.isPending) return <p role="status" className="loading">Loading…</p>
   if (device.isError) return <div className="notice" role="alert">{device.error.message}</div>
   return (
     <>

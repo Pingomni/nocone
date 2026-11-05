@@ -28,7 +28,7 @@ export function Locations() {
   return (
     <>
       <div className="head"><h1>Locations<span className="sub">Taken from each device's SNMP location. Problems first.</span></h1></div>
-      {devices.isPending && <p role="status">Loading…</p>}
+      {devices.isPending && <p role="status" className="loading">Loading…</p>}
       {devices.isError && <div className="notice" role="alert">{devices.error.message}</div>}
       {devices.data?.length === 0 && <p className="dim">No devices yet.</p>}
       {groups.length > 0 && (

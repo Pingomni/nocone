@@ -39,7 +39,7 @@ export function Roles() {
       <div className="head"><h1>Roles<span className="sub">A custom role adds actions to what a viewer can do. Users, roles, groups and notification channels stay with administrators.</span></h1></div>
       <div className="grid">
         <section className="card s12">
-          {list.isPending && <p role="status">Loading…</p>}
+          {list.isPending && <p role="status" className="loading">Loading…</p>}
           {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
           {list.data?.roles.length === 0 && <p className="dim">No custom roles yet. Add one below, then choose it on the Users page.</p>}
           {!!list.data?.roles.length && (
@@ -134,7 +134,7 @@ export function Tenants() {
       <div className="head"><h1>Tenants<span className="sub">Each tenant has its own devices, users and alerts, and can't see any other's.</span></h1></div>
       <div className="grid">
         <section className="card s12">
-          {list.isPending && <p role="status">Loading…</p>}
+          {list.isPending && <p role="status" className="loading">Loading…</p>}
           {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
           {listError && <div className="notice" role="alert">{listError}</div>}
           {notice && <div className="flash" role="status" style={{ marginBottom: 14 }}>{notice}</div>}

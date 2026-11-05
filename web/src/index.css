@@ -1091,3 +1091,73 @@ textarea.input{min-height:auto}
 .config-copy dt{color:var(--ink2);font-size:12px}
 .config-copy dd{margin:0;overflow-wrap:anywhere}
 
+/* Waiting: the shape of a page rather than a word. */
+.loading{position:relative;height:120px;margin:0;color:transparent;border-radius:6px;background:linear-gradient(90deg,var(--grid) 25%,var(--raise) 50%,var(--grid) 75%);background-size:200% 100%;animation:shimmer 1.4s linear infinite;overflow:hidden}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.loading{animation:none}}
+
+/* A change worked. */
+.toast-area{position:fixed;right:20px;bottom:20px;z-index:60;pointer-events:none}
+.toast{display:flex;align-items:center;gap:8px;padding:9px 14px;background:var(--surface);color:var(--ink);border:1px solid var(--grid);border-left:3px solid var(--good);border-radius:6px;box-shadow:var(--shadow);font-size:13.5px;animation:rise-in .15s ease-out}
+.toast svg{color:var(--good)}
+
+/* Jump to anything. */
+.top .top-search{position:relative}
+.top .top-search .search{padding-right:66px}
+.search-hint{position:absolute;right:5px;top:5px;padding:0;border:0;background:none;cursor:pointer}
+kbd{display:inline-block;padding:1px 6px;border:1px solid var(--base);border-radius:3px;background:var(--raise);color:var(--ink2);font:500 11px/16px inherit}
+.palette{width:min(640px,calc(100vw - 32px));max-height:min(70vh,560px);margin:10vh auto 0;padding:0;border:1px solid var(--grid);border-radius:8px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);overflow:hidden}
+.palette[open]{display:flex;flex-direction:column}
+.palette::backdrop{background:rgba(7,16,31,.5)}
+.palette-search{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--grid);color:var(--ink2)}
+.palette-search input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--ink);font:inherit;font-size:15px}
+.palette-list{overflow-y:auto;padding:6px}
+.palette-group{padding:8px 8px 3px;font-size:12px;font-weight:600;color:var(--muted)}
+.palette-list button{display:flex;align-items:baseline;gap:10px;width:100%;padding:7px 8px;border:0;border-radius:4px;background:none;color:var(--ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+.palette-list button.on{background:var(--accent-wash);color:var(--accent)}
+.palette-label{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.palette-detail{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:12.5px}
+.palette-empty{padding:16px 8px;margin:0}
+@media (max-width:900px){.search-hint{display:none}.top .top-search .search{padding-right:10px}}
+
+/* One list of what's wrong. */
+.attention-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.attention{border-left:3px solid var(--neutral);border-bottom:1px solid var(--grid)}
+.attention:last-child{border-bottom:0}
+.attention.warning{border-left-color:var(--warning)}.attention.serious{border-left-color:var(--serious)}.attention.critical{border-left-color:var(--critical)}
+.attention.handled{border-left-color:var(--neutral);opacity:.72}
+.attention-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 10px 8px 6px}
+.attention-toggle{display:inline-grid;place-items:center;width:24px;height:24px;border:0;border-radius:4px;background:none;color:var(--ink2);cursor:pointer}
+.attention-toggle:hover{background:var(--raise)}
+.attention-toggle svg{transition:transform .12s ease}
+.attention-toggle[aria-expanded="true"] svg{transform:rotate(90deg)}
+.attention-head>.sev{min-width:82px;font-size:13px}
+.attention-title{flex:1;min-width:220px;display:flex;flex-direction:column}
+.attention-title strong{font-weight:600;font-size:13.5px;overflow-wrap:anywhere}
+.attention-title small{display:flex;flex-wrap:wrap;gap:0 12px;color:var(--ink2);font-size:12.5px}
+.attention-body{padding:2px 12px 12px 40px;font-size:13.5px;color:var(--ink)}
+.attention-body p{margin:6px 0}
+.nested-list{margin-top:8px;border:1px solid var(--grid);border-radius:4px}
+.nested-list .attention{border-left-width:2px}
+.attention-hide{margin:0;font-size:13px;white-space:nowrap}
+.attention-foot{margin:10px 0 0;font-size:13px}
+.alert-filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.alert-state{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:600;background:var(--raise);color:var(--ink2)}
+.alert-state.new{background:var(--danger-bg);color:var(--danger)}
+.alert-state.waiting{color:var(--serious)}
+.alert-entries tr.alert-row.critical.state-new td{background:color-mix(in srgb,var(--danger) 7%,transparent)}
+.alert-entries tr.alert-row td:first-child{box-shadow:inset 3px 0 0 var(--neutral)}
+.alert-entries tr.alert-row.warning td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
+.alert-entries tr.alert-row.serious td:first-child{box-shadow:inset 3px 0 0 var(--serious)}
+.alert-entries tr.alert-row.critical td:first-child{box-shadow:inset 3px 0 0 var(--critical)}
+.alert-entries tr.state-acked td,.alert-entries tr.state-silenced td{opacity:.75}
+
+/* Is my network OK? */
+.health-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 16px;margin-bottom:16px;background:var(--surface);border:1px solid var(--grid);border-left:4px solid var(--good);border-radius:6px}
+.health-banner.serious{border-left-color:var(--serious)}
+.health-banner.critical{border-left-color:var(--critical)}
+.health-banner .sev{font-weight:650;color:var(--ink)}
+.health-banner>span:last-child{flex:1;min-width:220px;display:flex;flex-direction:column}
+.health-banner strong{font-size:15px;font-weight:600}
+.health-banner small{font-size:13px;color:var(--ink2)}
+

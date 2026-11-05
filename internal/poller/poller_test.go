@@ -993,6 +993,28 @@ func TestSwitchingAnSNMPDeviceToPingOnly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// A customer's port being down is counted, whatever else is.
+	for i, alias := range []string{"Cust: Skrapar [1312]", "Customer - Acme", "Uplink to rack", "custom thing"} {
+		customer := PortData{Index: 10 + i, Name: fmt.Sprintf("ge%d", i), Alias: alias, Type: 6, CounterBits: 64, PacketBits: 64, AdminUp: true}
+		port2 := []PortData{port, customer}
+		if err := p.store(ctx, job, DeviceData{SysName: "router-1", UptimeSec: 1000, Ports: port2}, now.Add(time.Duration(i)*time.Second), 1); err != nil {
+			t.Fatal(err)
+		}
+		overview, err := store.GetOverview(ctx, user.TenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if i >= 2 {
+			want = 0
+		}
+		if overview.CustomerLinksDown != want {
+			t.Fatalf("%q: %d customer links down", alias, overview.CustomerLinksDown)
+		}
+	}
+	if err := p.store(ctx, job, DeviceData{SysName: "router-1", UptimeSec: 1000, Ports: []PortData{port}}, now.Add(5*time.Second), 1); err != nil {
+		t.Fatal(err)
+	}
 	version := snmp.Credentials{Version: snmp.VersionNone}
 	if _, err := store.Update(ctx, user, "", d.ID, device.DeviceUpdate{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: &version}); err != nil {
 		t.Fatal(err)

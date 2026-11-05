@@ -64,7 +64,7 @@ export function Connections() {
   return (
     <>
       <div className="head"><h1>Connections<span className="sub">Customers, transit, peering and core links, read from port descriptions.</span></h1></div>
-      {list.isPending && <p role="status">Loading…</p>}
+      {list.isPending && <p role="status" className="loading">Loading…</p>}
       {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
       {list.data && rows.length === 0 && (
         <Card title="Describe your ports to fill this page">

@@ -1078,3 +1078,25 @@ func TestSendReportAttachesAFile(t *testing.T) {
 		t.Fatalf("a header was injected: %s", mail)
 	}
 }
+
+// A peer an administrator stopped is doing what it was told, so it isn't an alert. A broken one is.
+func TestAStoppedBGPPeerDoesNotAlert(t *testing.T) {
+	f := setup(t)
+	start := time.Now()
+	f.evaluate(t, start)
+	f.exec(t, `INSERT INTO entities (tenant_id, device_id, kind, key, name, state, state_text, attrs, first_seen, last_seen)
+		SELECT tenant_id, id, 'bgp_peer', 'stopped', '192.0.2.1', 'critical', 'Idle', '{"admin":"stopped"}', now(), now() FROM devices`)
+	f.exec(t, `UPDATE devices SET status = 'up'`)
+	f.evaluate(t, start.Add(time.Second))
+	f.evaluate(t, start.Add(10*time.Minute))
+	if got := f.firing(t); len(got) != 0 {
+		t.Fatalf("a stopped peer alerted: %+v", got)
+	}
+	f.exec(t, `INSERT INTO entities (tenant_id, device_id, kind, key, name, state, state_text, attrs, first_seen, last_seen)
+		SELECT tenant_id, id, 'bgp_peer', 'broken', '192.0.2.2', 'critical', 'Idle', '{"admin":"running"}', now(), now() FROM devices`)
+	f.evaluate(t, start.Add(11*time.Minute))
+	f.evaluate(t, start.Add(30*time.Minute))
+	if got := f.firing(t); len(got) != 1 || !strings.Contains(got[0].Message, "192.0.2.2") {
+		t.Fatalf("a broken peer: %+v", got)
+	}
+}

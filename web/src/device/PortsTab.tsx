@@ -261,7 +261,7 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
       {active === 'fdb' && <section className="panel"><AttrTable items={fdb} columns={FDB_COLUMNS} filters={FDB_FILTERS} empty="No entries found." searchLabel="Search MAC addresses" /></section>}
       {active === 'neighbours' && <section className="panel"><AttrTable items={neighbours} columns={NEIGHBOUR_COLUMNS} filters={NEIGHBOUR_FILTERS} empty="No neighbours found." searchLabel="Search neighbours" /></section>}
       {active === 'sensors' && <section className="panel"><AttrTable items={sensors} columns={SENSOR_COLUMNS} empty="No sensors." searchLabel="Search sensors" /></section>}
-      {active === 'map' && <section className="panel"><Suspense fallback={<p role="status">Loading…</p>}><PortMap device={deviceRecord} neighbours={neighbours} /></Suspense></section>}
+      {active === 'map' && <section className="panel"><Suspense fallback={<p role="status" className="loading">Loading…</p>}><PortMap device={deviceRecord} neighbours={neighbours} /></Suspense></section>}
       {(active === 'graphs' || active === 'minigraphs') && <PortGraphGrid deviceId={deviceId} ports={ports} mini={active === 'minigraphs'} />}
       {active === 'removed' && <RemovedPorts deviceId={deviceId} list={removed.data ?? []} canWrite={canWrite} />}
       {active === 'flows' && <div className="grid"><TopTalkersOrEmpty deviceId={deviceId} /></div>}

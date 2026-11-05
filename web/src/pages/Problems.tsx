@@ -92,7 +92,7 @@ export function Problems({ canAck, canScan, unscoped }: { canAck: boolean; canSc
         <button type="button" className="btn small" aria-pressed={resolved} onClick={() => setResolved(true)}>Resolved</button>
       </div>
       {problems.isError && <div className="notice" role="alert">{problems.error.message}</div>}
-      {problems.isPending ? <p role="status">Loading…</p> : list.length === 0 ? (
+      {problems.isPending ? <p role="status" className="loading">Loading…</p> : list.length === 0 ? (
         <div className="card empty"><h2>{resolved ? 'No resolved problems yet' : 'No problems found'}</h2><p>{resolved ? 'Problems move here once they have stayed clear for 15 minutes.' : device ? 'Nothing looks wrong on this device right now.' : 'Nothing looks wrong on your devices right now.'}</p></div>
       ) : <ProblemList problems={list} canAck={canAck} hideDevice={Boolean(device)} />}
     </>
