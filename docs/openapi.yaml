@@ -128,6 +128,8 @@ paths:
     delete: {summary: Delete a custom field, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /ipam/linked/{kind}/{itemID}:
     get: {summary: Everything linked to one client service VLAN or VRF, responses: {'200': {description: Success}}}
+  /ipam/check:
+    get: {summary: "What in the address plan needs looking at: one address on different hardware, addresses not seen for days (default 30), and subnets running out", responses: {'200': {description: Success}}}
   /ipam/lookup:
     get: {summary: "nslookup an IP address or a name. q is what to look up, and server optionally chooses a DNS server", responses: {'200': {description: Success}}}
   /ipam/addresses/{itemID}/dns:

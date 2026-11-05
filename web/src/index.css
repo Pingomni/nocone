@@ -1395,3 +1395,9 @@ a.combo-text{color:inherit;text-decoration:none}
 .dt-cell.none{background:var(--track);opacity:.6}
 .dt-cell.future{background:transparent;border:1px dashed var(--grid)}
 @media print{.dt-wrap{overflow:visible}.dt-cell{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+/* IPAM address check and client summary */
+.ipam-check-days{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
+.ipam-check-tiles,.ipam-client-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}
+.ipam-check-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ipam-given{font-size:15px}

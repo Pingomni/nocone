@@ -48,6 +48,7 @@ func (s *Server) ipamRoutes(r chi.Router) {
 		r.With(manage).Post("/import", s.handleIPAMImport)
 		r.With(manage).Post("/addresses/bulk", s.handleIPAMBulk)
 		r.Get("/lookup", s.handleIPAMLookup)
+		r.Get("/check", s.handleIPAMCheck)
 		r.With(manage, validParam("itemID")).Post("/addresses/{itemID}/dns", s.handleIPAMAddressDNS)
 		r.With(manage, validParam("itemID")).Post("/subnets/{itemID}/dns", s.handleIPAMSubnetDNS)
 		r.With(validParam("itemID")).Get("/subnets/{itemID}/space", s.handleIPAMSpace)
@@ -295,6 +296,16 @@ func (s *Server) handleIPAMBulk(w http.ResponseWriter, r *http.Request) {
 	}
 	changed, err := s.ipamStore().Bulk(r.Context(), ipamActor(r), in)
 	ipamReply(s, w, "change addresses", map[string]int{"changed": changed}, err)
+}
+
+// handleIPAMCheck lists what in the plan needs a person. days is how long an address must go unseen.
+func (s *Server) handleIPAMCheck(w http.ResponseWriter, r *http.Request) {
+	days, err := strconv.Atoi(r.URL.Query().Get("days"))
+	if err != nil || days < 1 || days > 3650 {
+		days = 30
+	}
+	check, err := s.ipamStore().Check(r.Context(), userFrom(r.Context()).TenantID, days)
+	ipamReply(s, w, "check the address plan", check, err)
 }
 
 func (s *Server) handleIPAMSpace(w http.ResponseWriter, r *http.Request) {

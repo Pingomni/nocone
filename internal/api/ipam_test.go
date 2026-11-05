@@ -868,3 +868,75 @@ func TestLookingUpAddressesInThePlan(t *testing.T) {
 		t.Fatalf("other tenant: %d", status)
 	}
 }
+
+func TestAddressCheckFindsQuietAndFullSpace(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	wipe := func() {
+		_ = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM ipam_subnets; DELETE FROM ipam_sections`)
+			return err
+		})
+	}
+	wipe()
+	t.Cleanup(wipe)
+	send := func(method, path, body string, want int) string {
+		t.Helper()
+		status, reply := call(t, method, base+path, body, admin)
+		if status != want {
+			t.Fatalf("%s %s: %d %s", method, path, status, reply)
+		}
+		return reply
+	}
+	var section, subnet struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodPost, "/ipam/sections", `{"name":"Check"}`, 200)), &section); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodPost, "/ipam/subnets", fmt.Sprintf(`{"cidr":"10.60.0.0/28","section_id":%q,"threshold":25,"description":"Small office"}`, section.ID), 200)), &subnet); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{`{"address":"10.60.0.1","state":"active","hostname":"gw"}`, `{"address":"10.60.0.2","state":"active","hostname":"old-printer"}`, `{"address":"10.60.0.3","state":"reserved","hostname":"later"}`, `{"address":"10.60.0.4","state":"active","hostname":"new"}`} {
+		send(http.MethodPost, "/ipam/addresses", strings.Replace(a, `{`, fmt.Sprintf(`{"subnet_id":%q,`, subnet.ID), 1), 200)
+	}
+	// The gateway was seen today; the printer last 40 days ago; the reserved one and "new" never, but
+	// "new" was only just added.
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE ipam_addresses SET last_seen = CASE host(address) WHEN '10.60.0.1' THEN now() WHEN '10.60.0.2' THEN now() - interval '40 days' END,
+			created_at = CASE WHEN host(address) = '10.60.0.4' THEN now() ELSE now() - interval '90 days' END`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var check struct {
+		Quiet []struct {
+			Hostname string `json:"hostname"`
+		} `json:"quiet"`
+		Full []struct {
+			CIDR    string  `json:"cidr"`
+			Used    int     `json:"used"`
+			Percent float64 `json:"percent"`
+		} `json:"full"`
+		Conflicts []any `json:"conflicts"`
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/check", "", 200)), &check); err != nil {
+		t.Fatal(err)
+	}
+	if len(check.Quiet) != 1 || check.Quiet[0].Hostname != "old-printer" {
+		t.Errorf("quiet after 30 days: %+v", check.Quiet)
+	}
+	// 4 of 14 usable is past its 25% warning.
+	if len(check.Full) != 1 || check.Full[0].CIDR != "10.60.0.0/28" || check.Full[0].Used != 4 {
+		t.Errorf("full: %+v", check.Full)
+	}
+	if check.Conflicts == nil {
+		t.Error("conflicts should be a list, even when empty")
+	}
+	if err := json.Unmarshal([]byte(send(http.MethodGet, "/ipam/check?days=50", "", 200)), &check); err != nil || len(check.Quiet) != 0 {
+		t.Errorf("quiet after 50 days: %+v %v", check.Quiet, err)
+	}
+}

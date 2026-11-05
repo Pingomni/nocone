@@ -880,6 +880,7 @@ export function IpamClientPage({ canWrite }: { canWrite: boolean }) {
   const client = lists.clients.find(c => c.id === id)
   usePageTitle(client?.name ?? 'Client')
   const [editing, setEditing] = useState(false)
+  const [giving, setGiving] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const remove = useMutation({ mutationFn: () => api.delete(`/ipam/clients/${id}`), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); navigate('/ipam/clients') } })
   return (
@@ -888,9 +889,11 @@ export function IpamClientPage({ canWrite }: { canWrite: boolean }) {
         <h1><span className="ipam-crumb"><Link to="/ipam/clients">Clients</Link><ChevronRight size={16} aria-hidden="true" /></span>{client?.name ?? '…'}
           <span className="sub">{[client?.contact, client?.email, client?.phone, client?.notes].filter(Boolean).join(' · ') || 'No contact details yet'}</span>
         </h1>
-        {canWrite && client && <div className="ipam-buttons"><button type="button" className="btn" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" /> Edit</button><button type="button" className="btn danger" onClick={() => setConfirming(true)}><Trash2 size={14} aria-hidden="true" /> Delete</button></div>}
+        {canWrite && client && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setGiving(true)}><Plus size={14} aria-hidden="true" /> Give an IP</button><button type="button" className="btn" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" /> Edit</button><button type="button" className="btn danger" onClick={() => setConfirming(true)}><Trash2 size={14} aria-hidden="true" /> Delete</button></div>}
       </div>
       {client && <CustomValues appliesTo="client" fields={lists.fields} values={client.custom} />}
+      <ClientSummary id={id} />
+      {giving && client && <GiveAddress clientId={id} clientName={client.name} onClose={() => setGiving(false)} />}
       {editing && client && <ClientForm client={client} onClose={() => setEditing(false)} />}
       <LinkedLists kind="client" id={id} canWrite={canWrite} />
       <Confirm open={confirming} title={`Delete ${client?.name}?`} body="Their subnets, IPs and VLANs stay, but are no longer linked to anyone. If a port description still names them, they'll come back." confirm="Delete" onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)} busy={remove.isPending} />
@@ -1293,5 +1296,175 @@ export function IpamImport() {
         )}
       </section>
     </>
+  )
+}
+
+interface IpamCheckResult {
+  quiet_days: number
+  conflicts: { address: string; seen: string[]; address_id: string | null; subnet_id: string | null; client_name: string }[]
+  quiet: { id: string; address: string; subnet_id: string; subnet_cidr: string; state: string; source: string; hostname: string; description: string; client_name: string; last_seen: string | null; created_at: string }[]
+  full: { id: string; cidr: string; description: string; client_name: string; used: number; capacity: number; percent: number; warn: number }[]
+}
+
+// What in the plan needs a person, in one place: each list says why, and what to do about it.
+export function IpamCheck({ canWrite }: { canWrite: boolean }) {
+  usePageTitle('Address check')
+  const queryClient = useQueryClient()
+  const [days, setDays] = useState('30')
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const [releasing, setReleasing] = useState(false)
+  const check = useQuery({ queryKey: ['ipam', 'check', days], queryFn: () => api.get<IpamCheckResult>(`/ipam/check?days=${days}`) })
+  const release = useMutation({
+    mutationFn: () => api.post<{ changed: number }>('/ipam/addresses/bulk', { ids: [...chosen], delete: true }),
+    onSuccess: () => { setChosen(new Set()); setReleasing(false); queryClient.invalidateQueries({ queryKey: ['ipam'] }) },
+    onError: () => setReleasing(false),
+  })
+  const data = check.data
+  const quiet = data?.quiet ?? []
+  const toggle = (id: string) => setChosen(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
+  const total = data ? data.conflicts.length + data.quiet.length + data.full.length : 0
+  return (
+    <>
+      <div className="head">
+        <h1>Address check<span className="sub">What in the address plan needs a person: one address on two pieces of hardware, addresses nothing has seen for a while, and subnets running out.</span></h1>
+        <label className="ipam-check-days">Not seen for
+          <select className="btn" value={days} onChange={e => { setDays(e.target.value); setChosen(new Set()) }}>
+            {[7, 30, 90, 180, 365].map(d => <option key={d} value={d}>{d} days</option>)}
+          </select>
+        </label>
+      </div>
+      {check.isPending && <p role="status" className="loading">Checking the plan…</p>}
+      {check.isError && <div className="notice" role="alert">{check.error.message}</div>}
+      {release.isError && <div className="notice" role="alert">{errorText(release.error)}</div>}
+      {data && total === 0 && <div className="card empty"><h2>Nothing needs looking at</h2><p>No address is on two pieces of hardware, every recorded address has been seen in the last {days} days, and no subnet has passed its warning level.</p></div>}
+      {data && (
+        <div className="ipam-check-tiles">
+          <Tile className="" label="On two pieces of hardware" value={count(data.conflicts.length)} detail="Possible conflicts" />
+          <Tile className="" label={`Not seen for ${days} days`} value={count(quiet.length)} detail="Could be released" />
+          <Tile className="" label="Running out of room" value={count(data.full.length)} detail="Past their warning level" />
+        </div>
+      )}
+      {!!data?.conflicts.length && (
+        <section className="card ipam-section">
+          <h2 className="panel-title">One address, different hardware ({count(data.conflicts.length)})</h2>
+          <p className="dim">Devices see these addresses on different MAC addresses right now. It's a conflict if they're one network, or the same address reused in separate networks, which is fine if they're in separate VRFs.</p>
+          <div className="tbl"><table>
+            <thead><tr><th>Address</th><th>Seen as</th><th>In the plan</th></tr></thead>
+            <tbody>{data.conflicts.map(c => (
+              <tr key={c.address}>
+                <td className="mono nw">{c.address}</td>
+                <td>{c.seen.map(s => <div key={s} className="mono">{s}</div>)}</td>
+                <td className="nw">{c.subnet_id ? <Link to={`/ipam/subnets/${c.subnet_id}`}>Open its subnet</Link> : <span className="dim">Not recorded</span>}{c.client_name && <> · {c.client_name}</>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      )}
+      {quiet.length > 0 && (
+        <section className="card ipam-section">
+          <div className="ipam-check-head">
+            <h2 className="panel-title">Not seen for {days} days ({count(quiet.length)})</h2>
+            {canWrite && <button type="button" className="btn small danger" disabled={chosen.size === 0 || release.isPending} onClick={() => setReleasing(true)}><Trash2 size={14} aria-hidden="true" /> Release {chosen.size ? count(chosen.size) : ''} chosen</button>}
+          </div>
+          <p className="dim">Recorded as in use, but no device has reported them in ARP or on an interface, and no scan has found them. Reserved addresses are held on purpose, so they're never listed.</p>
+          <div className="tbl"><table>
+            <thead><tr>{canWrite && <th><input type="checkbox" aria-label="Choose all" checked={chosen.size === quiet.length} onChange={e => setChosen(e.target.checked ? new Set(quiet.map(q => q.id)) : new Set())} /></th>}<th>Address</th><th>Subnet</th><th>Name</th><th>Client</th><th>From</th><th>Last seen</th></tr></thead>
+            <tbody>{quiet.map(q => (
+              <tr key={q.id}>
+                {canWrite && <td><input type="checkbox" aria-label={`Choose ${q.address}`} checked={chosen.has(q.id)} onChange={() => toggle(q.id)} /></td>}
+                <td className="mono nw">{q.address}</td>
+                <td className="mono nw"><Link to={`/ipam/subnets/${q.subnet_id}`}>{q.subnet_cidr}</Link></td>
+                <td>{q.hostname || q.description || <span className="dim">–</span>}</td>
+                <td className="nw">{q.client_name || <span className="dim">–</span>}</td>
+                <td className="nw">{q.source === 'manual' ? 'Added by hand' : q.source === 'scan' ? 'A scan' : 'Discovered'}</td>
+                <td className="nw" title={new Date(q.last_seen ?? q.created_at).toLocaleString()}>{q.last_seen ? ago(q.last_seen) : <span className="dim">Never, added {ago(q.created_at)}</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      )}
+      {!!data?.full.length && (
+        <section className="card ipam-section">
+          <h2 className="panel-title">Running out of room ({count(data.full.length)})</h2>
+          <div className="tbl"><table>
+            <thead><tr><th>Subnet</th><th>Description</th><th>Client</th><th className="num">Used</th><th className="num">Warning at</th><th className="ipam-meter">Taken</th></tr></thead>
+            <tbody>{data.full.map(f => (
+              <tr key={f.id}>
+                <td className="mono nw"><Link to={`/ipam/subnets/${f.id}`}>{f.cidr}</Link></td>
+                <td>{f.description || <span className="dim">–</span>}</td>
+                <td className="nw">{f.client_name || <span className="dim">–</span>}</td>
+                <td className="num nw">{count(f.used)} of {count(f.capacity)}</td>
+                <td className="num">{f.warn}%</td>
+                <td className="ipam-meter"><Meter percent={f.percent} /></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      )}
+      <Confirm open={releasing} title={`Release ${count(chosen.size)} ${chosen.size === 1 ? 'address' : 'addresses'}?`} body="They're removed from the plan and become free. If a device reports one again, discovery records it again." confirm="Release" busy={release.isPending} onConfirm={() => release.mutate()} onCancel={() => setReleasing(false)} />
+    </>
+  )
+}
+
+// A client's links and traffic at a glance, from the monitored ports that name them.
+function ClientSummary({ id }: { id: string }) {
+  const linked = useQuery({ queryKey: ['ipam', 'linked', 'client', id], queryFn: () => api.get<IpamLinked>(`/ipam/linked/client/${id}`) })
+  if (!linked.data) return null
+  const { ports, subnets, addresses, vlans } = linked.data
+  const watched = ports.filter(p => p.admin_up)
+  const down = watched.filter(p => !p.oper_up).length
+  const inBps = ports.reduce((sum, p) => sum + p.in_bps, 0)
+  const outBps = ports.reduce((sum, p) => sum + p.out_bps, 0)
+  return (
+    <div className="ipam-client-tiles">
+      <Tile className="" label="Links" value={watched.length ? `${count(watched.length - down)} of ${count(watched.length)} up` : '–'} detail={down ? `${count(down)} down now` : watched.length ? 'All up' : 'No port names them'} />
+      <Tile className="" label="Traffic now" value={bits(inBps)} unit="in" detail={`${bits(outBps)} out`} />
+      <Tile className="" label="Address space" value={`${count(subnets.length)} ${subnets.length === 1 ? 'subnet' : 'subnets'}`} detail={`${count(addresses.length)} IPs · ${count(vlans.length)} VLANs`} />
+    </div>
+  )
+}
+
+// Takes the next free address in a subnet and gives it to the client, in one step.
+function GiveAddress({ clientId, clientName, onClose }: { clientId: string; clientName: string; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const subnets = useQuery({ queryKey: ['ipam', 'subnets'], queryFn: () => api.get<IpamSubnet[]>('/ipam/subnets') })
+  const usable = (subnets.data ?? []).filter(s => s.free_count !== '0')
+  const theirs = usable.filter(s => s.client_id === clientId)
+  const others = usable.filter(s => s.client_id !== clientId)
+  const [subnet, setSubnet] = useState('')
+  const [hostname, setHostname] = useState('')
+  const [description, setDescription] = useState('')
+  const chosenSubnet = subnet || theirs[0]?.id || ''
+  const give = useMutation({
+    mutationFn: () => api.post<{ address: string }>(`/ipam/subnets/${chosenSubnet}/next`, { client_id: clientId, state: 'active', hostname, description }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ipam'] }),
+  })
+  const label = (s: IpamSubnet) => `${s.cidr}${s.description ? ` – ${s.description}` : ''} (${bigCount(s.free_count)} free)`
+  return (
+    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); give.mutate() }}>
+      <h2>Give {clientName} an IP</h2>
+      {give.isError && <div className="notice" role="alert">{errorText(give.error)}</div>}
+      {give.data ? (
+        <>
+          <p className="ipam-given">Given <strong className="mono">{give.data.address}</strong> to {clientName}. It's in their IP addresses below.</p>
+          <div className="ipam-buttons"><button type="button" className="btn" onClick={() => { give.reset(); setHostname(''); setDescription('') }}>Give another</button><button type="button" className="btn primary" onClick={onClose}>Done</button></div>
+        </>
+      ) : (
+        <>
+          <div className="ipam-fields">
+            <Field label="From subnet" hint="The first free address in it is taken.">
+              <select className="input" required value={chosenSubnet} onChange={e => setSubnet(e.target.value)}>
+                {!chosenSubnet && <option value="">Choose a subnet</option>}
+                {theirs.length > 0 && <optgroup label={`${clientName}'s subnets`}>{theirs.map(s => <option key={s.id} value={s.id}>{label(s)}</option>)}</optgroup>}
+                <optgroup label={theirs.length ? 'Other subnets' : 'Subnets'}>{others.map(s => <option key={s.id} value={s.id}>{label(s)}</option>)}</optgroup>
+              </select>
+            </Field>
+            <Field label="Name"><input className="input" value={hostname} onChange={e => setHostname(e.target.value)} placeholder="Optional" /></Field>
+            <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} placeholder="Optional" /></Field>
+          </div>
+          <div className="ipam-buttons"><button className="btn primary" disabled={!chosenSubnet || give.isPending}>{give.isPending ? 'Taking one…' : 'Give the next free IP'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+        </>
+      )}
+    </form>
   )
 }

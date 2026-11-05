@@ -100,7 +100,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 const CRUMB_NAMES: Record<string, string> = {
   dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', downtime: 'Downtime calendar',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
-  paths: 'Path monitor', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields',
+  paths: 'Path monitor', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
 }
 const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
 
@@ -194,7 +194,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   const ipamItems: MenuItem[] = [
     { to: '/ipam', label: 'Subnets', icon: Binary, end: true }, { to: '/ipam/subnets', label: '', icon: Binary },
     { to: '/ipam/clients', label: 'Clients', icon: Binary }, { to: '/ipam/services', label: 'Services', icon: Binary }, { to: '/ipam/vlans', label: 'VLANs', icon: Binary }, { to: '/ipam/vrfs', label: 'VRFs', icon: Binary },
-    { to: '/ipam/calculator', label: 'Calculator', icon: Binary }, { to: '/ipam/dns', label: 'DNS lookup', icon: Binary }, { to: '/ipam/import', label: 'Import', icon: Binary }, { to: '/ipam/fields', label: 'Custom fields', icon: Binary },
+    { to: '/ipam/check', label: 'Address check', icon: Binary }, { to: '/ipam/calculator', label: 'Calculator', icon: Binary }, { to: '/ipam/dns', label: 'DNS lookup', icon: Binary }, { to: '/ipam/import', label: 'Import', icon: Binary }, { to: '/ipam/fields', label: 'Custom fields', icon: Binary },
   ].filter(item => item.label)
   return (
     <>
