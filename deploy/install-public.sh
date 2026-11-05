@@ -43,7 +43,9 @@ chmod 640 /etc/nocone/*
 
 echo "== Metric store and service"
 install -m 755 "$VM_BINARY" /usr/local/bin/victoria-metrics
-cat > /etc/systemd/system/victoria-metrics.service <<'UNIT'
+VM_UNIT=/etc/systemd/system/victoria-metrics.service
+VM_BEFORE=$(cat "$VM_UNIT" 2>/dev/null || true)
+cat > "$VM_UNIT" <<'UNIT'
 [Unit]
 Description=VictoriaMetrics for NOCOne
 After=network-online.target
@@ -52,7 +54,7 @@ After=network-online.target
 User=nocone
 Group=nocone
 StateDirectory=nocone-vm
-ExecStart=/usr/local/bin/victoria-metrics -storageDataPath=/var/lib/nocone-vm -httpListenAddr=127.0.0.1:8429 -retentionPeriod=30d
+ExecStart=/usr/local/bin/victoria-metrics -storageDataPath=/var/lib/nocone-vm -httpListenAddr=127.0.0.1:8429 -retentionPeriod=100y -storage.minFreeDiskSpaceBytes=1GB
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -64,6 +66,10 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now victoria-metrics
+# A running service keeps its old settings until it's restarted.
+if [ -n "$VM_BEFORE" ] && [ "$VM_BEFORE" != "$(cat "$VM_UNIT")" ]; then
+  systemctl restart victoria-metrics
+fi
 systemctl enable nocone
 systemctl restart nocone
 for _ in $(seq 1 30); do

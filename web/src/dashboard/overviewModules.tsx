@@ -1,5 +1,6 @@
 import { useContext, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
+import { historyPath } from '../charts/history'
 import type { Range } from '../charts/RangeSelect'
 import { AttentionList, groupAlerts } from '../components/Attention'
 import { CountUp, LiveDevices, Ring, TrafficSpark, type PortRole, type RingPart } from '../components/Live'
@@ -80,7 +81,7 @@ export function TrafficTile({ range }: { range: Range }) {
   const o = useOverview().data
   const traffic = useTraffic(range)
   if (!o) return null
-  return <Tile className="" label="Traffic now" value={<CountUp value={o.in_bps} format={bits} />} unit="in" visual={<TrafficSpark data={traffic.data} />} detail={`${bits(o.out_bps)} out · all ports`} />
+  return <Tile className="" label="Traffic now" value={<CountUp value={o.in_bps} format={bits} />} unit="in" visual={<Link to={historyPath('Traffic, all ports', { src: '/overview/traffic', mirror: true })} title="Open with its whole history" aria-label="Traffic history"><TrafficSpark data={traffic.data} /></Link>} detail={`${bits(o.out_bps)} out · all ports`} />
 }
 
 // Devices and ports, side by side in one card.
@@ -128,14 +129,14 @@ function RoleCell({ role, total, range }: { role: PortRole; total: RoleTraffic; 
     )
   }
   return (
-    <Link className="combo-cell" to={`/connections?role=${role}`}>
-      <span className="combo-text">
+    <div className="combo-cell">
+      <Link className="combo-text" to={`/connections?role=${role}`}>
         <span className="label">{label} <small>{count(total.ports)} {total.ports === 1 ? 'port' : 'ports'}{total.down > 0 && <span className="role-down">, {count(total.down)} down</span>}</small></span>
         <span className="combo-rates"><CountUp value={total.in_bps} format={bits} /><small> in</small></span>
         <span className="combo-rates"><CountUp value={total.out_bps} format={bits} /><small> out</small></span>
-      </span>
-      <span className="combo-spark"><TrafficSpark data={history.data} /></span>
-    </Link>
+      </Link>
+      <Link className="combo-spark" to={historyPath(`${label} traffic`, { src: `/overview/role-traffic?role=${role}`, mirror: true })} title="Open with its whole history" aria-label={`${label} traffic history`}><TrafficSpark data={history.data} /></Link>
+    </div>
   )
 }
 
@@ -146,14 +147,14 @@ export function TrafficSummary({ range }: { range: Range }) {
   if (!o) return null
   return (
     <div className="combo combo-3">
-      <Link className="combo-cell" to="/ports" title="Traffic that crosses two devices counts twice">
-        <span className="combo-text">
+      <div className="combo-cell" title="Traffic that crosses two devices counts twice">
+        <Link className="combo-text" to="/ports">
           <span className="label">Traffic now <small>all ports</small></span>
           <span className="combo-rates"><CountUp value={o.in_bps} format={bits} /><small> in</small></span>
           <span className="combo-rates"><CountUp value={o.out_bps} format={bits} /><small> out</small></span>
-        </span>
-        <span className="combo-spark"><TrafficSpark data={traffic.data} /></span>
-      </Link>
+        </Link>
+        <Link className="combo-spark" to={historyPath('Traffic, all ports', { src: '/overview/traffic', mirror: true })} title="Open with its whole history" aria-label="Traffic history"><TrafficSpark data={traffic.data} /></Link>
+      </div>
       <RoleCell role="uplink" total={o.uplink} range={range} />
       <RoleCell role="exchange" total={o.exchange} range={range} />
     </div>

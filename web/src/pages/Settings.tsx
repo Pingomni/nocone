@@ -147,10 +147,10 @@ export function DataSettings() {
       {(draft, set) => (
         <Card title="History kept">
           <label className="field">Keep device events for this many days
-            <input className="input" type="number" min={7} max={3650} placeholder="365, the default" value={draft.event_retention_days ?? ''} onChange={e => set({ event_retention_days: optionalNumber(e.target.value) })} />
+            <input className="input" type="number" min={7} max={3650} placeholder="3650, the default" value={draft.event_retention_days ?? ''} onChange={e => set({ event_retention_days: optionalNumber(e.target.value) })} />
           </label>
           <label className="field">Keep resolved alerts for this many days
-            <input className="input" type="number" min={7} max={3650} placeholder="365, the default" value={draft.alert_retention_days ?? ''} onChange={e => set({ alert_retention_days: optionalNumber(e.target.value) })} />
+            <input className="input" type="number" min={7} max={3650} placeholder="3650, the default" value={draft.alert_retention_days ?? ''} onChange={e => set({ alert_retention_days: optionalNumber(e.target.value) })} />
             <small className="hint">Anything older is removed within the hour. Open alerts are always kept, and so is the audit log. Graph history is set for the whole installation.</small>
           </label>
         </Card>

@@ -1258,3 +1258,34 @@ th.num .data-sort{flex-direction:row-reverse}
 /* A module that names itself is sized to fit, so it never shows a scrollbar. */
 .widget.bare .widget-body{overflow:hidden}
 .attention-actions{display:inline-flex;flex:none;gap:6px}
+
+/* A chart on a page of its own, with its whole history. */
+.chart-history{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;font-size:12px;border:1px solid var(--ring);border-radius:6px;color:var(--ink2);text-decoration:none;white-space:nowrap}
+.chart-history:hover{color:var(--ink);border-color:var(--axis)}
+.chart-wrap>.chart-history{position:absolute;top:4px;right:4px;z-index:2;background:var(--surface)}
+.chart-wrap:has(>.chart-history){position:relative}
+.period-history{margin-left:10px;font-size:12px;font-weight:450;vertical-align:middle}
+.history-previews{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.history-preview{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--grid);border-radius:8px;background:var(--surface);color:var(--ink2);font-size:13px;text-align:center;cursor:pointer}
+.history-preview:hover{border-color:var(--axis);color:var(--ink)}
+.history-preview[aria-pressed=true]{border-color:var(--accent,var(--series-1));color:var(--ink);font-weight:600}
+.history-preview .spark{position:relative;height:44px;width:100%}
+.history-bar,.history-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;padding:8px 12px}
+.history-dates{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.history-dates label{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.history-dates .btn,.history-move .btn{display:inline-flex;align-items:center;gap:5px}
+.history-error{font-size:13px;color:var(--danger)}
+.history-move{display:inline-flex;gap:6px;margin-left:auto}
+.history-options strong{font-size:13px}
+.history-options button{padding:5px 10px;border:0;border-radius:6px;background:none;color:var(--ink2);font-size:13px;cursor:pointer}
+.history-options button:hover{color:var(--ink)}
+.history-options button[aria-pressed=true]{background:var(--grid);color:var(--ink);font-weight:550}
+.history-options .history-link{display:inline-flex;align-items:center;gap:5px;margin-left:auto}
+.history-chart{margin-bottom:12px}
+.history-plot{height:440px}
+.history-hint{margin:8px 0 0;font-size:12.5px}
+@media (max-width:1100px){.history-previews{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:700px){.history-previews{grid-template-columns:repeat(2,minmax(0,1fr))}.history-move{margin-left:0}.history-plot{height:320px}}
+
+a.combo-text{color:inherit;text-decoration:none}
+.tile-visual:has(>.spark){display:block}

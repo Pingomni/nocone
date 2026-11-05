@@ -12,7 +12,7 @@ function stateOf(p: Port) {
 }
 
 // The counts come with words as well as color, so that they read the same for everyone.
-export function PortsPanel({ ports, traffic, onOpenPorts, onSelect }: { ports: Port[]; traffic: RangeResult | undefined; onOpenPorts: () => void; onSelect: (id: string) => void }) {
+export function PortsPanel({ deviceId, ports, traffic, onOpenPorts, onSelect }: { deviceId: string; ports: Port[]; traffic: RangeResult | undefined; onOpenPorts: () => void; onSelect: (id: string) => void }) {
   const up = ports.filter(p => p.admin_up && p.oper_up).length
   const down = ports.filter(p => p.admin_up && !p.oper_up).length
   const off = ports.filter(p => !p.admin_up).length
@@ -23,7 +23,7 @@ export function PortsPanel({ ports, traffic, onOpenPorts, onSelect }: { ports: P
   return (
     <section className="panel">
       <h2 className="panel-title">Ports<button type="button" className="btn small" onClick={onOpenPorts}>All {count(ports.length)} ports</button></h2>
-      <div className="chart small"><UPlotChart data={traffic} colors={['--series-1', '--series-2']} fmt={bits} area label="Device traffic" compact /></div>
+      <div className="chart small"><UPlotChart data={traffic} colors={['--series-1', '--series-2']} fmt={bits} area label="Device traffic" compact history={{ src: `/devices/${deviceId}/metrics?kind=traffic`, area: true }} /></div>
       <dl className="port-counts">
         <div><dt>Total</dt><dd>{count(ports.length)}</dd></div>
         <div className="up"><dt>Up</dt><dd>{count(up)}</dd></div>

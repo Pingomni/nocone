@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { History } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { historyPath, type ChartUnit } from '../charts/history'
 import { UPlotChart } from '../charts/UPlotChart'
 import { api } from '../lib/api'
 import type { RangeResult } from '../lib/types'
 
-// The metric store keeps 30 days by default, so a longer period would only show a shorter one.
 const PERIODS = [
   { range: '6h', label: '6 hours' },
   { range: '24h', label: 'Day' },
@@ -15,7 +17,7 @@ const SHORT_NAMES: Record<string, string> = { Inbound: 'In', Outbound: 'Out' }
 
 const COLORS = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5']
 
-function summary(values: (number | null)[]) {
+export function summary(values: (number | null)[]) {
   const known = values.filter((v): v is number => v != null)
   if (known.length === 0) return null
   const sorted = [...known].sort((a, b) => a - b)
@@ -41,6 +43,10 @@ interface RowProps {
   emptyText?: string
   /** In above zero and out below it. */
   mirror?: boolean
+  /** How its own history page shows values. Worked out from the address if left out. */
+  unit?: ChartUnit
+  /** The reading's own unit, such as °C. */
+  suffix?: string
   /** For traffic in bits per second: shows the 95th percentile and how much data moved, in this format. */
   totals?: (bytes: number) => string
 }
@@ -90,7 +96,7 @@ function Cell({ period, path, fmt, yMax, fit, area, title, totals, emptyText, mi
 export function PeriodRow(props: RowProps) {
   return (
     <section className="period-row">
-      <h2>{props.title}{props.note && <small>{props.note}</small>}</h2>
+      <h2>{props.title}{props.note && <small>{props.note}</small>}<Link className="chart-history period-history" to={historyPath(props.title, { src: props.path, unit: props.unit, suffix: props.suffix, mirror: props.mirror, area: props.area, fit: props.fit, yMax: props.yMax })} title="Open with its whole history"><History size={13} aria-hidden="true" /> History</Link></h2>
       <div className="period-grid">
         {PERIODS.map(period => <Cell key={period.range} {...props} period={period} />)}
       </div>

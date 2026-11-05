@@ -24,9 +24,9 @@ type Retention struct {
 	DeletedPorts time.Duration
 }
 
-// Default keeps a year of history and three months of delivery records.
+// Default keeps ten years of history and three months of delivery records.
 func Default() Retention {
-	return Retention{Events: 365 * 24 * time.Hour, Alerts: 365 * 24 * time.Hour, Notifications: 90 * 24 * time.Hour, Discovery: 90 * 24 * time.Hour, DeletedPorts: 90 * 24 * time.Hour}
+	return Retention{Events: 3650 * 24 * time.Hour, Alerts: 3650 * 24 * time.Hour, Notifications: 90 * 24 * time.Hour, Discovery: 90 * 24 * time.Hour, DeletedPorts: 90 * 24 * time.Hour}
 }
 
 // Run cleans up once an hour until ctx is cancelled.

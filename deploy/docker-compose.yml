@@ -12,7 +12,7 @@ services:
   victoria:
     image: victoriametrics/victoria-metrics:v1.155.0
     restart: unless-stopped
-    command: ["-storageDataPath=/storage", "-retentionPeriod=13"]
+    command: ["-storageDataPath=/storage", "-retentionPeriod=100y"]
     volumes: [victoria:/storage]
   nocone:
     build: {context: .., dockerfile: deploy/Dockerfile}

@@ -64,6 +64,8 @@ function GroupOverview({ deviceId, group }: { deviceId: string; group: HealthGro
       title={group.label}
       path={`/devices/${deviceId}/metrics?kind=entities&ids=${shown.map(e => e.id).join(',')}`}
       fmt={v => valueText(v, group.unit)}
+      unit="value"
+      suffix={group.unit}
       yMax={asPercent ? 100 : undefined}
       fit={!asPercent}
       note={group.items.length > MAX_LINES ? `First ${MAX_LINES} of ${group.items.length}. Open ${group.label} for the rest.` : undefined}
@@ -130,7 +132,7 @@ export function HealthTab({ deviceId, entities }: { deviceId: string; entities: 
       )}
       {group && group.key === 'processors' && <GroupOverview deviceId={deviceId} group={group} />}
       {group && group.key !== 'processors' && group.items.slice(0, MAX_ROWS).map(e => (
-        <PeriodRow key={e.id} title={e.name} path={`/devices/${deviceId}/metrics?kind=entities&ids=${e.id}`} fmt={v => valueText(v, e.unit)} yMax={e.unit === '%' ? 100 : undefined} fit={e.unit !== '%'} />
+        <PeriodRow key={e.id} title={e.name} path={`/devices/${deviceId}/metrics?kind=entities&ids=${e.id}`} fmt={v => valueText(v, e.unit)} unit="value" suffix={e.unit} yMax={e.unit === '%' ? 100 : undefined} fit={e.unit !== '%'} />
       ))}
       {group && (group.key === 'processors' || group.items.length > MAX_ROWS) && <ValueTable group={group} />}
       {active === 'sensors' && <SensorTable sensors={sensors} />}

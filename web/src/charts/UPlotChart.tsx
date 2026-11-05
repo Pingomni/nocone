@@ -1,9 +1,12 @@
 import { useContext, useEffect, useRef, useState } from 'react'
+import { History } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import type { RangeResult } from '../lib/types'
 import { ThemeContext, token } from '../theme'
 import { hideTip, showTip } from '../tip'
+import { historyPath, type ChartHistory } from './history'
 
 interface Props {
   /** Replaces the "collecting data" message. */
@@ -25,6 +28,10 @@ interface Props {
   fit?: boolean
   /** Draws each "out" series below zero and fills them all, so in and out never cover each other. */
   mirror?: boolean
+  /** Where its data comes from, which gives it a link to its own page with its whole history. */
+  history?: ChartHistory
+  /** Dragging across it chooses a period rather than zooming in place. */
+  onZoom?: (from: number, to: number) => void
 }
 
 function percentile95(values: (number | null)[]): number {
@@ -56,7 +63,7 @@ function aligned(data: RangeResult, mirror?: boolean): uPlot.AlignedData {
   return [data.times, ...data.series.map(s => (mirror && isOutbound(s.name) ? s.values.map(v => (v == null ? v : -v)) : s.values))] as uPlot.AlignedData
 }
 
-export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit, emptyText, mirror }: Props) {
+export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPercentile, compact, bare, fit, emptyText, mirror, history, onZoom }: Props) {
   const theme = useContext(ThemeContext)
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -64,6 +71,8 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
   const latest = useRef(data)
   const [showTable, setShowTable] = useState(false)
   latest.current = data
+  const zoom = useRef(onZoom)
+  zoom.current = onZoom
 
   const names = data?.series.map(s => s.name).join('|') ?? ''
   // One point can't draw a line, and it makes the time axis meaningless.
@@ -89,7 +98,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
       width: Math.max(el.clientWidth, 100),
       height: Math.max(el.clientHeight, 100),
       legend: { show: false },
-      cursor: { drag: { x: true, y: false }, points: { size: 8 } },
+      cursor: { drag: { x: true, y: false, setScale: !zoom.current }, points: { size: 8 } },
       scales: { x: { time: true }, y: { range: (_u, min, max) => {
         if (fit && max != null && min != null) {
           const pad = Math.max((max - min) * 0.15, Math.abs(max) * 0.02, 0.5)
@@ -110,11 +119,17 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
         stroke: resolved[i],
         width: mirror ? 1.5 : 2,
         spanGaps: false,
-        fill: mirror ? `${resolved[i]}55` : area && i === 0 ? `${resolved[i]}1a` : undefined,
+        // A comparison line drawn over the real data stays a line.
+        fill: /^(Previous|Trend) /.test(data?.series[i]?.name ?? '') ? undefined : mirror ? `${resolved[i]}55` : area && i === 0 ? `${resolved[i]}1a` : undefined,
         fillTo: mirror ? () => 0 : undefined,
         points: { show: false },
       }))],
       hooks: {
+        setSelect: [u => {
+          if (!zoom.current || u.select.width < 4) return
+          zoom.current(u.posToVal(u.select.left, 'x'), u.posToVal(u.select.left + u.select.width, 'x'))
+          u.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false)
+        }],
         setCursor: [u => {
           const i = u.cursor.idx
           const shown = latest.current
@@ -170,6 +185,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
 
   return (
     <div className="chart-wrap">
+      {history && bare && <Link className="chart-history" to={historyPath(label, history)} title="Open with its whole history"><History size={13} aria-hidden="true" /></Link>}
       <div className="legend-row" hidden={bare} style={bare ? { display: 'none' } : undefined}>
         <div className="legend">
           {data?.series.map((s, i) => (
@@ -181,6 +197,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
             </span>
           ))}
         </div>
+        {history && <Link className="chart-history" to={historyPath(label, history)} title="Open with its whole history"><History size={13} aria-hidden="true" /> History</Link>}
         {hasData && !compact && <button className="btn small" onClick={exportCsv}>CSV</button>}
         {hasData && !compact && <button className="btn small" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Chart' : 'Table'}</button>}
       </div>

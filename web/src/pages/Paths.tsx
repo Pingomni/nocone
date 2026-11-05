@@ -255,11 +255,11 @@ export function PathDetail({ canWrite }: { canWrite: boolean }) {
         <div className="grid ipam-section">
           <section className="card s8">
             <h2 className="panel-title">Latency at hop {hop}{chosen?.ip ? `, ${chosen.ip}` : ''}, {SPANS.find(([value]) => value === graphSpan)?.[1]}</h2>
-            <div className="chart"><UPlotChart data={latency} colors={['--series-1', '--series-2']} fmt={ms} label={`Latency at hop ${hop} over time`} /></div>
+            <div className="chart"><UPlotChart data={latency} colors={['--series-1', '--series-2']} fmt={ms} label={`Latency at hop ${hop} over time`} history={{ src: `/traces/${id}/series?hop=${hop}`, unit: 'ms', pick: ['Average latency', 'Worst latency'] }} /></div>
           </section>
           <section className="card s4">
             <h2 className="panel-title">Packet loss at hop {hop}</h2>
-            <div className="chart"><UPlotChart data={loss} colors={['--critical']} fmt={v => percent(v)} yMax={100} area bare label={`Packet loss at hop ${hop} over time`} /></div>
+            <div className="chart"><UPlotChart data={loss} colors={['--critical']} fmt={v => percent(v)} yMax={100} area bare label={`Packet loss at hop ${hop} over time`} history={{ src: `/traces/${id}/series?hop=${hop}`, unit: 'percent', pick: ['Packet loss'], yMax: 100, area: true }} /></div>
           </section>
         </div>
       )}

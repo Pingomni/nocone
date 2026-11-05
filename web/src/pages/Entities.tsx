@@ -92,7 +92,7 @@ export function EntityTabs({ deviceId, range, only, exclude, excludeKinds }: { d
       {selected && (
         <div className="entity-group">
           <div className="card-head"><h2>{selected.name}</h2><button className="btn small" onClick={() => setSelected(null)}>Close</button></div>
-          <div className="chart small"><UPlotChart data={graph.data} colors={['--series-1']} fmt={v => `${v.toLocaleString('en-US', { maximumFractionDigits: 1 })}${selected.unit ? ` ${selected.unit}` : ''}`} area label={`${selected.name} over time`} /></div>
+          <div className="chart small"><UPlotChart data={graph.data} colors={['--series-1']} fmt={v => `${v.toLocaleString('en-US', { maximumFractionDigits: 1 })}${selected.unit ? ` ${selected.unit}` : ''}`} area label={`${selected.name} over time`} history={{ src: `/devices/${deviceId}/metrics?kind=entity&entity=${selected.id}`, unit: 'value', suffix: selected.unit ?? '', area: true }} /></div>
         </div>
       )}
       {active.kinds.map(kind => {

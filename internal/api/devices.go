@@ -31,7 +31,7 @@ import (
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var ranges = map[string]time.Duration{
-	"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour,
+	"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "2d": 2 * 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour, "1y": 365 * 24 * time.Hour, "3y": 3 * 365 * 24 * time.Hour,
 }
 
 func (s *Server) deviceRoutes(r chi.Router) {
@@ -46,6 +46,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/collector-sites", s.handleCollectorSites)
 	r.Get("/flows", s.handleFleetFlows)
 	r.Get("/connections", s.handleConnections)
+	r.Get("/history/start", s.handleHistoryStart)
 	r.Get("/maintenance-windows", s.handleListWindows)
 	r.With(requirePermission(auth.PermMaintenance), requireUnscoped).Post("/maintenance-windows", s.handleCreateWindow)
 	r.With(requirePermission(auth.PermMaintenance), requireUnscoped, validParam("windowID")).Delete("/maintenance-windows/{windowID}", s.handleDeleteWindow)
@@ -299,20 +300,59 @@ func (s *Server) handleDeviceEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, events)
 }
 
+const (
+	maxGraphPoints = 1500
+	maxGraphSpan   = 20 * 365 * 24 * time.Hour
+)
+
 // window returns the query span, the step between points, and a rate window wide enough to
 // always include two samples of a device polled once a minute.
 func window(r *http.Request) (start, end time.Time, step, rate time.Duration, ok bool) {
-	name := r.URL.Query().Get("range")
-	if name == "" {
-		name = "24h"
-	}
-	span, ok := ranges[name]
-	if !ok {
-		return start, end, 0, 0, false
+	q := r.URL.Query()
+	points := 240
+	if v, err := strconv.Atoi(q.Get("points")); err == nil && v >= 30 {
+		points = min(v, maxGraphPoints)
 	}
 	end = time.Now()
-	step = max(span/240, 15*time.Second)
-	return end.Add(-span), end, step, max(step, 3*time.Minute), true
+	if q.Get("from") != "" || q.Get("to") != "" {
+		from, errFrom := strconv.ParseInt(q.Get("from"), 10, 64)
+		to, errTo := strconv.ParseInt(q.Get("to"), 10, 64)
+		if errFrom != nil || errTo != nil || from <= 0 || from >= to {
+			return start, end, 0, 0, false
+		}
+		start = time.Unix(from, 0)
+		if chosen := time.Unix(to, 0); chosen.Before(end) {
+			end = chosen
+		}
+		if !start.Before(end) || end.Sub(start) > maxGraphSpan {
+			return start, end, 0, 0, false
+		}
+	} else {
+		name := q.Get("range")
+		if name == "" {
+			name = "24h"
+		}
+		span, known := ranges[name]
+		if !known {
+			return start, end, 0, 0, false
+		}
+		start = end.Add(-span)
+	}
+	step = max(end.Sub(start)/time.Duration(points), 15*time.Second)
+	return start, end, step, max(step, 3*time.Minute), true
+}
+
+// handleHistoryStart says when monitoring began, which is as far back as there's anything to show.
+func (s *Server) handleHistoryStart(w http.ResponseWriter, r *http.Request) {
+	var started *time.Time
+	err := db.InTenant(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(r.Context(), `SELECT min(created_at) FROM devices`).Scan(&started)
+	})
+	if err != nil {
+		s.fail(w, "read when history starts", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"start": started})
 }
 
 // The labels below hold only IDs that have been validated or come from the session, so

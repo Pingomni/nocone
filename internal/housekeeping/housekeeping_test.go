@@ -34,7 +34,7 @@ func TestCleanKeepsWhatStillMatters(t *testing.T) {
 		t.Fatal(err)
 	}
 	var old, recent time.Time
-	old, recent = time.Now().AddDate(-2, 0, 0), time.Now()
+	old, recent = time.Now().AddDate(-11, 0, 0), time.Now()
 	var tenant, device, rule string
 	err = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT id::text FROM tenants WHERE name = 'Acme'`).Scan(&tenant); err != nil {

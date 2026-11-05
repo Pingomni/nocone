@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
+import { historyPath } from '../charts/history'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
 import type { LiveDevice, RangeResult, RoleTraffic } from '../lib/types'
@@ -151,7 +152,7 @@ export function RoleTile({ role, total, range, className = 's6' }: { role: PortR
         <div className="value role-value"><span><CountUp value={total.in_bps} format={bits} /><small> in</small></span><span><CountUp value={total.out_bps} format={bits} /><small> out</small></span></div>
         <div className="delta"><Link to={`/connections?role=${role}`}>{count(total.ports)} {total.ports === 1 ? 'port' : 'ports'}</Link>{total.down > 0 && <span className="role-down">, {count(total.down)} down</span>}</div>
       </div>
-      <div className="tile-visual"><TrafficSpark data={history.data} /></div>
+      <Link className="tile-visual" to={historyPath(title, { src: `/overview/role-traffic?role=${role}`, mirror: true })} title="Open with its whole history" aria-label={`${title} history`}><TrafficSpark data={history.data} /></Link>
     </section>
   )
 }

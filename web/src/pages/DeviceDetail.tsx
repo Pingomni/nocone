@@ -72,11 +72,11 @@ function Facts({ d }: { d: Device }) {
   )
 }
 
-function MiniGraph({ title, data, fmt, yMax, colors = ['--series-1'] }: { title: string; data: RangeResult | undefined; fmt: (v: number) => string; yMax?: number; colors?: string[] }) {
+function MiniGraph({ title, data, fmt, yMax, colors = ['--series-1'], src }: { title: string; data: RangeResult | undefined; fmt: (v: number) => string; yMax?: number; colors?: string[]; src: string }) {
   return (
     <section className="panel">
       <h2 className="panel-title">{title}</h2>
-      <div className="chart mini"><UPlotChart data={data} colors={colors} fmt={fmt} yMax={yMax} label={title} compact /></div>
+      <div className="chart mini"><UPlotChart data={data} colors={colors} fmt={fmt} yMax={yMax} label={title} compact history={{ src, yMax }} /></div>
     </section>
   )
 }
@@ -251,14 +251,14 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
           <div className="device-col">
             <Facts d={d} />
             <DeviceNotes deviceId={id} canWrite={canWrite} />
-            {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} /> : null}
-            {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} />}
-            <MiniGraph title="Latency" data={latency.data} fmt={ms} />
-            {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} />}
+            {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
+            {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}
+            <MiniGraph title="Latency" data={latency.data} fmt={ms} src={`${base}/metrics?kind=latency`} />
+            {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} src={`${base}/metrics?kind=ping_loss`} />}
           </div>
           <div className="device-col">
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
-            {portList.length > 0 && <PortsPanel ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
+            {portList.length > 0 && <PortsPanel deviceId={id} ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
             <section className="panel">
               <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
               <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />

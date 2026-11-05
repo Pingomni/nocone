@@ -179,7 +179,7 @@ function Bills({ config }: { config: Config }) {
 function Traffic({ range, config }: { range: Range; config: Config }) {
   const traffic = useLive<RangeResult>(['overview-traffic', range], `/overview/traffic?range=${range}`)
   if (traffic.isError) return <Problem error={traffic.error} />
-  return <div className="fill-chart"><UPlotChart data={traffic.data} colors={COLORS2} fmt={bits} mirror={config.style !== 'area'} area={config.style === 'area'} label="Network traffic" /></div>
+  return <div className="fill-chart"><UPlotChart data={traffic.data} colors={COLORS2} fmt={bits} mirror={config.style !== 'area'} area={config.style === 'area'} label={config.title || 'Network traffic'} history={{ src: '/overview/traffic', mirror: true }} /></div>
 }
 
 const percent = (v: number) => `${v.toFixed(v >= 10 || v === 0 ? 0 : 1)}%`
@@ -191,9 +191,9 @@ function DeviceGraph({ config, range }: { config: Config; range: Range }) {
   if (!config.device) return <Empty>Choose a device in this widget's settings.</Empty>
   if (graph.isError) return <Problem error={graph.error} />
   const label = DEVICE_GRAPHS.find(([k]) => k === kind)?.[1] ?? kind
-  if (kind === 'traffic') return <div className="fill-chart"><UPlotChart data={graph.data} colors={COLORS2} fmt={bits} mirror label={label} /></div>
+  if (kind === 'traffic') return <div className="fill-chart"><UPlotChart data={graph.data} colors={COLORS2} fmt={bits} mirror label={label} history={{ src: `/devices/${config.device}/metrics?kind=${kind}`, mirror: true }} /></div>
   const fmt = kind === 'cpu' || kind === 'availability' ? percent : kind === 'latency' ? (v: number) => `${v.toFixed(1)} ms` : kind === 'uptime' ? (v: number) => duration(v * 86400) : (v: number) => `${v.toFixed(2)} s`
-  return <div className="fill-chart"><UPlotChart data={graph.data} colors={COLORS2} fmt={fmt} yMax={kind === 'cpu' || kind === 'availability' ? 100 : undefined} area label={label} /></div>
+  return <div className="fill-chart"><UPlotChart data={graph.data} colors={COLORS2} fmt={fmt} yMax={kind === 'cpu' || kind === 'availability' ? 100 : undefined} area label={label} history={{ src: `/devices/${config.device}/metrics?kind=${kind}`, area: true, yMax: kind === 'cpu' || kind === 'availability' ? 100 : undefined }} /></div>
 }
 
 function PortGraph({ config, range }: { config: Config; range: Range }) {
@@ -203,7 +203,7 @@ function PortGraph({ config, range }: { config: Config; range: Range }) {
   if (graph.isError) return <Problem error={graph.error} />
   const label = PORT_GRAPHS.find(([k]) => k === kind)?.[1] ?? kind
   const fmt = kind === 'traffic' || kind === 'ipv6' ? bits : kind === 'unicast' || kind === 'nonunicast' ? packetRate : kind === 'percent' ? percent : kind === 'pktsize' ? (v: number) => `${Math.round(v)} B` : perSecond
-  return <div className="fill-chart"><UPlotChart data={graph.data} colors={COLORS4} fmt={fmt} mirror label={label} emptyText="Nothing recorded in this period." /></div>
+  return <div className="fill-chart"><UPlotChart data={graph.data} colors={COLORS4} fmt={fmt} mirror label={label} emptyText="Nothing recorded in this period." history={{ src: `/devices/${config.device}/metrics?kind=${kind}&port=${config.port}`, mirror: true }} /></div>
 }
 
 function Reading({ config, range }: { config: Config; range: Range }) {
@@ -219,7 +219,7 @@ function Reading({ config, range }: { config: Config; range: Range }) {
     <div className="reading">
       <div className={`big-number small${e.event === 'alert' ? ' bad' : e.event === 'warning' ? ' warn' : ''}`}><span>{e.value == null ? '–' : valueText(e.value, e.unit)}</span><small>{e.name}</small></div>
       {status && <div className="reading-status"><Status kind={status.kind}>{status.label}</Status></div>}
-      <div className="reading-chart"><UPlotChart data={graph.data} colors={COLORS2} fmt={v => valueText(v, e.unit)} fit bare label={e.name} /></div>
+      <div className="reading-chart"><UPlotChart data={graph.data} colors={COLORS2} fmt={v => valueText(v, e.unit)} fit bare label={e.name} history={{ src: `/devices/${config.device}/metrics?kind=entities&ids=${config.sensor}`, unit: 'value', suffix: e.unit, fit: true }} /></div>
     </div>
   )
 }

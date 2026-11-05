@@ -138,7 +138,7 @@ export function StreamingTelemetry({ deviceId, isAdmin }: { deviceId: string; is
               <button className="btn small" onClick={() => setSelected(null)}>Close</button>
             </span>
           </div>
-          <div className="chart small"><UPlotChart data={graph.data} colors={['--series-1']} fmt={number} label={`${selected} over time`} /></div>
+          <div className="chart small"><UPlotChart data={graph.data} colors={['--series-1']} fmt={number} label={`${selected} over time`} history={{ src: `${base}/metrics?kind=gnmi&path=${encodeURIComponent(selected)}` }} /></div>
         </>
       )}
       {!!rows.length && !editing && (

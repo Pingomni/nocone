@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	neturl "net/url"
 	"os"
 	"regexp"
@@ -1470,5 +1471,49 @@ func TestOverviewLayoutIsEachPersonsOwn(t *testing.T) {
 	}
 	if _, body := call(t, http.MethodGet, base, "", admin); !strings.Contains(body, `"layout":null`) {
 		t.Errorf("after reset: %s", body)
+	}
+}
+
+// A graph can be read for any period, and a period that makes no sense is refused.
+func TestGraphWindows(t *testing.T) {
+	read := func(query string) (time.Time, time.Time, time.Duration, bool) {
+		r := httptest.NewRequest(http.MethodGet, "/x?"+query, nil)
+		start, end, step, _, ok := window(r)
+		return start, end, step, ok
+	}
+	now := time.Now()
+	for _, name := range []string{"6h", "2d", "90d", "1y", "3y"} {
+		if _, _, _, ok := read("range=" + name); !ok {
+			t.Errorf("range %s refused", name)
+		}
+	}
+	from, to := now.Add(-48*time.Hour).Unix(), now.Add(-24*time.Hour).Unix()
+	start, end, step, ok := read(fmt.Sprintf("from=%d&to=%d&points=720", from, to))
+	if !ok || start.Unix() != from || end.Unix() != to || step != 2*time.Minute {
+		t.Errorf("a period: %v %v %v %v", start, end, step, ok)
+	}
+	// Asking about the future stops at now.
+	if _, end, _, ok := read(fmt.Sprintf("from=%d&to=%d", from, now.Add(time.Hour).Unix())); !ok || end.After(time.Now()) {
+		t.Errorf("into the future: %v %v", end, ok)
+	}
+	if _, _, step, _ := read(fmt.Sprintf("from=%d&to=%d&points=999999", from, to)); step < 24*time.Hour/maxGraphPoints {
+		t.Errorf("too many points: %v", step)
+	}
+	for _, bad := range []string{
+		"range=nonsense", "from=abc&to=5", "from=5", "to=5",
+		fmt.Sprintf("from=%d&to=%d", to, from), fmt.Sprintf("from=%d&to=%d", now.Add(time.Hour).Unix(), now.Add(2*time.Hour).Unix()), "from=1&to=9999999999",
+	} {
+		if _, _, _, ok := read(bad); ok {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestHistoryStartsWhenMonitoringBegan(t *testing.T) {
+	srv := testServerWith(t, nil)
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	status, body := call(t, http.MethodGet, srv.URL+"/api/v1/history/start", "", admin)
+	if status != http.StatusOK || !strings.Contains(body, `"start":null`) {
+		t.Errorf("no devices yet: %d %s", status, body)
 	}
 }

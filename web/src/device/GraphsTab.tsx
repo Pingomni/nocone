@@ -85,7 +85,7 @@ export function GraphsTab({ deviceId, isAdmin, entities, pingOnly }: { deviceId:
       {active === 'processor' && <PeriodRow title="Average processor use" path={metric('cpu')} fmt={percent} yMax={100} area />}
       {active === 'netstats' && NETSTAT_GROUPS.map(group => {
         const ids = netstats.filter(e => e.name.startsWith(group.prefix)).map(e => e.id)
-        return ids.length > 0 && <PeriodRow key={group.title} title={group.title} path={`${metric('entities')}&ids=${ids.join(',')}`} fmt={group.fmt} />
+        return ids.length > 0 && <PeriodRow key={group.title} title={group.title} path={`${metric('entities')}&ids=${ids.join(',')}`} fmt={group.fmt} unit={group.title === 'TCP connections open' ? 'number' : 'persec'} />
       })}
       {active === 'poller' && (
         <>

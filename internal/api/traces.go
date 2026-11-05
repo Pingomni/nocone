@@ -195,24 +195,33 @@ func (s *Server) handleTraceSeries(w http.ResponseWriter, r *http.Request) {
 		s.traceError(w, "read path", err)
 		return
 	}
-	span, known := traceRanges[r.URL.Query().Get("range")]
-	if !known {
-		span = time.Hour
+	end := time.Now()
+	start := end.Add(-time.Hour)
+	step := time.Duration(0)
+	if span, known := traceRanges[r.URL.Query().Get("range")]; known {
+		start, step = end.Add(-span), span/300
+	} else if r.URL.Query().Get("range") != "" || r.URL.Query().Get("from") != "" {
+		var ok bool
+		if start, end, step, _, ok = window(r); !ok {
+			writeError(w, http.StatusBadRequest, "Unknown time range.")
+			return
+		}
+	} else {
+		step = time.Hour / 300
 	}
 	hop, err := strconv.Atoi(r.URL.Query().Get("hop"))
 	if err != nil || hop < 1 || hop > 64 {
 		writeError(w, http.StatusBadRequest, "Unknown hop.")
 		return
 	}
-	step := max(span/300, time.Duration(target.Interval)*time.Second)
+	step = max(step, time.Duration(target.Interval)*time.Second)
 	seconds := int(step.Seconds())
 	selector := fmt.Sprintf(`{tenant="%s",target="%s",hop="%d"}`, tenant, id, hop)
-	end := time.Now()
 	result, err := s.metrics.QueryRange(r.Context(), []metrics.NamedQuery{
 		{Name: "Average latency", Query: fmt.Sprintf(`avg_over_time(nocone_trace_rtt_ms%s[%ds])`, selector, seconds)},
 		{Name: "Worst latency", Query: fmt.Sprintf(`max_over_time(nocone_trace_rtt_ms%s[%ds])`, selector, seconds)},
 		{Name: "Packet loss", Query: fmt.Sprintf(`avg_over_time(nocone_trace_lost%s[%ds]) * 100`, selector, seconds)},
-	}, end.Add(-span), end, step)
+	}, start, end, step)
 	if err != nil {
 		s.fail(w, "read path history", err)
 		return
