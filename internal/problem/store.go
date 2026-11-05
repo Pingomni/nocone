@@ -99,7 +99,7 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	hour := int(now.UTC().Weekday())*24 + now.UTC().Hour()
 	rows, err := tx.Query(ctx, `
 		SELECT d.id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host, d.status, d.status_reason, d.sys_location,
-		       COALESCE(d.collector_site, ''), COALESCE(d.parent_id::text, ''), d.cpu_percent,
+		       COALESCE(d.collector_site, ''), COALESCE(d.parent_id::text, ''), d.cpu_percent, d.ping_loss_avg,
 		       COALESCE((SELECT sum(h.mean) FROM ports p JOIN port_baseline_hours h ON h.port_id = p.id AND h.hour_of_week = $3 AND h.samples >= 24 WHERE p.device_id = d.id AND NOT p.ignored), 0),
 		       COALESCE((SELECT sum(greatest(p.in_bps, p.out_bps)) FROM ports p JOIN port_baseline_hours h ON h.port_id = p.id AND h.hour_of_week = $3 AND h.samples >= 24 WHERE p.device_id = d.id AND NOT p.ignored), 0)
 		FROM devices d WHERE `+scope+` ORDER BY d.id`, deviceID, now, hour)
@@ -108,7 +108,7 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	}
 	snap.Devices, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (deviceData, error) {
 		var d deviceData
-		err := r.Scan(&d.ID, &d.Name, &d.Host, &d.Status, &d.Reason, &d.Location, &d.Site, &d.Parent, &d.CPU, &d.Expected, &d.Current)
+		err := r.Scan(&d.ID, &d.Name, &d.Host, &d.Status, &d.Reason, &d.Location, &d.Site, &d.Parent, &d.CPU, &d.PingLoss, &d.Expected, &d.Current)
 		return d, err
 	})
 	if err != nil {

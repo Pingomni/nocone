@@ -37,6 +37,9 @@ export interface Device {
   poll_interval_s: number
   status: 'unknown' | 'up' | 'snmp_down' | 'down'
   latency_ms: number | null
+  ping_loss: number | null
+  ping_loss_avg: number | null
+  ping_jitter_ms: number | null
   parent_id: string | null
   profile_id: string
   vendor: string

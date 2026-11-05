@@ -56,7 +56,11 @@ function Facts({ d }: { d: Device }) {
     ['Latency', d.latency_ms == null ? '–' : ms(d.latency_ms)],
   ]
   // A ping tells us nothing about what the device is, so those rows would only say so.
-  const shown = pingOnly ? rows.filter(([label]) => ['Address', 'Polling', 'Last polled', 'Latency'].includes(label)) : rows
+  const pingRows: [string, React.ReactNode][] = [
+    ['Packet loss', d.ping_loss == null ? 'Not measured' : `${Math.round(d.ping_loss)}% in the last burst, ${(d.ping_loss_avg ?? 0).toFixed(1)}% lately`],
+    ['Jitter', d.ping_jitter_ms == null ? '–' : `${d.ping_jitter_ms.toFixed(1)} ms`],
+  ]
+  const shown = pingOnly ? [...rows.filter(([label]) => ['Address', 'Polling', 'Last polled', 'Latency'].includes(label)), ...pingRows] : rows
   return (
     <section className="panel">
       <h2 className="panel-title">About this device</h2>
@@ -119,6 +123,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`${base}/entities`), refetchInterval: 60_000 })
   const traffic = useQuery({ queryKey: ['device-traffic', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const cpu = useQuery({ queryKey: ['device-cpu', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=cpu&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
+  const pingLoss = useQuery({ queryKey: ['device-ping-loss', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=ping_loss&range=${range}`), enabled: device.data?.snmp_version === 'none', refetchInterval: 30_000 })
   const latency = useQuery({ queryKey: ['device-latency', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=latency&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const memoryEntity = entities.data?.find(e => e.kind === 'memory' && e.value != null)
   const memory = useQuery({
@@ -130,6 +135,11 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   })
   const alerts = useQuery({ queryKey: ['device-alerts', id], queryFn: () => api.get<Alert[]>(`/alerts?device=${id}`), refetchInterval: 15_000 })
   const resolved = useQuery({ queryKey: ['device-alert-history', id], queryFn: () => api.get<Alert[]>(`/alerts/history?device=${id}`), refetchInterval: 60_000 })
+  const [pingConfirm, setPingConfirm] = useState(false)
+  const pingOnly = useMutation({
+    mutationFn: () => api.patch(base, { host: device.data?.host, port: device.data?.port, display_name: device.data?.display_name, poll_interval_s: device.data?.poll_interval_s, collector_site: device.data?.collector_site, parent_id: device.data?.parent_id, force: true, snmp: { version: 'none' } }),
+    onSuccess: () => { setPingConfirm(false); queryClient.invalidateQueries({ queryKey: ['device', id] }); queryClient.invalidateQueries({ queryKey: ['devices'] }); queryClient.invalidateQueries({ queryKey: ['device-entities', id] }); queryClient.invalidateQueries({ queryKey: ['device-ports', id] }); openTab('overview') },
+  })
   const poll = useMutation({ mutationFn: () => api.post(`${base}/poll`) })
   const maintenance = useMutation({
     mutationFn: (minutes: number) => api.post(`${base}/maintenance`, { minutes }),
@@ -194,6 +204,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
           </select>
           {canPoll && <Link className="btn" to={`/paths?host=${encodeURIComponent(d.host)}`}>Trace path</Link>}
           {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
+          {canWrite && d.snmp_version !== 'none' && <button type="button" className="btn" onClick={() => setPingConfirm(true)}>Ping only</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           {canMaintain && (d.maintenance_until
             ? <button className="btn" disabled={maintenance.isPending} onClick={() => maintenance.mutate(0)}>End maintenance</button>
@@ -218,9 +229,10 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
           <div className="device-col">
             <Facts d={d} />
             <DeviceNotes deviceId={id} canWrite={canWrite} />
-            {cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} /> : null}
+            {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} /> : null}
             {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} />}
             <MiniGraph title="Latency" data={latency.data} fmt={ms} />
+            {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} />}
           </div>
           <div className="device-col">
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
@@ -243,12 +255,12 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
             </section>
           </div>
           <div className="device-col">
-            <HealthPanel deviceId={id} entities={entityList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />
+            {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
           </div>
         </div>
       )}
 
-      {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} />}
+      {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} pingOnly={d.snmp_version === 'none'} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
       {active === 'ports' && <PortsTab deviceId={id} device={d} ports={portList} entities={entityList} canWrite={canWrite} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
@@ -264,6 +276,8 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
           <section className="panel s12"><h2 className="panel-title">History</h2><AlertLog active={[]} resolved={resolved.data ?? []} /></section>
         </div>
       )}
+      {pingOnly.isError && <div className="notice" role="alert">{pingOnly.error.message}</div>}
+      <Confirm open={pingConfirm} title={`Monitor ${deviceName(d)} by ping only?`} body="NOCOne stops using SNMP on this device. Its ports, sensors and health readings go away, along with any alerts on them, and its SNMP login is forgotten. You'll get up or down, latency, packet loss and jitter. To go back, edit the device and enter its SNMP details: ports return with their graphs." confirm="Use ping only" onConfirm={() => pingOnly.mutate()} onCancel={() => setPingConfirm(false)} busy={pingOnly.isPending} />
       <Confirm open={confirming} title={`Delete ${deviceName(d)}?`} body="Polling stops, and its ports and events are removed. Stored graphs are kept until they age out." confirm="Delete device" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)} />
     </>
   )

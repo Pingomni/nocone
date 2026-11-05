@@ -444,6 +444,19 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 	case "latency":
 		query := fmt.Sprintf(`avg_over_time(nocone_device_latency_ms{%s}[%ds])`, selector, int(rate.Seconds()))
 		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Latency", Query: query}}, start, end, step)
+	case "ping":
+		seconds := int(rate.Seconds())
+		s.writeRange(w, r, []metrics.NamedQuery{
+			{Name: "Best", Query: fmt.Sprintf(`min_over_time(nocone_device_ping_min_ms{%s}[%ds])`, selector, seconds)},
+			{Name: "Average", Query: fmt.Sprintf(`avg_over_time(nocone_device_latency_ms{%s}[%ds])`, selector, seconds)},
+			{Name: "Worst", Query: fmt.Sprintf(`max_over_time(nocone_device_ping_max_ms{%s}[%ds])`, selector, seconds)},
+		}, start, end, step)
+	case "ping_loss":
+		query := fmt.Sprintf(`avg_over_time(nocone_device_ping_loss_percent{%s}[%ds])`, selector, int(rate.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Packet loss", Query: query}}, start, end, step)
+	case "ping_jitter":
+		query := fmt.Sprintf(`avg_over_time(nocone_device_ping_jitter_ms{%s}[%ds])`, selector, int(rate.Seconds()))
+		s.writeRange(w, r, []metrics.NamedQuery{{Name: "Jitter", Query: query}}, start, end, step)
 	case "entity":
 		entity := r.URL.Query().Get("entity")
 		if !uuidPattern.MatchString(entity) {

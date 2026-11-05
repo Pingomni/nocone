@@ -33,7 +33,7 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
                     <td><Link to={`/devices/${d.id}`}>{deviceName(d)}</Link></td>
                     <td><DeviceStatus device={d} /></td>
                     <td className="mono nw">{d.host}{d.port !== 161 && `:${d.port}`}</td>
-                    <td className="dim nw"><span className="vendor-cell"><VendorLogo identity={d} size={16} withInitial />{d.vendor || '–'}</span></td>
+                    <td className="dim nw"><span className="vendor-cell"><VendorLogo identity={d} size={16} withInitial />{d.vendor || (d.snmp_version === 'none' ? 'Ping only' : '–')}</span></td>
                     <td className="dim">{d.sys_location || '–'}</td>
                     <td className="num">{count(d.ports_up)} / {count(d.ports_total)}</td>
                     <td className="num">{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</td>

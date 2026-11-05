@@ -966,6 +966,107 @@ func TestGonePortsKeepTheirIdentity(t *testing.T) {
 	}
 }
 
+func TestSwitchingAnSNMPDeviceToPingOnly(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &captureWriter{}
+	p := New(pool, box, writer, Options{Timeout: 300 * time.Millisecond, Retries: 0})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	now := time.Now()
+	port := PortData{Index: 1, Name: "ether1", Type: 6, CounterBits: 64, PacketBits: 64, AdminUp: true, OperUp: true}
+	cpu := 50.0
+	if err := p.store(ctx, job, DeviceData{SysName: "router-1", UptimeSec: 1000, CPU: &cpu, Ports: []PortData{port}}, now, 1); err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.Ports(ctx, user.TenantID, d.ID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ports: %v %v", err, list)
+	}
+	portID := list[0].ID
+	if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO entities (tenant_id, device_id, kind, key, name, state, first_seen, last_seen) VALUES ($1, $2, 'status', 'psu', 'PSU', 'critical', now(), now())`, user.TenantID, d.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	version := snmp.Credentials{Version: snmp.VersionNone}
+	if _, err := store.Update(ctx, user, "", d.ID, device.DeviceUpdate{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: &version}); err != nil {
+		t.Fatal(err)
+	}
+	// Frozen readings would keep raising alerts, so they go at once.
+	var entities int
+	if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM entities WHERE device_id = $1`, d.ID).Scan(&entities)
+	}); err != nil || entities != 0 {
+		t.Fatalf("entities left: %d %v", entities, err)
+	}
+	got, err := store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SNMPVersion != "none" || got.CPUPercent != nil || got.PortsTotal != 0 {
+		t.Fatalf("after switching: %+v", got)
+	}
+	// A ping poll keeps its name, and records loss.
+	loss, low, high, jitter, latency := 20.0, 1.0, 3.0, 0.5, 2.0
+	if err := p.store(ctx, job, DeviceData{LatencyMs: &latency, PingLoss: &loss, PingMinMs: &low, PingMaxMs: &high, PingJitterMs: &jitter}, now.Add(time.Minute), 1); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SysName != "router-1" || got.PingLoss == nil || *got.PingLoss != 20 || got.PingLossAvg == nil || *got.PingLossAvg != 20 || got.PingJitterMs == nil {
+		t.Fatalf("after a ping: %+v", got)
+	}
+	// One clean poll eases the running loss rather than wiping it.
+	loss = 0
+	if err := p.store(ctx, job, DeviceData{LatencyMs: &latency, PingLoss: &loss}, now.Add(2*time.Minute), 1); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *got.PingLoss != 0 || *got.PingLossAvg != 16 {
+		t.Fatalf("running loss: %+v %+v", *got.PingLoss, *got.PingLossAvg)
+	}
+	// An outage counts as all of them lost.
+	if err := p.Apply(ctx, job, Result{PingOnly: true, Status: "down", Reason: "x", At: now.Add(3 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *got.PingLoss != 100 || got.Status != "down" || *got.PingLossAvg <= 16 {
+		t.Fatalf("outage: %+v", got)
+	}
+	// Going back to SNMP, the port returns with its ID, and so its graphs.
+	version = snmp.Credentials{Version: "2c", Community: "x"}
+	if _, err := store.Update(ctx, user, "", d.ID, device.DeviceUpdate{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: &version}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store(ctx, job, DeviceData{SysName: "router-1", UptimeSec: 1000, Ports: []PortData{port}}, now.Add(4*time.Minute), 1); err != nil {
+		t.Fatal(err)
+	}
+	list, err = store.Ports(ctx, user.TenantID, d.ID)
+	if err != nil || len(list) != 1 || list[0].ID != portID {
+		t.Fatalf("port came back as %+v, %v", list, err)
+	}
+	got, err = store.Get(ctx, user.TenantID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PingLoss != nil || got.PingLossAvg != nil {
+		t.Fatalf("still has ping numbers: %+v", got)
+	}
+}
+
 func TestPingOnlyHosts(t *testing.T) {
 	pool, store, box, user := setup(t)
 	ctx := context.Background()
@@ -995,6 +1096,10 @@ func TestPingOnlyHosts(t *testing.T) {
 	}
 	if up.Status != "up" || up.LatencyMs == nil || up.SNMPVersion != "none" {
 		t.Errorf("reachable: %+v", up)
+	}
+	// Unless ICMP isn't allowed here at all, a burst to loopback loses nothing.
+	if up.PingLoss != nil && *up.PingLoss != 0 {
+		t.Errorf("loopback lost pings: %v", *up.PingLoss)
 	}
 	down, err := store.Get(ctx, user.TenantID, unreachable.ID)
 	if err != nil {

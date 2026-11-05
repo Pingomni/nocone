@@ -60,9 +60,9 @@ const NETSTAT_GROUPS = [
   { title: 'SNMP packets', prefix: 'SNMP packets', fmt: (v: number) => `${v.toFixed(v >= 10 ? 0 : 1)}/s` },
 ]
 
-export function GraphsTab({ deviceId, isAdmin, entities }: { deviceId: string; isAdmin: boolean; entities: Entity[] }) {
+export function GraphsTab({ deviceId, isAdmin, entities, pingOnly }: { deviceId: string; isAdmin: boolean; entities: Entity[]; pingOnly?: boolean }) {
   const netstats = entities.filter(e => e.kind === 'netstat')
-  const items = ITEMS.filter(item => item.key !== 'netstats' || netstats.length > 0)
+  const items = ITEMS.filter(item => (pingOnly ? item.key === 'system' : item.key !== 'netstats' || netstats.length > 0))
   const [active, open] = useSubsection(items)
   const metric = (kind: string) => `/devices/${deviceId}/metrics?kind=${kind}`
   return (
@@ -71,8 +71,14 @@ export function GraphsTab({ deviceId, isAdmin, entities }: { deviceId: string; i
       {active === 'system' && (
         <>
           <PeriodRow title="Availability" path={metric('availability')} fmt={percent} yMax={100} area note="Share of polls answered" />
-          <PeriodRow title="Uptime" path={metric('uptime')} fmt={days} area note="Starts when this version is installed" />
-          <PeriodRow title="Latency" path={metric('latency')} fmt={milliseconds} />
+          {!pingOnly && <PeriodRow title="Uptime" path={metric('uptime')} fmt={days} area note="Starts when this version is installed" />}
+          {pingOnly ? (
+            <>
+              <PeriodRow title="Latency" path={metric('ping')} fmt={milliseconds} />
+              <PeriodRow title="Packet loss" path={metric('ping_loss')} fmt={percent} yMax={100} area />
+              <PeriodRow title="Jitter" path={metric('ping_jitter')} fmt={milliseconds} note="How much latency varies between pings" />
+            </>
+          ) : <PeriodRow title="Latency" path={metric('latency')} fmt={milliseconds} />}
         </>
       )}
       {active === 'traffic' && <PeriodRow title="Traffic, all ports" path={metric('traffic')} fmt={bits} area mirror note="Traffic that crosses two devices counts twice" />}

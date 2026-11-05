@@ -59,8 +59,12 @@ type Device struct {
 	CollectorSite string         `json:"collector_site"`
 	DisabledKinds []string       `json:"disabled_kinds"`
 	PollTimings   map[string]int `json:"poll_timings"`
-	LastPolledAt  *time.Time     `json:"last_polled_at"`
-	LastPollMs    int            `json:"last_poll_ms"`
+	// For a device monitored by ping: the latest loss, the running loss, and how much latency varies.
+	PingLoss     *float64   `json:"ping_loss"`
+	PingLossAvg  *float64   `json:"ping_loss_avg"`
+	PingJitterMs *float64   `json:"ping_jitter_ms"`
+	LastPolledAt *time.Time `json:"last_polled_at"`
+	LastPollMs   int        `json:"last_poll_ms"`
 	// MaintenanceUntil is when a maintenance window ends, if one is running.
 	MaintenanceUntil *time.Time `json:"maintenance_until"`
 	PortsTotal       int        `json:"ports_total"`
@@ -171,14 +175,36 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
-	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings`
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings, d.ping_loss, d.ping_loss_avg, d.ping_jitter_ms`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings)
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs)
 	return d, err
+}
+
+// switchMonitoring clears what no longer applies when a device changes how it's monitored. With ping
+// alone, its readings would otherwise stay frozen and keep raising alerts. Ports go to the deleted list
+// with their IDs, so that switching back carries on the same graphs.
+func switchMonitoring(ctx context.Context, tx pgx.Tx, id string, pingOnly bool) error {
+	if !pingOnly {
+		_, err := tx.Exec(ctx, `UPDATE devices SET ping_loss = NULL, ping_loss_avg = NULL, ping_jitter_ms = NULL WHERE id = $1`, id)
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		WITH gone AS (DELETE FROM ports WHERE device_id = $1 RETURNING id, tenant_id, device_id, if_index, name, alias, if_type, speed_bps, mac, mtu)
+		INSERT INTO deleted_ports (id, tenant_id, device_id, if_index, name, alias, if_type, speed_bps, mac, mtu)
+		SELECT id, tenant_id, device_id, if_index, name, alias, if_type, speed_bps, mac, mtu FROM gone
+		ON CONFLICT (id) DO UPDATE SET if_index = EXCLUDED.if_index, name = EXCLUDED.name, alias = EXCLUDED.alias, deleted_at = now()`, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE devices SET cpu_percent = NULL, uptime_s = 0 WHERE id = $1`, id)
+	return err
 }
 
 // Add stores a new device with its credentials encrypted.
@@ -353,6 +379,9 @@ func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u Dev
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE devices SET snmp_version = $2, snmp_secret = $3 WHERE id = $1`, id, u.SNMP.Version, sealed); err != nil {
+				return err
+			}
+			if err := switchMonitoring(ctx, tx, id, u.SNMP.Version == snmp.VersionNone); err != nil {
 				return err
 			}
 		}

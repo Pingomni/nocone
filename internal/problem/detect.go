@@ -37,7 +37,9 @@ const (
 	networkDropShare  = 0.5
 	minDeviceExpected = 10e6  // Below this, normal traffic is too small to judge a fall.
 	minNetExpected    = 100e6 //
-	alertFlapCount    = 4     // Times one alert returned within two hours.
+	pingLossWarn      = 10.0
+	pingLossBad       = 30.0
+	alertFlapCount    = 4 // Times one alert returned within two hours.
 	maxEvidence       = 10
 )
 
@@ -52,6 +54,7 @@ type Finding struct {
 type deviceData struct {
 	ID, Name, Host, Status, Reason, Location, Site, Parent string
 	CPU                                                    *float64
+	PingLoss                                               *float64
 	Expected, Current                                      float64 // Traffic: normal for this hour, and now.
 }
 
@@ -142,6 +145,16 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 		out = append(out, stability(d, events[d.ID], now)...)
 		if d.Status != "up" {
 			continue // Its ports and readings are only what it last said.
+		}
+		if d.PingLoss != nil && *d.PingLoss >= pingLossWarn {
+			severity := "warning"
+			if *d.PingLoss >= pingLossBad {
+				severity = "serious"
+			}
+			out = append(out, Finding{Key: "ping_loss:" + d.ID, Kind: "ping_loss", DeviceID: d.ID, Severity: severity, Hold: 5 * time.Minute,
+				Title:  fmt.Sprintf("%s is losing pings", d.Name),
+				Cause:  "It answers, but not every time. A failing link, a congested path or a busy device can do this, often before it fails outright.",
+				Advice: "Trace the path to it under Path monitor to see where the loss starts.", Evidence: []string{fmt.Sprintf("%.0f%% of pings lost lately", *d.PingLoss)}})
 		}
 		out = append(out, portFindings(d, ports[d.ID], events[d.ID], now)...)
 		out = append(out, entityFindings(d, entities[d.ID], ports[d.ID])...)

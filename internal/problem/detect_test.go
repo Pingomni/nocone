@@ -93,6 +93,8 @@ func TestOneDeviceChecks(t *testing.T) {
 		{"hardware", Snapshot{Devices: []deviceData{up("a")}, Entities: []entityData{{DeviceID: "a", Kind: "status", Name: "psu1", State: "critical", StateText: "Failed"}}}, "hardware", "serious"},
 		{"cpu", Snapshot{Devices: []deviceData{busy}}, "cpu", "warning"},
 		{"traffic fall", Snapshot{Devices: []deviceData{drop}}, "traffic_drop", "serious"},
+		{"losing pings", Snapshot{Devices: []deviceData{{ID: "a", Name: "a", Status: "up", PingLoss: num(15)}}}, "ping_loss", "warning"},
+		{"losing many pings", Snapshot{Devices: []deviceData{{ID: "a", Name: "a", Status: "up", PingLoss: num(40)}}}, "ping_loss", "serious"},
 		{"alert flapping", Snapshot{Devices: []deviceData{up("a")}, AlertFlaps: []alertFlap{{"a", "Limits", "k", "x is 4", 5}}}, "alert_flap", "warning"},
 	} {
 		got := Analyse(c.s, false, at)

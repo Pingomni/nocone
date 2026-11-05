@@ -241,6 +241,11 @@ func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
 		return p.backfill(ctx, job, result)
 	}
 	if result.Status != "up" || result.Data == nil {
+		if result.PingOnly && result.Status == "down" {
+			if err := p.recordLostPings(ctx, job, result.At); err != nil {
+				return err
+			}
+		}
 		if result.Status == "snmp_down" {
 			return p.setFailed(ctx, job, "snmp_down", "warning", "SNMP stopped responding", result.Reason, result.At, result.TookMs)
 		}
@@ -309,7 +314,9 @@ type DeviceData struct {
 	UptimeSec                                  int64
 	CPU                                        *float64
 	LatencyMs                                  *float64
-	Ports                                      []PortData
+	// These are only for a device monitored by ping.
+	PingLoss, PingMinMs, PingMaxMs, PingJitterMs *float64
+	Ports                                        []PortData
 }
 
 // PortData is one interface's collected values.
@@ -837,7 +844,7 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 			return err
 		}
 		if !polledBefore {
-			if err := addEvent(ctx, tx, job, "good", fmt.Sprintf("Device answered its first poll: %d ports found", len(data.Ports))); err != nil {
+			if err := addEvent(ctx, tx, job, "good", firstPollMessage(data)); err != nil {
 				return err
 			}
 		}
@@ -850,9 +857,10 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			UPDATE devices SET status = 'up', status_reason = '', sys_name = $2, sys_descr = $3, sys_location = $4, sys_contact = $5,
-				uptime_s = $6, cpu_percent = $7, last_polled_at = $8, last_poll_ms = $9, latency_ms = $10
-			WHERE id = $1`, job.ID, data.SysName, data.SysDescr, data.SysLocation, data.SysContact, data.UptimeSec, data.CPU, now, elapsedMs, data.LatencyMs)
+			UPDATE devices SET status = 'up', status_reason = '', sys_name = COALESCE(NULLIF($2, ''), sys_name), sys_descr = COALESCE(NULLIF($3, ''), sys_descr), sys_location = COALESCE(NULLIF($4, ''), sys_location), sys_contact = COALESCE(NULLIF($5, ''), sys_contact),
+				uptime_s = $6, cpu_percent = $7, last_polled_at = $8, last_poll_ms = $9, latency_ms = $10, ping_jitter_ms = $11, ping_loss = $12,
+				ping_loss_avg = CASE WHEN $12::float8 IS NULL THEN NULL ELSE COALESCE(ping_loss_avg, $12::float8) * (1 - $13::float8) + $12::float8 * $13::float8 END
+			WHERE id = $1`, job.ID, data.SysName, data.SysDescr, data.SysLocation, data.SysContact, data.UptimeSec, data.CPU, now, elapsedMs, data.LatencyMs, data.PingJitterMs, data.PingLoss, pingLossWeight)
 		if err != nil {
 			return err
 		}
@@ -981,6 +989,14 @@ func buildSamples(job Job, data DeviceData, portIDs map[int]string, at time.Time
 	}
 	if data.CPU != nil {
 		samples = append(samples, metrics.Sample{Name: "nocone_device_cpu_percent", Labels: device, Value: *data.CPU, At: at})
+	}
+	for _, reading := range []struct {
+		name  string
+		value *float64
+	}{{"nocone_device_ping_loss_percent", data.PingLoss}, {"nocone_device_ping_min_ms", data.PingMinMs}, {"nocone_device_ping_max_ms", data.PingMaxMs}, {"nocone_device_ping_jitter_ms", data.PingJitterMs}} {
+		if reading.value != nil {
+			samples = append(samples, metrics.Sample{Name: reading.name, Labels: device, Value: *reading.value, At: at})
+		}
 	}
 	for i, port := range data.Ports {
 		if i >= maxPortSeries {
@@ -1151,6 +1167,33 @@ func portChanges(before []knownPort, now []PortData) []portChange {
 		return []portChange{{"warning", fmt.Sprintf("Port list changed: %d added, %d removed, %d other", added, removed, len(out)-added-removed)}}
 	}
 	return out
+}
+
+func firstPollMessage(data DeviceData) string {
+	if data.PingLoss != nil || (data.SysName == "" && len(data.Ports) == 0) {
+		return "Device answered its first ping"
+	}
+	return fmt.Sprintf("Device answered its first poll: %d ports found", len(data.Ports))
+}
+
+// pingLossWeight is how much the latest poll counts towards a device's running loss. It smooths out one
+// bad poll, while a device losing some pings in many polls still shows up.
+const pingLossWeight = 0.2
+
+// recordLostPings notes a whole burst going unanswered, so that an outage shows as loss on the graph.
+func (p *Poller) recordLostPings(ctx context.Context, job Job, at time.Time) error {
+	err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE devices SET ping_loss = 100, ping_jitter_ms = NULL, ping_loss_avg = COALESCE(ping_loss_avg, 100) * (1 - $2::float8) + 100 * $2::float8 WHERE id = $1`, job.ID, pingLossWeight)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	labels := map[string]string{"tenant": job.TenantID, "device": job.ID}
+	if err := p.writer.Write(ctx, []metrics.Sample{{Name: "nocone_device_ping_loss_percent", Labels: labels, Value: 100, At: at}}); err != nil {
+		slog.Error("write metrics", "device", job.ID, "error", err)
+	}
+	return nil
 }
 
 func addEvent(ctx context.Context, tx pgx.Tx, job Job, severity, message string) error {

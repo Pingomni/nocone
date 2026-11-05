@@ -38,6 +38,8 @@ type SpecResult struct {
 // Result is everything one poll found. It has no database dependency, so it can be made at a
 // remote site, kept on disk through an outage, and applied on the server later.
 type Result struct {
+	// PingOnly says this device is only pinged.
+	PingOnly  bool         `json:"ping_only,omitempty"`
 	DeviceID  string       `json:"device_id"`
 	At        time.Time    `json:"at"`
 	TookMs    int          `json:"took_ms"`
@@ -86,14 +88,14 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 		return result
 	}
 	if target.SNMP.Version == snmp.VersionNone {
-		up, rtt := Probe(ctx, target.Host)
-		if !up {
+		result.PingOnly = true
+		ping := Ping(ctx, target.Host)
+		if !ping.Up {
 			result.Status, result.Reason = "down", unreachableReason
 			return finish()
 		}
-		ms := float64(rtt.Microseconds()) / 1000
 		result.Status = "up"
-		result.Data = &DeviceData{LatencyMs: &ms}
+		result.Data = pingData(ping)
 		return finish()
 	}
 	c.mu.Lock()
@@ -221,4 +223,19 @@ func (c *Collector) dueSpecs(deviceID string, specs []profile.Spec, now time.Tim
 		}
 	}
 	return due
+}
+
+func toMs(d time.Duration) *float64 {
+	ms := float64(d.Microseconds()) / 1000
+	return &ms
+}
+
+// pingData is what a ping tells about a device. Without ICMP, loss and steadiness are left unknown.
+func pingData(ping PingResult) *DeviceData {
+	data := &DeviceData{LatencyMs: toMs(ping.Avg)}
+	if ping.Measured {
+		loss := ping.Loss
+		data.PingLoss, data.PingMinMs, data.PingMaxMs, data.PingJitterMs = &loss, toMs(ping.Min), toMs(ping.Max), toMs(ping.Jitter)
+	}
+	return data
 }
