@@ -13,12 +13,13 @@ import { DataTab } from '../device/DataTab'
 import { DeviceNotes } from '../device/DeviceNotes'
 import { Subnav, useSubsection } from '../device/Subnav'
 import { LogViewer } from '../components/LogViewer'
-import { Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
+import { AppWindow, Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
 import { SyslogHelp } from './Operations'
 import { ProblemList } from './Problems'
 import { GraphsTab } from '../device/GraphsTab'
 import { HealthPanel } from '../device/HealthPanel'
 import { HealthTab } from '../device/HealthTab'
+import { AppsTab } from '../device/AppsTab'
 import { PortsPanel } from '../device/PortsPanel'
 import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
@@ -31,8 +32,10 @@ import { EntityTabs } from './Entities'
 const percent = (v: number) => `${Math.round(v)}%`
 const ms = (v: number) => `${v.toFixed(1)} ms`
 
-const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply', 'custom', 'service']
-const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'process', 'package']
+const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply', 'custom']
+const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'package']
+// Shown on the Apps tab, or not at all: processes are too many and change too often to be useful here.
+const APP_KINDS = ['service', 'process']
 // These have their own places on this page, under Ports and VLANs.
 const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
 const VLAN_COLUMNS = [
@@ -167,7 +170,8 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
   const openAlerts = alerts.data ?? []
   const has = (kinds: string[]) => entityList.some(e => kinds.includes(e.kind))
   const vlans = entityList.filter(e => e.kind === 'vlan')
-  const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind))
+  const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind) && !APP_KINDS.includes(e.kind))
+  const services = entityList.filter(e => e.kind === 'service')
   const tabs = [
     { key: 'overview', label: 'Overview', icon: LayoutDashboard, show: true },
     { key: 'graphs', label: 'Graphs', icon: ChartLine, show: true },
@@ -175,6 +179,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     { key: 'ports', icon: EthernetPort, label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' },
     { key: 'vlans', icon: Layers, label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
     { key: 'network', label: 'Routing and more', icon: Route, show: hasNetwork },
+    { key: 'apps', icon: AppWindow, label: services.some(s => s.state !== 'ok') ? `Apps (${services.filter(s => s.state !== 'ok').length} down)` : 'Apps', show: services.length > 0 },
     { key: 'inventory', label: 'Inventory', icon: Package, show: has(INVENTORY_KINDS) },
     { key: 'logs', label: 'Logs', icon: ScrollText, show: true },
     { key: 'alerts', icon: Bell, label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },
@@ -287,6 +292,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
       {active === 'ports' && <PortsTab deviceId={id} device={d} ports={portList} entities={entityList} canWrite={canWrite} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
+      {active === 'apps' && <AppsTab services={services} events={events.data ?? []} />}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}
 
       {active === 'data' && <DataTab device={d} ports={portList} entities={entityList} />}

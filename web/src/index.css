@@ -1464,3 +1464,9 @@ a.combo-text{color:inherit;text-decoration:none}
 .wall-events li{display:grid;grid-template-columns:auto 1fr;gap:.8vw;padding:.4vh 0;font-size:.85em}
 .wall-events li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:900px){.wall{position:static;min-height:100vh;overflow:auto}.wall-numbers{grid-template-columns:1fr 1fr}.wall-body{grid-template-columns:1fr}}
+
+/* A server's apps */
+.apps-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px}
+.apps-tiles .tile .delta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apps-note{margin:10px 0 0;font-size:12.5px}
+.apps-history{margin-top:14px}

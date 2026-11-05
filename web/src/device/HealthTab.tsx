@@ -108,46 +108,12 @@ function SensorTable({ sensors }: { sensors: Entity[] }) {
   )
 }
 
-const SERVICE_RANK: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
-
-function sinceText(unix: string | undefined) {
-  if (!unix) return '–'
-  const at = new Date(Number(unix) * 1000)
-  return at.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-}
-
-// A server's services, read from systemd over SNMP or from the agent: trouble first.
-function ServiceTable({ services }: { services: Entity[] }) {
-  const sorted = [...services].sort((a, b) => (SERVICE_RANK[a.state] ?? 3) - (SERVICE_RANK[b.state] ?? 3) || a.name.localeCompare(b.name))
-  return (
-    <div className="tbl"><table>
-      <thead><tr><th>Service</th><th>State</th><th>Since</th><th className="num">Restarts</th><th>Last restart</th><th className="num">PID</th></tr></thead>
-      <tbody>{sorted.map(s => {
-        const a = s.attrs ?? {}
-        return (
-          <tr key={s.id}>
-            <td><strong>{s.name}</strong>{a.watched === '1' && <small className="dim" title="Listed in /etc/nocone/watched-services, so it's always reported"> watched</small>}</td>
-            <td><Status kind={s.state === 'ok' ? 'good' : s.state === 'warning' ? 'warning' : 'critical'}>{s.state_text || s.state}</Status></td>
-            <td className="nw" title={a.since ? new Date(Number(a.since) * 1000).toLocaleString() : undefined}>{s.state === 'ok' ? sinceText(a.since) : '–'}</td>
-            <td className="num">{a.restarts ?? '–'}</td>
-            <td className="nw">{a.restarted_at ? new Date(a.restarted_at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–'}</td>
-            <td className="num mono">{a.pid ?? '–'}</td>
-          </tr>
-        )
-      })}</tbody>
-    </table></div>
-  )
-}
-
 export function HealthTab({ deviceId, entities }: { deviceId: string; entities: Entity[] }) {
   const groups = healthGroups(entities)
   const statuses = statusItems(entities)
   const sensors = entities.filter(e => e.kind === 'sensor' && e.value != null)
-  const services = entities.filter(e => e.kind === 'service')
-  const servicesDown = services.filter(s => s.state !== 'ok')
   const items = [
     { key: 'overview', label: 'Overview' },
-    ...(services.length ? [{ key: 'services', label: `Services (${services.length}${servicesDown.length ? `, ${servicesDown.length} down` : ''})` }] : []),
     ...(sensors.length ? [{ key: 'sensors', label: `Sensors (${sensors.length})` }] : []),
     ...groups.map(g => ({ key: g.key, label: g.label })),
     ...(statuses.length ? [{ key: 'status', label: 'Status' }] : []),
@@ -160,14 +126,8 @@ export function HealthTab({ deviceId, entities }: { deviceId: string; entities: 
       {active === 'overview' && (
         <>
           {groups.map(g => <GroupOverview key={g.key} deviceId={deviceId} group={g} />)}
-          {services.length > 0 && (
-            <section className="period-row">
-              <h2>Services <small>{services.length - servicesDown.length} running{servicesDown.length ? `, ${servicesDown.length} not` : ''}</small></h2>
-              {servicesDown.length ? <ServiceTable services={servicesDown} /> : <p className="dim">All {services.length} are running. Open Services for the list.</p>}
-            </section>
-          )}
           {statuses.length > 0 && <section className="period-row"><h2>Status</h2><StatusTable items={statuses} /></section>}
-          {groups.length === 0 && statuses.length === 0 && services.length === 0 && <p className="dim">This device hasn't reported any health data yet.</p>}
+          {groups.length === 0 && statuses.length === 0 && <p className="dim">This device hasn't reported any health data yet.</p>}
         </>
       )}
       {group && group.key === 'processors' && <GroupOverview deviceId={deviceId} group={group} />}
@@ -176,7 +136,6 @@ export function HealthTab({ deviceId, entities }: { deviceId: string; entities: 
       ))}
       {group && (group.key === 'processors' || group.items.length > MAX_ROWS) && <ValueTable group={group} />}
       {active === 'sensors' && <SensorTable sensors={sensors} />}
-      {active === 'services' && <section className="period-row"><h2>Services</h2><ServiceTable services={services} /></section>}
       {active === 'status' && <section className="period-row"><h2>Status</h2><StatusTable items={statuses} /></section>}
     </>
   )

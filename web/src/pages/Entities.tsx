@@ -13,7 +13,7 @@ export const GROUPS: { label: string; kinds: string[] }[] = [
   { label: 'Routing', kinds: ['bgp_peer', 'ospf_neighbour', 'ospf_interface', 'eigrp_peer', 'vrf', 'pseudowire', 'bfd', 'sla', 'sessions', 'cef', 'vpn_tunnel', 'mpls_tunnel'] },
   { label: 'Wireless', kinds: ['wireless_ap', 'radio', 'wireless_link', 'wireless_client'] },
   { label: 'Load balancing', kinds: ['lb_virtual', 'lb_traffic', 'lb_pool', 'lb_member'] },
-  { label: 'Inventory', kinds: ['inventory', 'hr_device', 'virtual_machine', 'service', 'process', 'package'] },
+  { label: 'Inventory', kinds: ['inventory', 'hr_device', 'virtual_machine', 'package'] },
 ]
 
 export const KIND_LABEL: Record<string, string> = {
