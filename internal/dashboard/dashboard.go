@@ -173,3 +173,47 @@ func (s *Store) Delete(ctx context.Context, user auth.User, id string) error {
 		return nil
 	})
 }
+
+// OverviewLayout is how this person has arranged their overview page. Nil means they haven't, and get
+// the standard arrangement, which can improve without overwriting anyone's choices.
+func (s *Store) OverviewLayout(ctx context.Context, user auth.User) ([]Widget, error) {
+	var layout []Widget
+	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT overview_layout FROM users WHERE id = $1 AND tenant_id = $2`, user.ID, user.TenantID).Scan(&layout)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return layout, err
+}
+
+// SaveOverviewLayout keeps this person's arrangement. Removing every module is a valid choice.
+func (s *Store) SaveOverviewLayout(ctx context.Context, user auth.User, layout []Widget) error {
+	in := Input{Name: "Overview", Layout: layout}
+	if err := in.Validate(); err != nil {
+		return err
+	}
+	return s.setOverviewLayout(ctx, user, in.Layout)
+}
+
+// ResetOverviewLayout goes back to the standard arrangement.
+func (s *Store) ResetOverviewLayout(ctx context.Context, user auth.User) error {
+	return s.setOverviewLayout(ctx, user, nil)
+}
+
+func (s *Store) setOverviewLayout(ctx context.Context, user auth.User, layout []Widget) error {
+	var value any
+	if layout != nil {
+		value = layout
+	}
+	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE users SET overview_layout = $3 WHERE id = $1 AND tenant_id = $2`, user.ID, user.TenantID, value)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}

@@ -1,6 +1,5 @@
 import { RoleTile, type PortRole } from '../components/Live'
-import { useQuery } from '@tanstack/react-query'
-import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
@@ -10,18 +9,16 @@ import { TopTalkers } from '../components/TopTalkers'
 import { DeviceStatus, Status } from '../components/ui'
 import { EVENT_STATUS } from '../device/ReadingLimits'
 import { valueText } from '../device/health'
-import { api } from '../lib/api'
 import { agoShort, bits, count, duration } from '../lib/format'
 import { dataSize, packetRate } from '../lib/ports'
 import type { Alert, Bill, Device, Entity, FleetEntity, Overview, Port, RangeResult, ServiceCheck } from '../lib/types'
 import { AlertTable } from '../pages/Alerts'
 import { entityIcon } from '../pages/AlertCheckers'
+import { useLive } from './live'
+import { AlertsTile, AttentionModule, BusiestPorts, DevicesDown, DevicesTile, HealthBanner, LiveNetwork, NetworkSummary, PortsTile, RecentChanges, TrafficSummary, TrafficTile } from './overviewModules'
 import { DEVICE_GRAPHS, DEVICE_RANKINGS, PORT_GRAPHS, PORT_RANKINGS, STAT_METRICS } from './catalog'
 
 const NetworkMap = lazy(() => import('../pages/NetworkMap').then(m => ({ default: m.MapView })))
-
-/** How often widgets ask for new data, chosen on the dashboard. */
-export const RefreshContext = createContext(30_000)
 
 type Config = Record<string, string>
 const number = (text: string | undefined, fallback: number) => {
@@ -45,11 +42,6 @@ function useTick(ms: number) {
     const timer = window.setInterval(() => setTick(t => t + 1), ms)
     return () => window.clearInterval(timer)
   }, [ms])
-}
-
-function useLive<T>(key: unknown[], path: string, enabled = true) {
-  const refresh = useContext(RefreshContext)
-  return useQuery({ queryKey: key, queryFn: () => api.get<T>(path), refetchInterval: refresh, enabled, placeholderData: previous => previous })
 }
 
 function Status_() {
@@ -184,10 +176,10 @@ function Bills({ config }: { config: Config }) {
   )
 }
 
-function Traffic({ range }: { range: Range }) {
+function Traffic({ range, config }: { range: Range; config: Config }) {
   const traffic = useLive<RangeResult>(['overview-traffic', range], `/overview/traffic?range=${range}`)
   if (traffic.isError) return <Problem error={traffic.error} />
-  return <div className="fill-chart"><UPlotChart data={traffic.data} colors={COLORS2} fmt={bits} mirror label="Network traffic" /></div>
+  return <div className="fill-chart"><UPlotChart data={traffic.data} colors={COLORS2} fmt={bits} mirror={config.style !== 'area'} area={config.style === 'area'} label="Network traffic" /></div>
 }
 
 const percent = (v: number) => `${v.toFixed(v >= 10 || v === 0 ? 0 : 1)}%`
@@ -379,6 +371,16 @@ function Links({ config }: { config: Config }) {
   )
 }
 
+function AlertHistory() {
+  const [table, setTable] = useState(false)
+  return (
+    <div className="fill-chart">
+      <button type="button" className="btn small widget-corner" aria-pressed={table} onClick={() => setTable(!table)}>{table ? 'Chart' : 'Table'}</button>
+      <AlertsRaisedBody showTable={table} />
+    </div>
+  )
+}
+
 function RoleWidget({ role, range }: { role: PortRole; range: string }) {
   const overview = useLive<Overview>(['overview'], '/overview')
   if (overview.isError) return <Problem error={overview.error} />
@@ -390,12 +392,24 @@ export function WidgetBody({ type, config, range }: { type: string; config: Conf
   const widgetRange = (config.range as Range) || range
   switch (type) {
     case 'status': return <Status_ />
+    case 'health_banner': return <HealthBanner />
+    case 'network_summary': return <NetworkSummary />
+    case 'traffic_summary': return <TrafficSummary range={widgetRange} />
+    case 'devices_tile': return <DevicesTile />
+    case 'ports_tile': return <PortsTile />
+    case 'alerts_tile': return <AlertsTile />
+    case 'traffic_tile': return <TrafficTile range={widgetRange} />
+    case 'attention': return <AttentionModule />
+    case 'recent_changes': return <RecentChanges />
+    case 'live_network': return <LiveNetwork />
+    case 'busiest_ports': return <BusiestPorts />
+    case 'devices_down': return <DevicesDown />
     case 'stat': return <Stat config={config} />
     case 'devices': return <Devices config={config} />
     case 'sensors': return <Sensors config={config} />
     case 'checks': return <Checks config={config} />
     case 'bills': return <Bills config={config} />
-    case 'traffic': return <Traffic range={widgetRange} />
+    case 'traffic': return <Traffic range={widgetRange} config={config} />
     case 'role_traffic': return <RoleWidget role={config.role === 'exchange' ? 'exchange' : 'uplink'} range={widgetRange} />
     case 'device_graph': return <DeviceGraph config={config} range={widgetRange} />
     case 'port_graph': return <PortGraph config={config} range={widgetRange} />
@@ -407,7 +421,7 @@ export function WidgetBody({ type, config, range }: { type: string; config: Conf
     case 'talkers': return <TopTalkers showEmpty />
     case 'alerts': return <Alerts config={config} />
     case 'alert_boxes': return <AlertBoxes config={config} />
-    case 'alert_history': return <div className="fill-chart"><AlertsRaisedBody /></div>
+    case 'alert_history': return <AlertHistory />
     case 'events': return <Log kind="events" config={config} />
     case 'syslog': return <Log kind="syslog" config={config} />
     case 'alert_log': return <Log kind="alerts" config={config} />

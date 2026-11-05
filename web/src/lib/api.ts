@@ -31,7 +31,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 // Requests that either look something up, or show their own result or none: no "Saved" for these.
-const QUIET = /^\/(auth|dashboards|account\/dashboard)|\/(test|once|scan|discover|run|poll|dns|lookup|next|import)(\/|$)/
+const QUIET = /^\/(auth|dashboards|account\/dashboard|overview\/layout)|\/(test|once|scan|discover|run|poll|dns|lookup|next|import)(\/|$)/
 
 // Says a change worked, because a form that just closes leaves people wondering.
 function confirmWrite(method: string, path: string) {

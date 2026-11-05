@@ -17,11 +17,17 @@ export interface Field {
 export interface WidgetType {
   title: string
   note: string
-  group: 'Status' | 'Graphs' | 'Rankings' | 'Alerts' | 'Logs' | 'Other'
+  group: 'Overview' | 'Status' | 'Graphs' | 'Rankings' | 'Alerts' | 'Logs' | 'Other'
   icon: LucideIcon
   w: number
   h: number
   fields?: Field[]
+  /** It names itself, so the title bar only appears while arranging the page. */
+  bare?: boolean
+  /** A taller height for when it's stacked on a narrow screen. */
+  narrowH?: number
+  /** What to keep in mind when reading it. */
+  headNote?: string
 }
 
 export const STAT_METRICS: [string, string][] = [['devices_up', 'Devices up'], ['devices_down', 'Devices down'], ['ports_up', 'Ports up'], ['ports_down', 'Ports down'], ['alerts', 'Active alerts'], ['critical', 'Critical alerts'], ['in_bps', 'Traffic in'], ['out_bps', 'Traffic out']]
@@ -33,6 +39,19 @@ const COUNT: Field = { key: 'n', label: 'How many', type: 'number', placeholder:
 const RANGE: Field = { key: 'range', label: 'Time range', type: 'range' }
 
 export const WIDGETS: Record<string, WidgetType> = {
+  network_summary: { title: 'Devices and ports', note: 'Devices up and ports up, in one card', group: 'Overview', icon: Server, w: 4, h: 3, bare: true },
+  traffic_summary: { title: 'Traffic, uplink and exchange', note: 'All traffic, uplinks and exchanges, in one card', group: 'Overview', icon: ChartLine, w: 5, h: 3, bare: true, narrowH: 8 },
+  health_banner: { title: 'Network health', note: 'Whether anything needs attention, in one line', group: 'Overview', icon: Activity, w: 12, h: 2, bare: true, narrowH: 3 },
+  devices_tile: { title: 'Devices up', note: 'How many devices are answering', group: 'Overview', icon: Server, w: 3, h: 3, bare: true },
+  ports_tile: { title: 'Ports up', note: 'How many ports are up', group: 'Overview', icon: EthernetPort, w: 3, h: 3, bare: true },
+  alerts_tile: { title: 'Active alerts count', note: 'How many alerts are firing, by severity', group: 'Overview', icon: Bell, w: 3, h: 3, bare: true },
+  traffic_tile: { title: 'Traffic now', note: 'All traffic now, with its recent history', group: 'Overview', icon: ChartLine, w: 3, h: 3, bare: true },
+  attention: { title: 'What needs attention', note: 'Problems and alerts, most urgent first. Hidden when there are none', group: 'Overview', icon: BellRing, w: 12, h: 9 },
+  recent_changes: { title: 'What changed recently', note: 'The latest events across the network', group: 'Overview', icon: History, w: 4, h: 9 },
+  live_network: { title: 'Live network', note: 'Each device with its traffic moving', group: 'Overview', icon: Network, w: 12, h: 9 },
+  busiest_ports: { title: 'Busiest ports', note: 'By current use of port speed', group: 'Overview', icon: ChartNoAxesColumn, w: 4, h: 8, headNote: 'By current use of port speed' },
+  devices_down: { title: 'Devices down', note: 'Devices that are not responding', group: 'Overview', icon: Server, w: 4, h: 8 },
+
   status: { title: 'Status summary', note: 'Devices, ports, alerts and traffic at a glance', group: 'Status', icon: LayoutGrid, w: 12, h: 4 },
   stat: { title: 'Single number', note: 'One number, large enough to read across a room', group: 'Status', icon: Hash, w: 3, h: 4, fields: [{ key: 'metric', label: 'Show', type: 'select', options: STAT_METRICS }] },
   devices: { title: 'Device list', note: 'Devices with their status, with problems first', group: 'Status', icon: Server, w: 6, h: 9, fields: [{ key: 'status', label: 'Show', type: 'select', options: [['', 'All devices'], ['problems', 'Only with a problem']] }, COUNT] },
@@ -40,8 +59,8 @@ export const WIDGETS: Record<string, WidgetType> = {
   checks: { title: 'Service checks', note: 'Websites, ports, DNS and certificates', group: 'Status', icon: Activity, w: 6, h: 8, fields: [{ key: 'show', label: 'Show', type: 'select', options: [['all', 'All checks'], ['failed', 'Only failing']] }] },
   bills: { title: 'Bills', note: 'Traffic bills, closest to their limit first', group: 'Status', icon: Receipt, w: 6, h: 8, fields: [COUNT] },
 
-  role_traffic: { title: 'Uplink or exchange traffic', note: 'Ports described UPLINK: or EX:, added together', group: 'Graphs', icon: ChartLine, w: 6, h: 4, fields: [{ key: 'role', label: 'Show', type: 'select', options: [['uplink', 'Uplink traffic'], ['exchange', 'Exchange traffic']] }, RANGE] },
-  traffic: { title: 'Network traffic', note: 'All ports added together', group: 'Graphs', icon: ChartLine, w: 8, h: 9, fields: [RANGE] },
+  role_traffic: { title: 'Uplink or exchange traffic', note: 'Ports described UPLINK: or EX:, added together', group: 'Graphs', icon: ChartLine, w: 6, h: 3, bare: true, fields: [{ key: 'role', label: 'Show', type: 'select', options: [['uplink', 'Uplink traffic'], ['exchange', 'Exchange traffic']] }, RANGE] },
+  traffic: { title: 'Network traffic', note: 'All ports added together', group: 'Graphs', icon: ChartLine, w: 8, h: 9, headNote: 'Traffic that crosses two devices counts twice', fields: [RANGE] },
   device_graph: { title: 'Device graph', note: 'Traffic, processor, latency and more, for one device', group: 'Graphs', icon: Server, w: 6, h: 9, fields: [{ key: 'device', label: 'Device', type: 'device', required: true }, { key: 'kind', label: 'Graph', type: 'select', options: DEVICE_GRAPHS }, RANGE] },
   port_graph: { title: 'Port graph', note: 'Any graph of one port', group: 'Graphs', icon: EthernetPort, w: 6, h: 9, fields: [{ key: 'device', label: 'Device', type: 'device', required: true }, { key: 'port', label: 'Port', type: 'port', required: true }, { key: 'kind', label: 'Graph', type: 'select', options: PORT_GRAPHS }, RANGE] },
   reading: { title: 'Sensor reading', note: 'One reading with its status and recent history', group: 'Graphs', icon: Gauge, w: 3, h: 6, fields: [{ key: 'device', label: 'Device', type: 'device', required: true }, { key: 'sensor', label: 'Reading', type: 'sensor', required: true }, RANGE] },
@@ -54,7 +73,7 @@ export const WIDGETS: Record<string, WidgetType> = {
 
   alerts: { title: 'Active alerts', note: 'What has failed, worst first', group: 'Alerts', icon: Bell, w: 12, h: 8, fields: [{ key: 'severity', label: 'At least', type: 'select', options: [['', 'Any severity'], ['serious', 'Serious'], ['critical', 'Critical']] }] },
   alert_boxes: { title: 'Alert boxes', note: 'Each failed alert as a box, for a wall screen', group: 'Alerts', icon: BellRing, w: 12, h: 6, fields: [{ key: 'severity', label: 'At least', type: 'select', options: [['', 'Any severity'], ['serious', 'Serious'], ['critical', 'Critical']] }] },
-  alert_history: { title: 'Alerts raised', note: 'How many, day by day', group: 'Alerts', icon: ChartNoAxesColumn, w: 4, h: 9 },
+  alert_history: { title: 'Alerts raised', note: 'How many, day by day', group: 'Alerts', icon: ChartNoAxesColumn, w: 4, h: 9, headNote: 'Last 24 hours' },
 
   events: { title: 'Event log', note: 'What changed', group: 'Logs', icon: History, w: 6, h: 9, fields: [{ key: 'q', label: 'Containing', type: 'text' }, COUNT] },
   syslog: { title: 'Syslog', note: 'What your devices said', group: 'Logs', icon: Terminal, w: 6, h: 9, fields: [{ key: 'q', label: 'Containing', type: 'text' }, COUNT] },
@@ -81,6 +100,21 @@ export interface Template {
   note: string
   layout: Omit<Placed, 'id'>[]
 }
+
+// The overview page, for anyone who hasn't arranged their own.
+export const OVERVIEW_LAYOUT: Placed[] = [
+  { id: 'health', widget: 'health_banner', x: 0, y: 0, w: 12, h: 2 },
+  { id: 'network', widget: 'network_summary', x: 0, y: 2, w: 4, h: 3 },
+  { id: 'alerts', widget: 'alerts_tile', x: 4, y: 2, w: 3, h: 3 },
+  { id: 'traffic-now', widget: 'traffic_summary', x: 7, y: 2, w: 5, h: 3 },
+  { id: 'attention', widget: 'attention', x: 0, y: 5, w: 12, h: 9 },
+  { id: 'traffic', widget: 'traffic', x: 0, y: 14, w: 8, h: 9, config: { title: 'Traffic, all ports', style: 'area' } },
+  { id: 'changes', widget: 'recent_changes', x: 8, y: 14, w: 4, h: 9 },
+  { id: 'live', widget: 'live_network', x: 0, y: 23, w: 12, h: 9 },
+  { id: 'raised', widget: 'alert_history', x: 0, y: 32, w: 4, h: 8 },
+  { id: 'busiest', widget: 'busiest_ports', x: 4, y: 32, w: 4, h: 8 },
+  { id: 'down', widget: 'devices_down', x: 8, y: 32, w: 4, h: 8 },
+]
 
 // Starting points for a new dashboard.
 export const TEMPLATES: Template[] = [

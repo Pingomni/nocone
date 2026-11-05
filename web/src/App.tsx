@@ -80,7 +80,7 @@ export default function App() {
         <Route path="/locations" element={<Locations />} />
         <Route path="/logs" element={<Logs isAdmin={isAdmin} />} />
         <Route path="/services" element={<Services canWrite={can('checks.manage')} />} />
-        <Route path="/dashboard" element={<Dashboards />} />
+        <Route path="/dashboard" element={<Dashboards canAck={can('alerts.ack')} />} />
         <Route path="/map" element={<Suspense fallback={<p role="status">Loading…</p>}><NetworkMap /></Suspense>} />
         <Route path="/events" element={<Navigate to="/logs?view=events" replace />} />
         <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />

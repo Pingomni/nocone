@@ -15,6 +15,9 @@ func (s *Server) dashboardRoutes(r chi.Router) {
 	r.Post("/dashboards", s.handleCreateDashboard)
 	r.With(validParam("dashboardID")).Put("/dashboards/{dashboardID}", s.handleUpdateDashboard)
 	r.With(validParam("dashboardID")).Delete("/dashboards/{dashboardID}", s.handleDeleteDashboard)
+	r.Get("/overview/layout", s.handleGetOverviewLayout)
+	r.Put("/overview/layout", s.handleSaveOverviewLayout)
+	r.Delete("/overview/layout", s.handleResetOverviewLayout)
 }
 
 func (s *Server) dashboardError(w http.ResponseWriter, action string, err error) {
@@ -74,6 +77,37 @@ func (s *Server) handleUpdateDashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteDashboard(w http.ResponseWriter, r *http.Request) {
 	if err := dashboard.NewStore(s.dbPool()).Delete(r.Context(), userFrom(r.Context()), chi.URLParam(r, "dashboardID")); err != nil {
 		s.dashboardError(w, "delete dashboard", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleGetOverviewLayout(w http.ResponseWriter, r *http.Request) {
+	layout, err := dashboard.NewStore(s.dbPool()).OverviewLayout(r.Context(), userFrom(r.Context()))
+	if err != nil {
+		s.dashboardError(w, "read overview layout", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"layout": layout})
+}
+
+func (s *Server) handleSaveOverviewLayout(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Layout []dashboard.Widget `json:"layout"`
+	}
+	if !decodeLargeJSON(w, r, &input) {
+		return
+	}
+	if err := dashboard.NewStore(s.dbPool()).SaveOverviewLayout(r.Context(), userFrom(r.Context()), input.Layout); err != nil {
+		s.dashboardError(w, "save overview layout", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleResetOverviewLayout(w http.ResponseWriter, r *http.Request) {
+	if err := dashboard.NewStore(s.dbPool()).ResetOverviewLayout(r.Context(), userFrom(r.Context())); err != nil {
+		s.dashboardError(w, "reset overview layout", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

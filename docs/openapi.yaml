@@ -155,6 +155,10 @@ paths:
     post: {summary: "Try settings without saving them (platform administrators)", responses: {'200': {description: Success}}}
   /collector-sites:
     get: {summary: "Remote sites that have a collector", responses: {'200': {description: Success}}}
+  /overview/layout:
+    get: {summary: "This person's arrangement of the overview page. A null layout means the standard one", responses: {'200': {description: Success}}}
+    put: {summary: Save this person's arrangement of the overview page, responses: {'204': {description: Saved}}}
+    delete: {summary: Go back to the standard arrangement, responses: {'204': {description: Reset}}}
   /overview/role-traffic:
     get: {summary: "Traffic through ports described UPLINK: or EX:. role is uplink or exchange", responses: {'200': {description: Success}}}
   /dashboards:

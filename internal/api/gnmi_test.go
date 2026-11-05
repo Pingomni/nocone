@@ -1420,3 +1420,55 @@ func TestDashboardsBelongToTheirOwnersAndShareOnPurpose(t *testing.T) {
 		t.Errorf("own delete: %d", status)
 	}
 }
+
+// Someone's arrangement of the overview page is theirs alone, and can go back to the standard one.
+func TestOverviewLayoutIsEachPersonsOwn(t *testing.T) {
+	srv := testServerWith(t, nil)
+	base := srv.URL + "/api/v1/overview/layout"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if status, body := call(t, http.MethodGet, base, "", admin); status != http.StatusOK || !strings.Contains(body, `"layout":null`) {
+		t.Fatalf("before any change: %d %s", status, body)
+	}
+	layout := `{"layout":[{"id":"a","widget":"network_summary","x":0,"y":0,"w":4,"h":3}]}`
+	if status, body := call(t, http.MethodPut, base, layout, admin); status != http.StatusNoContent {
+		t.Fatalf("save: %d %s", status, body)
+	}
+	if _, body := call(t, http.MethodGet, base, "", admin); !strings.Contains(body, "network_summary") {
+		t.Errorf("after saving: %s", body)
+	}
+	addUser(t, "Acme", "view-only", "viewer")
+	viewer := signIn(t, srv.URL, "view-only", "correct horse battery")
+	if _, body := call(t, http.MethodGet, base, "", viewer); !strings.Contains(body, `"layout":null`) {
+		t.Errorf("someone else sees it: %s", body)
+	}
+	if status, body := call(t, http.MethodPut, base, `{"layout":[{"id":"v","widget":"clock","x":0,"y":0,"w":3,"h":4}]}`, viewer); status != http.StatusNoContent {
+		t.Errorf("a viewer arranges their own page: %d %s", status, body)
+	}
+	if _, body := call(t, http.MethodGet, base, "", admin); strings.Contains(body, "clock") {
+		t.Errorf("a viewer's arrangement reached the admin: %s", body)
+	}
+	// Removing everything is a choice, and isn't the same as never having arranged it.
+	if status, _ := call(t, http.MethodPut, base, `{"layout":[]}`, admin); status != http.StatusNoContent {
+		t.Errorf("empty: %d", status)
+	}
+	if _, body := call(t, http.MethodGet, base, "", admin); !strings.Contains(body, `"layout":[]`) {
+		t.Errorf("after emptying: %s", body)
+	}
+	for _, bad := range []string{
+		`{"layout":[{"id":"a","widget":"x","x":99,"y":0,"w":4,"h":3}]}`,
+		`{"layout":[{"id":"a","widget":"x","x":0,"y":0,"w":4,"h":3},{"id":"a","widget":"x","x":4,"y":0,"w":4,"h":3}]}`,
+	} {
+		if status, _ := call(t, http.MethodPut, base, bad, admin); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, status)
+		}
+	}
+	if status, _ := call(t, http.MethodPut, base, layout, admin); status != http.StatusNoContent {
+		t.Errorf("save again: %d", status)
+	}
+	if status, _ := call(t, http.MethodDelete, base, "", admin); status != http.StatusNoContent {
+		t.Errorf("reset: %d", status)
+	}
+	if _, body := call(t, http.MethodGet, base, "", admin); !strings.Contains(body, `"layout":null`) {
+		t.Errorf("after reset: %s", body)
+	}
+}
