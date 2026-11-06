@@ -179,17 +179,17 @@ func l2Loop(d deviceData, ports []portData, data deviceLoopData) (Finding, bool)
 	sort.Slice(s.moves, func(i, j int) bool { return s.moves[i].MACs > s.moves[j].MACs })
 	if moving {
 		for _, m := range s.moves {
-			evidence = append(evidence, fmt.Sprintf("%s moved from %s to %s", plural(m.MACs, "1 MAC address", fmt.Sprintf("%d MAC addresses", m.MACs)), m.From, m.To))
+			evidence = append(evidence, fmt.Sprintf("%s moved from %s to %s", plural(m.MACs, "MAC address", "MAC addresses"), m.From, m.To))
 		}
 	}
 	if strongLog {
-		evidence = append(evidence, fmt.Sprintf("%s about loops or MAC flapping in %d minutes", plural(s.logs.Loop, "1 syslog message", fmt.Sprintf("%d syslog messages", s.logs.Loop)), int(loopWindow.Minutes())))
+		evidence = append(evidence, fmt.Sprintf("%s about loops or MAC flapping in %d minutes", plural(s.logs.Loop, "syslog message", "syslog messages"), int(loopWindow.Minutes())))
 		for _, e := range s.logs.Examples {
 			evidence = append(evidence, "Syslog: "+e)
 		}
 	}
 	if s.logs.Guard > 0 {
-		evidence = append(evidence, fmt.Sprintf("%s from BPDU guard or storm control", plural(s.logs.Guard, "1 syslog message", fmt.Sprintf("%d syslog messages", s.logs.Guard))))
+		evidence = append(evidence, fmt.Sprintf("%s from BPDU guard or storm control", plural(s.logs.Guard, "syslog message", "syslog messages")))
 	}
 	evidence = append(evidence, s.topology...)
 	if s.cpuHigh {

@@ -407,7 +407,7 @@ export interface Alert {
   last_alerted: string | null
 }
 
-export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed' | 'collector_offline' | 'port_anomaly' | 'checker' | 'service_down' | 'service_restart'
+export type RuleKind = 'device_down' | 'snmp_down' | 'device_cpu' | 'port_down' | 'port_use' | 'entity_state' | 'syslog_match' | 'trap_match' | 'check_failed' | 'collector_offline' | 'port_anomaly' | 'checker' | 'service_down' | 'service_restart' | 'loop_detected'
 
 export interface AlertRule {
   id: string

@@ -108,3 +108,5 @@ Layer 3:
 
 - A router dropping at least 50 packets a second as IP header errors (where expired time to live is counted), at least 0.5% of its packets in, while also sending ICMP Time Exceeded, or at least 50 Time Exceeded messages a second. 1,000 a second, or 5% of packets in, is critical.
 - A monitored path (Path monitor) that doesn't reach its destination and repeats the same routers in order, A B A B, shows state Routing loop and opens a critical problem naming those routers.
+
+Every loop problem also raises an alert from the rule "Network loop" (critical, kind `loop_detected`), so it reaches the alert's notification channels. It fires as soon as the problem opens, since Problems has already waited for the signs to last, and clears with the problem. A loop across several devices raises one alert under "Network". Every tenant gets the rule; turn it off under Alerts, Rules, or choose its channels there.

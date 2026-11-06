@@ -148,7 +148,8 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 				($1, 'Collector offline', 'collector_offline', NULL, 180, 'critical'),
 				($1, 'Hardware or routing problem', 'entity_state', NULL, 120, 'serious'),
 				($1, 'Service down', 'service_down', NULL, 60, 'serious'),
-				($1, 'Service restarted', 'service_restart', NULL, 0, 'warning')`, id)
+				($1, 'Service restarted', 'service_restart', NULL, 0, 'warning'),
+				($1, 'Network loop', 'loop_detected', NULL, 0, 'critical')`, id)
 			if err != nil {
 				return err
 			}
@@ -249,6 +250,13 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 			FROM entities e JOIN devices d ON d.id = e.device_id
 			WHERE NOT e.ignored AND e.kind = 'service' AND e.attrs->>'restarted_at' IS NOT NULL AND (e.attrs->>'restarted_at')::timestamptz > $2::timestamptz - interval '15 minutes'
 			  AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "loop_detected":
+		// Problems has already read the signs together and waited for them to last, so this fires at once
+		// and clears when the problem does. A loop across several devices belongs to none of them.
+		query = `SELECT p.id::text, COALESCE(p.device_id::text, ''), p.title
+			FROM problems p LEFT JOIN devices d ON d.id = p.device_id
+			WHERE p.state = 'open' AND p.closed_at IS NULL AND p.kind IN ('l2_loop', 'l2_loop_network', 'l3_loop', 'l3_loop_network', 'path_loop')
+			  AND (d.id IS NULL OR d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "syslog_match":
 		// The wait is the look-back here: the alert clears once no match has arrived for that long.
 		return logViolations(ctx, tx, `
@@ -292,7 +300,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		return nil, fmt.Errorf("unknown rule kind %q", r.kind)
 	}
 	args := []any{threshold, now}
-	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" {
+	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" || r.kind == "loop_detected" {
 		// These queries don't use the threshold, and Postgres can't infer an unused parameter's type.
 		query = "WITH unused AS (SELECT $1::double precision) " + query
 	}

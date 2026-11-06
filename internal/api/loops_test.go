@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/problem"
@@ -142,5 +143,44 @@ func TestLoopsAreFoundFromWhatIsStored(t *testing.T) {
 	}
 	if len(found) != 4 {
 		t.Errorf("found %d problems: %v", len(found), list)
+	}
+
+	// Each loop also raises an alert, so it's notified, including the one that belongs to no device.
+	// The test server evaluates too, and only one evaluator runs at a time, so try until one has.
+	if status, body := call(t, http.MethodPost, base+"/alert-rules", `{"name":"Network loop","kind":"loop_detected","for_seconds":0,"severity":"critical","enabled":true}`, admin); status != http.StatusCreated {
+		t.Fatalf("rule %d %s", status, body)
+	}
+	t.Cleanup(func() {
+		_ = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM alert_rules WHERE kind = 'loop_detected' AND name = 'Network loop'`)
+			return err
+		})
+	})
+	engine := alert.NewEngine(pool)
+	loops := map[string]string{}
+	for try := 0; try < 50 && len(loops) < 4; try++ {
+		if err := engine.Evaluate(ctx, now.Add(6*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		var alerts []struct {
+			Rule     string `json:"rule_name"`
+			DeviceID string `json:"device_id"`
+			Severity string `json:"severity"`
+			State    string `json:"state"`
+			Message  string `json:"message"`
+		}
+		status, body = call(t, http.MethodGet, base+"/alerts", "", admin)
+		if err := json.Unmarshal([]byte(body), &alerts); status != http.StatusOK || err != nil {
+			t.Fatalf("alerts %d %s", status, body)
+		}
+		for _, a := range alerts {
+			if a.Rule == "Network loop" && a.State == "firing" && a.Severity == "critical" {
+				loops[a.DeviceID] = a.Message
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(loops) != 4 || !strings.HasPrefix(loops[sw], "Switching loop on ") || !strings.HasPrefix(loops[""], "A switching loop is flooding 2 devices") {
+		t.Errorf("loop alerts: %+v", loops)
 	}
 }
