@@ -44,7 +44,7 @@ function OidForm({ start, devices, onDone }: { start: CustomOid; devices: Device
     <form className="panel form oid-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
       <h2 className="panel-title">{draft.id ? `Change ${start.name}` : 'Add a custom OID'}</h2>
       <div className="oid-grid">
-        <label className="field">Name<input className="input" required maxLength={80} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="PPPoE sessions" /></label>
+        <label className="field">Name<input className="input" required maxLength={80} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="DHCP leases" /></label>
         <label className="field">OID<input className="input mono" required value={draft.oid} onChange={e => set({ oid: e.target.value })} placeholder="1.3.6.1.4.1.9.9.150.1.1.1.0" /><small className="dim">Numeric, with its index, such as .0 for a single value.</small></label>
         <label className="field">Kind of value
           <select className="input" value={draft.counter ? 'counter' : 'gauge'} onChange={e => set({ counter: e.target.value === 'counter' })}>
@@ -52,7 +52,7 @@ function OidForm({ start, devices, onDone }: { start: CustomOid; devices: Device
             <option value="counter">A running total, shown per second (packets, bytes, errors)</option>
           </select>
         </label>
-        <label className="field">Unit<input className="input" maxLength={16} value={draft.unit} onChange={e => set({ unit: e.target.value })} placeholder={draft.counter ? '/s' : 'sessions'} /></label>
+        <label className="field">Unit<input className="input" maxLength={16} value={draft.unit} onChange={e => set({ unit: e.target.value })} placeholder={draft.counter ? '/s' : 'leases'} /></label>
         <label className="field">Multiply by<input className="input" type="number" step="any" value={draft.scale} onChange={e => set({ scale: Number(e.target.value) })} /><small className="dim">For example 0.1 when the device reports tenths.</small></label>
         <label className="field">Description<input className="input" maxLength={500} value={draft.description} onChange={e => set({ description: e.target.value })} placeholder="Optional" /></label>
       </div>
@@ -121,7 +121,7 @@ export function CustomOids({ canWrite }: { canWrite: boolean }) {
       {list.data?.length === 0 && !editing && (
         <div className="card empty">
           <h2>No custom OIDs yet</h2>
-          <p>Graph something NOCOne doesn't collect by itself, such as PPPoE sessions, DHCP leases or a UPS's runtime. Each reading gets graphs, history and limits on its device's Health tab.</p>
+          <p>Graph something NOCOne doesn't collect by itself, such as DHCP leases, a queue length or a UPS's runtime. Each reading gets graphs, history and limits on its device's Health tab.</p>
           {canWrite && <button type="button" className="btn primary" onClick={() => setEditing(EMPTY)}>Add your first</button>}
         </div>
       )}

@@ -82,7 +82,6 @@ func TestOneDeviceChecks(t *testing.T) {
 	}{
 		{"flapping link", Snapshot{Devices: []deviceData{up("a")}, Events: flap}, "link_flap", "serious"},
 		{"ports down together", Snapshot{Devices: []deviceData{up("a")}, Events: burst("Port e%d went down", massPortsDown, time.Minute)}, "mass_ports_down", "critical"},
-		{"sessions dropped together", Snapshot{Devices: []deviceData{up("a")}, Events: burst("Port <pppoe-%d> session ended", massSessionsEnded, time.Minute)}, "session_drop", "serious"},
 		{"restarts", Snapshot{Devices: []deviceData{up("a")}, Events: []eventData{{"a", "Device restarted", at}, {"a", "Device restarted", at.Add(-5 * time.Hour)}}}, "restarts", "serious"},
 		{"keeps dropping off", Snapshot{Devices: []deviceData{up("a")}, Events: []eventData{{"a", "Device stopped responding", at}, {"a", "SNMP stopped responding", at}, {"a", "Device stopped responding", at}}}, "unstable", "serious"},
 		{"errors", Snapshot{Devices: []deviceData{up("a")}, Ports: []portData{{DeviceID: "a", Name: "e1", AdminUp: true, OperUp: true, InPps: 100, InErrors: 5}}}, "port_errors", "serious"},
@@ -114,7 +113,6 @@ func TestReadingsThatMustNotCount(t *testing.T) {
 		{"a few errors on a busy port", Snapshot{Devices: []deviceData{up("a")}, Ports: []portData{{DeviceID: "a", Name: "e1", AdminUp: true, OperUp: true, InPps: 1e6, InErrors: 5}}}},
 		{"errors on a port that is down", Snapshot{Devices: []deviceData{up("a")}, Ports: []portData{{DeviceID: "a", Name: "e1", AdminUp: true, InErrors: 500}}}},
 		{"old burst", Snapshot{Devices: []deviceData{up("a")}, Events: []eventData{{"a", "Port a went down", at.Add(-time.Hour)}, {"a", "Port b went down", at.Add(-time.Hour)}, {"a", "Port c went down", at.Add(-time.Hour)}, {"a", "Port d went down", at.Add(-time.Hour)}, {"a", "Port e went down", at.Add(-time.Hour)}}}},
-		{"spread-out sessions", Snapshot{Devices: []deviceData{up("a")}, Events: []eventData{{"a", "Port a session ended", at}, {"a", "Port b session ended", at.Add(-6 * time.Minute)}, {"a", "Port c session ended", at.Add(-12 * time.Minute)}, {"a", "Port d session ended", at.Add(-18 * time.Minute)}, {"a", "Port e session ended", at.Add(-24 * time.Minute)}}}},
 		{"quiet device", Snapshot{Devices: []deviceData{{ID: "a", Name: "a", Status: "up", Expected: 1e6, Current: 0}}}},
 	} {
 		if got := Analyse(c.s, true, at); len(got) != 0 {

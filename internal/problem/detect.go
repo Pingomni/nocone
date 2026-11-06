@@ -18,8 +18,6 @@ const (
 	flapWindow        = time.Hour
 	massPortsDown     = 5 // Ports going down on one device within massWindow.
 	massWindow        = 10 * time.Minute
-	massSessionsEnded = 5 // PPP sessions ending on one device within sessionWindow.
-	sessionWindow     = 5 * time.Minute
 	recentChange      = 30 * time.Minute // How long a burst of changes stays a current problem.
 	togetherWindow    = 15 * time.Minute // Devices failing this close together may share a cause.
 	restartsPerDay    = 2
@@ -250,8 +248,8 @@ func mostWithin(times []time.Time, window time.Duration) (int, time.Time) {
 func portFindings(d deviceData, ports []portData, events []eventData, now time.Time) []Finding {
 	var out []Finding
 	transitions := map[string]int{}
-	var downs, ended []time.Time
-	var downNames, endedNames []string
+	var downs []time.Time
+	var downNames []string
 	for _, e := range events {
 		name, change, isPort := portEvent(e.Message)
 		if !isPort {
@@ -265,11 +263,6 @@ func portFindings(d deviceData, ports []portData, events []eventData, now time.T
 			if change == "went down" && now.Sub(e.At) <= recentChange {
 				downs = append(downs, e.At)
 				downNames = append(downNames, name)
-			}
-		case "session ended":
-			if now.Sub(e.At) <= recentChange {
-				ended = append(ended, e.At)
-				endedNames = append(endedNames, name)
 			}
 		}
 	}
@@ -290,12 +283,6 @@ func portFindings(d deviceData, ports []portData, events []eventData, now time.T
 			Title:  fmt.Sprintf("%d ports went down together on %s", n, d.Name),
 			Cause:  "Many ports failing at once points to one shared cause: an uplink, a line card or a parent interface.",
 			Advice: "Look for what these ports have in common, such as one parent interface or card.", Evidence: downNames})
-	}
-	if n, _ := mostWithin(ended, sessionWindow); n >= massSessionsEnded {
-		out = append(out, Finding{Key: "session_drop:" + d.ID, Kind: "session_drop", DeviceID: d.ID, Severity: "serious",
-			Title:  fmt.Sprintf("%d customer sessions dropped together on %s", n, d.Name),
-			Cause:  "Customers leaving one at a time is normal. Many at once points to a fault between them and this device.",
-			Advice: "Check the access link or switch that these customers share.", Evidence: endedNames})
 	}
 	var errors, discards, busy []string
 	for _, p := range ports {
@@ -617,7 +604,7 @@ func portEvent(message string) (name, change string, ok bool) {
 	if !found {
 		return "", "", false
 	}
-	for _, c := range []string{"went down", "came up", "session ended"} {
+	for _, c := range []string{"went down", "came up"} {
 		if n, found := strings.CutSuffix(rest, " "+c); found {
 			return n, c, true
 		}
