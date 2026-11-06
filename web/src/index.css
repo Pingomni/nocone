@@ -1783,3 +1783,11 @@ dialog.drawer.wide{width:min(600px,100vw)}
 .list-tools .on-call-now{margin:0}
 .list-tools .btn{display:inline-flex;align-items:center;gap:6px}
 .list-title{margin:0 0 10px;font-size:15px;font-weight:650}
+.drawer-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:480px){.drawer-pair{grid-template-columns:minmax(0,1fr)}}
+/* Rows share one set of columns, so names, facts and actions line up down the list. */
+.slist{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto auto}
+.slist > li{grid-column:1/-1}
+.slist-row{grid-template-columns:subgrid}
+@media (max-width:760px){.slist{display:block}.slist-row{grid-template-columns:minmax(0,1fr) auto}}
+.drawer-pair .input{min-width:0;width:100%}

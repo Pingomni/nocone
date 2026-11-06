@@ -1,9 +1,10 @@
-import { BellRing, History, Radio, Terminal } from 'lucide-react'
+import { BellRing, History, Plus, Radio, Terminal } from 'lucide-react'
+import { Drawer } from '../components/Drawer'
 import { LogViewer } from '../components/LogViewer'
 import { DowntimeChart } from '../components/DowntimeChart'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card, Confirm, Meter, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
@@ -127,62 +128,57 @@ export function Services({ canWrite }: { canWrite: boolean }) {
   const [expect, setExpect] = useState('')
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState<ServiceCheck | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [now] = useState(() => Date.now())
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['checks'] })
   const create = useMutation({
     mutationFn: () => api.post('/checks', { name, kind, target, interval_s: Number(interval), expect }),
-    onSuccess: () => { setName(''); setTarget(''); setExpect(''); setError(''); refresh() },
+    onSuccess: () => { setName(''); setTarget(''); setExpect(''); setError(''); setAdding(false); refresh() },
     onError: e => setError(e.message),
   })
   const remove = useMutation({ mutationFn: (c: ServiceCheck) => api.delete(`/checks/${c.id}`), onSuccess: () => { setDeleting(null); refresh() }, onError: () => setDeleting(null) })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    create.mutate()
-  }
   return (
     <>
-      <div className="head"><h1>Service checks<span className="sub">Tested from this server: websites, ports, DNS names and certificate expiry.</span></h1></div>
-      <div className="grid">
-        <section className="card s12">
-          {checks.isError && <div className="notice" role="alert">{checks.error.message}</div>}
-          {checks.data?.length === 0 && <p className="dim">No checks yet.</p>}
-          {!!checks.data?.length && (
-            <div className="tbl"><table>
-              <thead><tr><th>Name</th><th>Type</th><th>Target</th><th>Status</th><th>Detail</th><th className="num">Response</th><th className="num">Certificate expires</th><th className="num">Last run</th>{canWrite && <th />}</tr></thead>
-              <tbody>{checks.data.map(c => (
-                <tr key={c.id}>
-                  <td className="nw"><strong>{c.name}</strong></td>
-                  <td className="dim nw">{c.kind.toUpperCase()}</td>
-                  <td className="mono">{c.target}</td>
-                  <td>{c.status === 'ok' ? <Status kind="good">OK</Status> : c.status === 'failed' ? <Status kind="critical">Failed</Status> : <Status kind="off">Waiting</Status>}</td>
-                  <td className="dim">{c.detail || '–'}</td>
-                  <td className="num nw">{c.latency_ms == null ? '–' : `${c.latency_ms.toFixed(0)} ms`}</td>
-                  <td className="num nw">{c.cert_expires ? new Date(c.cert_expires).toLocaleDateString() : '–'}</td>
-                  <td className="num nw">{ago(c.last_run_at)}</td>
-                  {canWrite && <td className="num"><button className="btn small danger" onClick={() => setDeleting(c)}>Delete</button></td>}
-                </tr>
-              ))}</tbody>
-            </table></div>
-          )}
-        </section>
-        {canWrite && (
-          <Card className="s12" title="Add check">
-            <form className="form" onSubmit={submit}>
-              {error && <div className="flash" role="alert">{error}</div>}
-              <div className="row even">
-                <label className="field">Type<select className="input" value={kind} onChange={e => setKind(e.target.value as ServiceCheck['kind'])}>{Object.entries(CHECK_KINDS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select></label>
-                <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
-              </div>
-              <div className="row">
-                <label className="field">Target<input className="input" required spellCheck={false} placeholder={PLACEHOLDER[kind]} value={target} onChange={e => setTarget(e.target.value)} /></label>
-                <label className="field">Every (s)<input className="input" required type="number" min={10} max={86400} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
-              </div>
-              {(kind === 'http' || kind === 'dns') && <label className="field">{kind === 'http' ? 'Expected status' : 'Expected address'} <span className="hint">Optional.</span><input className="input" spellCheck={false} value={expect} onChange={e => setExpect(e.target.value)} /></label>}
-              <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add check</button></div>
-            </form>
-          </Card>
-        )}
+      <div className="page-head">
+        <div>
+          <h1>Service checks</h1>
+          <p>Tested from this server: websites, ports, DNS names and certificate expiry. A failing check raises an alert like any device.</p>
+        </div>
+        {canWrite && <button type="button" className="btn primary" onClick={() => { setError(''); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add check</button>}
       </div>
+      {checks.isError && <div className="notice" role="alert">{checks.error.message}</div>}
+      {checks.data && (
+        <ul className="slist static" aria-label="Service checks">
+          {checks.data.length === 0 && <li className="slist-empty">No checks. Add one to be told when a website, port or DNS name stops answering, or a certificate is about to expire.</li>}
+          {checks.data.map(c => {
+            const days = c.cert_expires ? Math.round((new Date(c.cert_expires).getTime() - now) / 86_400_000) : null
+            return (
+              <li key={c.id} className="slist-row">
+                <div><span className="slist-name">{c.name}</span><span className="slist-sub">{c.kind.toUpperCase()} <span className="mono">{c.target}</span></span></div>
+                <div className="slist-facts">{c.status === 'failed' ? (c.detail || 'Failing') : [c.latency_ms != null && `${c.latency_ms.toFixed(0)} ms`, days != null && `certificate ${days < 0 ? 'expired' : `valid ${days} more days`}`].filter(Boolean).join(', ') || 'Waiting for its first run'}</div>
+                <div className="slist-flags">
+                  {c.status === 'failed' && <span className="flag warn">Failing</span>}
+                  {c.status !== 'failed' && days != null && days < 21 && <span className="flag warn">Certificate ends soon</span>}
+                </div>
+                <div className="slist-side">
+                  <span className="slist-when" title="Last run">{c.last_run_at ? ago(c.last_run_at) : 'Not run yet'}</span>
+                  {canWrite && <button type="button" className="btn small" onClick={() => setDeleting(c)}>Delete</button>}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <Drawer open={adding} onClose={() => setAdding(false)} onSubmit={() => { setError(''); create.mutate() }} title="Add check"
+        sub="It runs from this server, and alerts like any device when it fails."
+        footer={<><button className="btn primary" disabled={create.isPending}>Add check</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
+        {error && <div className="flash" role="alert">{error}</div>}
+        <label className="field">Type<select className="input" value={kind} onChange={e => setKind(e.target.value as ServiceCheck['kind'])}>{Object.entries(CHECK_KINDS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select></label>
+        <label className="field">Name<input className="input" required autoFocus maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
+        <label className="field">Target<input className="input" required spellCheck={false} placeholder={PLACEHOLDER[kind]} value={target} onChange={e => setTarget(e.target.value)} /></label>
+        <label className="field">Every (seconds)<input className="input" required type="number" min={10} max={86400} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
+        {(kind === 'http' || kind === 'dns') && <label className="field">{kind === 'http' ? 'Expected status' : 'Expected address'}<input className="input" spellCheck={false} value={expect} onChange={e => setExpect(e.target.value)} placeholder="Optional" /></label>}
+      </Drawer>
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="The check stops running." confirm="Delete check" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </>
   )

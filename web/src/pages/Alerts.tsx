@@ -3,9 +3,9 @@ import { conditionSummary, entityIcon } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CirclePlus, Plus, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { LogViewer } from '../components/LogViewer'
-import { Card, Confirm, Status, usePageTitle } from '../components/ui'
+import { Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, agoShort, count } from '../lib/format'
 import type { Alert, AlertRule, Channel, Duty, Problem, RuleKind } from '../lib/types'
@@ -299,8 +299,9 @@ function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => vo
           </select>
         </label>
       </div>
-      <label className="field">Escalate if not acknowledged after (s) <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
+      <label className="field">Escalate if not acknowledged after (s)
         <input className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} />
+        <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
       </label>
       {preview && (
         <div className="saved" role="status">
@@ -310,7 +311,7 @@ function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => vo
       <div className="form-actions">
         <button className="btn primary" disabled={save.isPending}>{rule ? 'Save rule' : 'Add rule'}</button>
         <button type="button" className="btn" disabled={runPreview.isPending} onClick={() => runPreview.mutate()}>Preview</button>
-        {rule && <button type="button" className="btn" onClick={onDone}>Cancel</button>}
+        <button type="button" className="btn" onClick={onDone}>Cancel</button>
       </div>
     </form>
   )
@@ -321,7 +322,11 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
   const queryClient = useQueryClient()
   const rules = useQuery({ queryKey: ['alert-rules'], queryFn: () => api.get<AlertRule[]>('/alert-rules'), refetchInterval: 30_000 })
   const [editing, setEditing] = useState<AlertRule | null>(null)
+  const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<AlertRule | null>(null)
+  const navigate = useNavigate()
+  // Checkers have their own editor; simple and syslog rules open beside the list.
+  const open = (r: AlertRule) => { if (r.kind === 'checker') navigate(canWrite ? `/alerts/checkers/${r.id}/edit` : `/alerts/checkers/${r.id}`); else if (canWrite) setEditing(r) }
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
   const shownRules = (rules.data ?? []).filter(r => (r.kind === 'syslog_match') === !!syslog)
   const toggle = useMutation({
@@ -335,45 +340,40 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
   })
   return (
     <AlertTabs title="Alerts" sub={syslog ? 'Alert when a log message contains certain text.' : 'Checkers decide what counts as a problem.'} isAdmin={isAdmin}>
-      <div className="grid">
-        <section className="card s12">
-          {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
-          {rules.isPending && <p role="status" className="loading">Loading…</p>}
-          {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
-          {shownRules.length === 0 && rules.data && <p className="dim">{syslog ? 'No syslog rules yet.' : "No checkers yet. New problems won't raise alerts until you add one."}</p>}
-          {shownRules.length > 0 && (
-            <div className="tbl">
-              <table>
-                <thead><tr><th>Name</th><th>Condition</th><th>Wait</th><th>Severity</th><th>Status</th><th className="num">Active</th>{canWrite && <th />}</tr></thead>
-                <tbody>
-                  {shownRules.map(r => (
-                    <tr key={r.id} className={r.enabled ? '' : 'muted-row'}>
-                      <td className="nw">{r.kind === 'checker' ? <Link to={`/alerts/checkers/${r.id}`}><strong>{r.name}</strong></Link> : <strong>{r.name}</strong>}</td>
-                      <td>{r.kind === 'checker' ? <><span className="addr-type">{r.entity_type}</span> <span className="mono checker-values">{conditionSummary(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</td>
-                      <td className="nw">{waitText(r.for_seconds)}</td>
-                      <td><Status kind={r.severity}>{LABEL[r.severity]}</Status></td>
-                      <td>{r.enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}</td>
-                      <td className="num">{count(r.open_alerts)}</td>
-                      {canWrite && (
-                        <td className="table-actions"><div className="actions">
-                          {r.kind === 'checker' ? <Link className="btn small" to={`/alerts/checkers/${r.id}/edit`}>Edit</Link> : <button className="btn small" onClick={() => setEditing(r)}>Edit</button>}
-                          <button className="btn small" disabled={toggle.isPending} onClick={() => toggle.mutate(r)}>{r.enabled ? 'Turn off' : 'Turn on'}</button>
-                          <button className="btn small danger" onClick={() => setDeleting(r)}>Delete</button>
-                        </div></td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-        {canWrite && (
-          <Card className="s12" title={editing ? `Edit ${editing.name}` : syslog ? 'Add syslog rule' : 'Add a simple rule'}>
-            <RuleForm key={editing?.id ?? 'new'} rule={editing ?? undefined} syslog={syslog} onDone={() => setEditing(null)} />
-          </Card>
-        )}
-      </div>
+      {canWrite && (
+        <div className="list-tools">
+          <span />
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={() => { setEditing(null); setAdding(true) }}><Plus size={15} aria-hidden="true" /> {syslog ? 'Add syslog rule' : 'Add simple rule'}</button>
+          </div>
+        </div>
+      )}
+      {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
+      {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
+      {rules.data && (
+        <ul className="slist" aria-label={syslog ? 'Syslog rules' : 'Checkers'}>
+          {shownRules.length === 0 && <li className="slist-empty">{syslog ? 'No syslog rules. Add one to be alerted when a device logs certain text.' : "No checkers. New problems won't raise alerts until you add one."}</li>}
+          {shownRules.map(r => (
+            <li key={r.id} className={r.enabled ? 'slist-row' : 'slist-row off'} onClick={() => open(r)}>
+              <div><span className="slist-name">{r.name}</span><span className="slist-sub">{r.kind === 'checker' ? <>{r.entity_type}: <span className="mono">{conditionSummary(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</span></div>
+              <div className="slist-facts">{LABEL[r.severity]}, {waitText(r.for_seconds)}</div>
+              <div className="slist-flags">
+                {!r.enabled && <span className="flag off">Off</span>}
+                {r.open_alerts > 0 && <span className="flag warn">{count(r.open_alerts)} active</span>}
+              </div>
+              <div className="slist-side" onClick={e => e.stopPropagation()}>
+                {canWrite && <button type="button" className="btn small" disabled={toggle.isPending} onClick={() => toggle.mutate(r)}>{r.enabled ? 'Turn off' : 'Turn on'}</button>}
+                {canWrite && <button type="button" className="btn small" onClick={() => open(r)}>Edit</button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Drawer wide open={adding || !!editing} onClose={() => { setAdding(false); setEditing(null) }} title={editing ? editing.name : syslog ? 'Add syslog rule' : 'Add simple rule'}
+        sub={syslog ? 'An alert when a device logs a message containing this text.' : 'A ready-made condition. For anything else, add a checker.'}>
+        {(adding || editing) && <RuleForm key={editing?.id ?? 'new'} rule={editing ?? undefined} syslog={syslog} onDone={() => { setAdding(false); setEditing(null) }} />}
+        {editing && <DrawerDanger><button type="button" className="btn danger" onClick={() => { setDeleting(editing); setEditing(null) }}>Delete rule</button></DrawerDanger>}
+      </Drawer>
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Its active alerts and history are removed too." confirm="Delete rule" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </AlertTabs>
   )
