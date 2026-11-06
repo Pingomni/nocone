@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 import { SignInFrame } from '../components/SignInFrame'
+import { Drawer } from '../components/Drawer'
 import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago } from '../lib/format'
@@ -184,33 +185,35 @@ function TokensCard({ user }: { user: User }) {
     onError: e => setError(e.message),
   })
   const revoke = useMutation({ mutationFn: (id: string) => api.delete(`/account/tokens/${id}`), onSettled: refresh })
+  const [adding, setAdding] = useState(false)
   return (
-    <Card title="API tokens" note="For scripts and integrations">
-      <div className="form">
+    <Card title="API tokens" note={<button type="button" className="btn small" onClick={() => { setError(''); setCreated(''); setName(''); create.reset(); setAdding(true) }}>Create token</button>}>
+      {tokens.data && (
+        <ul className="slist static flat" aria-label="API tokens">
+          {tokens.data.length === 0 && <li className="slist-empty">No tokens. Create one for a script or integration that calls NOCOne's API as you.</li>}
+          {tokens.data.map(t => (
+            <li key={t.id} className="slist-row">
+              <div><span className="slist-name">{t.name}</span><span className="slist-sub">{t.read_only ? 'Read only' : 'Read and write'}, {t.expires_at ? `expires ${new Date(t.expires_at).toLocaleDateString()}` : 'never expires'}</span></div>
+              <div className="slist-facts">{t.last_used_at ? `Used ${ago(t.last_used_at)}` : 'Not used yet'}</div>
+              <div className="slist-flags" />
+              <div className="slist-side"><button type="button" className="btn small" disabled={revoke.isPending} onClick={() => revoke.mutate(t.id)}>Revoke</button></div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Drawer open={adding} onClose={() => setAdding(false)} title={created ? 'Copy your token' : 'Create token'}
+        sub={created ? "It isn't shown again. Send it in the Authorization header as Bearer <token>." : 'It acts as you, with your access.'}
+        onSubmit={created ? undefined : () => { setError(''); create.mutate() }}
+        footer={created ? <button type="button" className="btn primary" onClick={() => setAdding(false)}>Done</button> : <><button className="btn primary" disabled={create.isPending}>Create token</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
         {error && <div className="flash" role="alert">{error}</div>}
-        {created && <div className="warn" role="status">Copy this token now. It won't be shown again.<code className="code-key mono">{created}</code></div>}
-        {!!tokens.data?.length && (
-          <div className="tbl"><table>
-            <thead><tr><th>Name</th><th>Access</th><th>Expires</th><th>Last used</th><th /></tr></thead>
-            <tbody>{tokens.data.map(t => (
-              <tr key={t.id}>
-                <td>{t.name}</td><td>{t.read_only ? 'Read only' : 'Read and write'}</td>
-                <td className="nw">{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : 'Never'}</td>
-                <td className="nw">{ago(t.last_used_at)}</td>
-                <td className="num"><button className="btn small danger" disabled={revoke.isPending} onClick={() => revoke.mutate(t.id)}>Revoke</button></td>
-              </tr>
-            ))}</tbody>
-          </table></div>
+        {created ? <div className="field">Token<pre className="token-box"><code>{created}</code></pre></div> : (
+          <>
+            <label className="field">Name<input className="input" required autoFocus maxLength={128} value={name} onChange={e => setName(e.target.value)} placeholder="Backup script" /></label>
+            <label className="field">Expires in (days)<input className="input" required type="number" min={0} max={3650} value={days} onChange={e => setDays(e.target.value)} /><span className="hint">0 never expires.</span></label>
+            {user.role !== 'viewer' && <label className="check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read only</label>}
+          </>
         )}
-        <form className="form" onSubmit={e => { e.preventDefault(); setError(''); setCreated(''); create.mutate() }}>
-          <div className="row">
-            <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
-            <label className="field">Expires in (days)<input className="input" required type="number" min={0} max={3650} value={days} onChange={e => setDays(e.target.value)} /></label>
-          </div>
-          {user.role !== 'viewer' && <label className="check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read only</label>}
-          <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Create token</button></div>
-        </form>
-      </div>
+      </Drawer>
     </Card>
   )
 }

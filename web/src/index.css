@@ -1791,3 +1791,11 @@ dialog.drawer.wide{width:min(600px,100vw)}
 .slist-row{grid-template-columns:subgrid}
 @media (max-width:760px){.slist{display:block}.slist-row{grid-template-columns:minmax(0,1fr) auto}}
 .drawer-pair .input{min-width:0;width:100%}
+.slist.flat{border:0;border-radius:0;background:none}
+.slist.flat .slist-row{padding-left:0;padding-right:0}
+/* Older page heads match the settings lists: buttons at the top right, the explanation at a readable width. */
+.head{align-items:flex-start}
+.head .sub{max-width:70ch}
+/* With hints under their boxes, fields in a row line up by their tops. */
+.form .row{align-items:start}
+.field > small{order:2}

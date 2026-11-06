@@ -9,6 +9,7 @@ import { Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import type { RangeResult, TraceDetail, TraceHop, TraceList, TraceOnce, TraceTarget } from '../lib/types'
+import { Drawer } from '../components/Drawer'
 
 const SPANS = [['', 'Last 60 samples'], ['5m', '5 min'], ['1h', '1 hour'], ['6h', '6 hours'], ['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days']] as const
 const INTERVALS = [[5, 'Every 5 seconds'], [10, 'Every 10 seconds'], [30, 'Every 30 seconds'], [60, 'Every minute'], [300, 'Every 5 minutes']] as const
@@ -44,8 +45,9 @@ function PathForm({ target, startHost, onClose }: { target?: TraceTarget; startH
     onSuccess: id => { queryClient.invalidateQueries({ queryKey: ['traces'] }); onClose(id) },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{target ? `Edit ${target.name}` : 'Monitor a path'}</h2>
+    <Drawer wide open onClose={() => onClose()} onSubmit={() => save.mutate()} title={target ? target.name : 'Monitor a path'}
+      sub="NOCOne traces to it continually and shows where trouble starts."
+      footer={<><button className="btn primary" disabled={save.isPending}>{target ? 'Save changes' : 'Start monitoring'}</button><button type="button" className="btn" onClick={() => onClose()}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <label className="ipam-field"><span>Trace to</span><input className="input mono" required autoFocus={!target} placeholder="8.8.8.8 or example.com" value={host} onChange={e => setHost(e.target.value)} /></label>
@@ -63,8 +65,7 @@ function PathForm({ target, startHost, onClose }: { target?: TraceTarget; startH
         <label className="ipam-field"><span>Warn at loss (%)</span><input className="input" type="number" min={0} max={100} step="any" value={lossWarn} onChange={e => setLossWarn(Number(e.target.value))} /></label>
         <label className="ipam-field"><span>Warn at latency (ms)</span><input className="input" type="number" min={0} step="any" value={latencyWarn} onChange={e => setLatencyWarn(Number(e.target.value))} /><small className="dim">0 turns it off.</small></label>
       </div>
-      <div className="ipam-buttons"><button className="btn primary" disabled={save.isPending}>{target ? 'Save' : 'Start monitoring'}</button><button type="button" className="btn" onClick={() => onClose()}>Cancel</button></div>
-    </form>
+    </Drawer>
   )
 }
 

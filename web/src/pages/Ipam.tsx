@@ -3,6 +3,7 @@ import { Boxes, Check, ChevronDown, ChevronRight, Download, Layers, ListPlus, Pe
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
+import { Drawer } from '../components/Drawer'
 import { Confirm, Meter, PortStatus, Status, Tile, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
@@ -167,8 +168,9 @@ function SubnetForm({ subnet, defaults, onClose }: { subnet?: IpamSubnet; defaul
     },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{subnet ? `Edit ${subnet.cidr}` : defaults?.cidr ? `Use ${defaults.cidr}` : 'Add a subnet'}</h2>
+    <Drawer wide open onClose={() => onClose()} onSubmit={() => { save.mutate() }} title={subnet ? `Edit ${subnet.cidr}` : defaults?.cidr ? `Use ${defaults.cidr}` : 'Add a subnet'}
+      footer={<><button className="btn primary" disabled={save.isPending}>{subnet ? 'Save' : 'Add subnet'}</button>
+        <button type="button" className="btn" onClick={() => onClose()}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="Subnet" hint={subnet ? 'Change this to resize the subnet' : 'For example 192.0.2.0/24 or 2001:db8::/64'}><input className="input mono" required autoFocus={!subnet && !defaults?.cidr} value={cidr} onChange={e => setCidr(e.target.value)} /></Field>
@@ -189,11 +191,7 @@ function SubnetForm({ subnet, defaults, onClose }: { subnet?: IpamSubnet; defaul
         <CustomInputs appliesTo="subnet" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
       <label className="ipam-check"><input type="checkbox" checked={scan} onChange={e => setScan(e.target.checked)} /> Scan every 30 minutes with ping, from this server (IPv4, /22 or smaller)</label>
-      <div className="ipam-buttons">
-        <button className="btn primary" disabled={save.isPending}>{subnet ? 'Save' : 'Add subnet'}</button>
-        <button type="button" className="btn" onClick={() => onClose()}>Cancel</button>
-      </div>
-    </form>
+    </Drawer>
   )
 }
 
@@ -336,8 +334,10 @@ function AddressForm({ subnet, address, startAddress, onClose }: { subnet: IpamS
   const lookup = useLookup()
   const follows = (name: string) => `Same as the subnet${name ? ` (${name})` : ''}`
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{address ? `Edit ${address.address}` : 'Record an address'}</h2>
+    <Drawer wide open onClose={onClose} onSubmit={() => { save.mutate() }} title={address ? `Edit ${address.address}` : 'Record an address'}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        {address && <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate()}><Trash2 size={14} aria-hidden="true" /> Delete</button>}</>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       {remove.isError && <div className="notice" role="alert">{errorText(remove.error)}</div>}
       <div className="ipam-fields">
@@ -353,18 +353,13 @@ function AddressForm({ subnet, address, startAddress, onClose }: { subnet: IpamS
         <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} /></Field>
         <CustomInputs appliesTo="address" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
-      <div className="ipam-buttons">
-        <button className="btn primary" disabled={save.isPending}>Save</button>
-        <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        {address && <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate()}><Trash2 size={14} aria-hidden="true" /> Delete</button>}
-      </div>
       <div className="ipam-form-lookup">
         <button type="button" className="btn small" disabled={!text.trim() || lookup.isPending} onClick={() => lookup.mutate({ query: text.trim() })}><SearchCheck size={13} aria-hidden="true" /> {lookup.isPending ? 'Looking up…' : `nslookup ${text.trim()}`}</button>
         {lookup.isError && <div className="notice" role="alert">{errorText(lookup.error)}</div>}
         {lookup.data && <LookupResult result={lookup.data} onUseName={name => setHostname(name)} />}
       </div>
       {address?.source === 'discovered' && <p className="dim">If a device still reports this address, NOCOne will add it back after you delete it.</p>}
-    </form>
+    </Drawer>
   )
 }
 
@@ -829,8 +824,8 @@ function ClientForm({ client, onClose }: { client?: IpamClient; onClose: (id?: s
     onSuccess: id => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose(id) },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{client ? `Edit ${client.name}` : 'Add a client'}</h2>
+    <Drawer wide open onClose={() => onClose()} onSubmit={() => { save.mutate() }} title={client ? `Edit ${client.name}` : 'Add a client'}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={() => onClose()}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="Name"><input className="input" required autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
@@ -840,8 +835,7 @@ function ClientForm({ client, onClose }: { client?: IpamClient; onClose: (id?: s
         <Field label="Notes"><input className="input" value={notes} onChange={e => setNotes(e.target.value)} /></Field>
         <CustomInputs appliesTo="client" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
-      <div className="ipam-buttons"><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={() => onClose()}>Cancel</button></div>
-    </form>
+    </Drawer>
   )
 }
 
@@ -912,16 +906,15 @@ function ServiceForm({ service, onClose }: { service?: IpamService; onClose: () 
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose() },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{service ? `Edit ${service.name}` : 'Add a service'}</h2>
+    <Drawer wide open onClose={onClose} onSubmit={() => { save.mutate() }} title={service ? `Edit ${service.name}` : 'Add a service'}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="Name" hint="For example Internet 1G, MPLS, or Colocation"><input className="input" required autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
         <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} /></Field>
         <CustomInputs appliesTo="service" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
-      <div className="ipam-buttons"><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
-    </form>
+    </Drawer>
   )
 }
 
@@ -992,8 +985,8 @@ function VlanForm({ vlan, onClose }: { vlan?: IpamVLAN; onClose: () => void }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose() },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{vlan ? `Edit VLAN ${vlan.number}` : 'Add a VLAN'}</h2>
+    <Drawer wide open onClose={onClose} onSubmit={() => { save.mutate() }} title={vlan ? `Edit VLAN ${vlan.number}` : 'Add a VLAN'}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="VLAN number"><input className="input" type="number" min={1} max={4094} required autoFocus={!vlan} value={number} onChange={e => setNumber(e.target.value)} /></Field>
@@ -1003,8 +996,7 @@ function VlanForm({ vlan, onClose }: { vlan?: IpamVLAN; onClose: () => void }) {
         <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} /></Field>
         <CustomInputs appliesTo="vlan" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
-      <div className="ipam-buttons"><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
-    </form>
+    </Drawer>
   )
 }
 
@@ -1079,8 +1071,8 @@ function VrfForm({ vrf, onClose }: { vrf?: IpamVRF; onClose: () => void }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose() },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{vrf ? `Edit ${vrf.name}` : 'Add a VRF'}</h2>
+    <Drawer wide open onClose={onClose} onSubmit={() => { save.mutate() }} title={vrf ? `Edit ${vrf.name}` : 'Add a VRF'}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="Name"><input className="input" required autoFocus={!vrf} value={name} onChange={e => setName(e.target.value)} /></Field>
@@ -1089,8 +1081,7 @@ function VrfForm({ vrf, onClose }: { vrf?: IpamVRF; onClose: () => void }) {
         <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} /></Field>
         <CustomInputs appliesTo="vrf" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
-      <div className="ipam-buttons"><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
-    </form>
+    </Drawer>
   )
 }
 
@@ -1160,8 +1151,8 @@ function FieldForm({ field, onClose }: { field?: IpamField; onClose: () => void 
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose() },
   })
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2>{field ? `Edit ${field.name}` : 'Add a field'}</h2>
+    <Drawer wide open onClose={onClose} onSubmit={() => { save.mutate() }} title={field ? `Edit ${field.name}` : 'Add a field'}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="Name" hint="For example Circuit ID, Contract end or Router"><input className="input" required autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
@@ -1170,8 +1161,7 @@ function FieldForm({ field, onClose }: { field?: IpamField; onClose: () => void 
         {kind === 'choice' && <Field label="Choices" hint="Separated by commas"><input className="input" required value={choices} onChange={e => setChoices(e.target.value)} /></Field>}
       </div>
       <label className="ipam-check"><input type="checkbox" checked={required} onChange={e => setRequired(e.target.checked)} /> Required</label>
-      <div className="ipam-buttons"><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
-    </form>
+    </Drawer>
   )
 }
 
@@ -1441,8 +1431,8 @@ function GiveAddress({ clientId, clientName, onClose }: { clientId: string; clie
   })
   const label = (s: IpamSubnet) => `${s.cidr}${s.description ? ` – ${s.description}` : ''} (${bigCount(s.free_count)} free)`
   return (
-    <form className="card ipam-form" onSubmit={e => { e.preventDefault(); give.mutate() }}>
-      <h2>Give {clientName} an IP</h2>
+    <Drawer wide open onClose={onClose} onSubmit={() => { give.mutate() }} title={`Give ${clientName} an IP`}
+      footer={<><button className="btn primary" disabled={!chosenSubnet || give.isPending}>{give.isPending ? 'Taking one…' : 'Give the next free IP'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {give.isError && <div className="notice" role="alert">{errorText(give.error)}</div>}
       {give.data ? (
         <>
@@ -1462,9 +1452,8 @@ function GiveAddress({ clientId, clientName, onClose }: { clientId: string; clie
             <Field label="Name"><input className="input" value={hostname} onChange={e => setHostname(e.target.value)} placeholder="Optional" /></Field>
             <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} placeholder="Optional" /></Field>
           </div>
-          <div className="ipam-buttons"><button className="btn primary" disabled={!chosenSubnet || give.isPending}>{give.isPending ? 'Taking one…' : 'Give the next free IP'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
         </>
       )}
-    </form>
+    </Drawer>
   )
 }

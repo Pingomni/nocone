@@ -7,6 +7,7 @@ import { Confirm, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { count } from '../lib/format'
 import { deviceName, type Device } from '../lib/types'
+import { Drawer } from '../components/Drawer'
 
 export interface CustomOid {
   id: string
@@ -41,8 +42,9 @@ function OidForm({ start, devices, onDone }: { start: CustomOid; devices: Device
   const toggle = (id: string) => set({ device_ids: chosen.has(id) ? draft.device_ids.filter(x => x !== id) : [...draft.device_ids, id] })
   const scaled = test.data?.is_number ? test.data.number * (draft.scale || 1) : null
   return (
-    <form className="panel form oid-form" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <h2 className="panel-title">{draft.id ? `Change ${start.name}` : 'Add a custom OID'}</h2>
+    <Drawer wide open onClose={onDone} onSubmit={() => save.mutate()} title={draft.id ? start.name : 'Add a custom OID'}
+      sub="A reading NOCOne doesn't collect by itself, graphed on its device's Health tab."
+      footer={<><button className="btn primary" disabled={save.isPending}>{draft.id ? 'Save changes' : 'Add'}</button><button type="button" className="btn" onClick={onDone}>Cancel</button></>}>
       <div className="oid-grid">
         <label className="field">Name<input className="input" required maxLength={80} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="DHCP leases" /></label>
         <label className="field">OID<input className="input mono" required value={draft.oid} onChange={e => set({ oid: e.target.value })} placeholder="1.3.6.1.4.1.9.9.150.1.1.1.0" /><small className="dim">Numeric, with its index, such as .0 for a single value.</small></label>
@@ -88,11 +90,7 @@ function OidForm({ start, devices, onDone }: { start: CustomOid; devices: Device
       </fieldset>
 
       {save.isError && <div className="notice" role="alert">{save.error.message}</div>}
-      <div className="form-actions">
-        <button className="btn primary" disabled={save.isPending}>{draft.id ? 'Save changes' : 'Add'}</button>
-        <button type="button" className="btn" onClick={onDone}>Cancel</button>
-      </div>
-    </form>
+    </Drawer>
   )
 }
 
