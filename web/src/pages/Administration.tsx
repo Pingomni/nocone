@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Card, Confirm, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
-import { count } from '../lib/format'
+import { ago, count } from '../lib/format'
 import type { CustomRole, TenantInfo } from '../lib/types'
 
 export function Roles() {
@@ -192,8 +192,82 @@ export function Tenants() {
             <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add tenant</button></div>
           </form>
         </Card>
+        <TenantAccess tenants={list.data ?? []} />
       </div>
       <Confirm open={suspending !== null} title={`Suspend ${suspending?.name}?`} body="Its users are signed out and can't sign in. Polling, alerts and notifications stop. Its data is kept, and you can resume it at any time." confirm="Suspend tenant" busy={setSuspended.isPending} onConfirm={() => suspending && setSuspended.mutate({ tenant: suspending, suspend: true })} onCancel={() => setSuspending(null)} />
     </>
+  )
+}
+
+interface TenantGrant {
+  user_id: string
+  username: string
+  home_organization: string
+  tenant_id: string
+  tenant_organization: string
+  role: 'admin' | 'operator' | 'viewer'
+  created_by: string
+  created_at: string
+}
+
+const GRANT_ROLES = [['viewer', 'Viewer'], ['operator', 'Operator'], ['admin', 'Administrator']] as const
+
+// TenantAccess lets users into tenants other than their own, each with a role there.
+function TenantAccess({ tenants }: { tenants: TenantInfo[] }) {
+  const queryClient = useQueryClient()
+  const grants = useQuery({ queryKey: ['tenant-access'], queryFn: () => api.get<TenantGrant[]>('/platform/tenant-access') })
+  const [username, setUsername] = useState('')
+  const [tenant, setTenant] = useState('')
+  const [role, setRole] = useState<TenantGrant['role']>('viewer')
+  const [revoking, setRevoking] = useState<TenantGrant | null>(null)
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['tenant-access'] })
+  const grant = useMutation({
+    mutationFn: () => api.post('/platform/tenant-access', { username, tenant_id: tenant, role }),
+    onSuccess: () => { setUsername(''); refresh() },
+  })
+  const revoke = useMutation({
+    mutationFn: (g: TenantGrant) => api.delete(`/platform/tenant-access/${g.user_id}/${g.tenant_id}`),
+    onSuccess: () => { setRevoking(null); refresh() },
+    onError: () => setRevoking(null),
+  })
+  return (
+    <Card className="s12" title="Access to other tenants">
+      <p className="dim">Let someone work in a tenant besides their own, such as a support engineer looking after several customers. They choose the tenant from their user menu, and have the role given here, whatever their role at home.</p>
+      <form className="form" onSubmit={e => { e.preventDefault(); grant.mutate() }}>
+        {grant.isError && <div className="flash" role="alert">{grant.error.message}</div>}
+        <div className="row even">
+          <label className="field">Username<input className="input" required spellCheck={false} autoCapitalize="none" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} /></label>
+          <label className="field">Tenant<select className="input" required value={tenant} onChange={e => setTenant(e.target.value)}>
+            <option value="">Choose…</option>
+            {tenants.filter(t => !t.suspended_at).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label>
+          <label className="field">Role there<select className="input" value={role} onChange={e => setRole(e.target.value as TenantGrant['role'])}>
+            {GRANT_ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+        </div>
+        <div className="form-actions"><button className="btn primary" disabled={grant.isPending}>Give access</button></div>
+      </form>
+      {grants.data?.length === 0 && <p className="dim">Nobody has access to a tenant besides their own.</p>}
+      {!!grants.data?.length && (
+        <div className="tbl">
+          <table>
+            <thead><tr><th>User</th><th>From</th><th>Can work in</th><th>As</th><th>Given</th><th /></tr></thead>
+            <tbody>
+              {grants.data.map(g => (
+                <tr key={g.user_id + g.tenant_id}>
+                  <td>{g.username}</td>
+                  <td>{g.home_organization}</td>
+                  <td>{g.tenant_organization}</td>
+                  <td>{GRANT_ROLES.find(([v]) => v === g.role)?.[1]}</td>
+                  <td className="nw" title={g.created_by ? `By ${g.created_by}` : undefined}>{ago(g.created_at)}</td>
+                  <td><button className="btn" onClick={() => setRevoking(g)}>Remove</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Confirm open={!!revoking} title={`Remove ${revoking?.username}'s access to ${revoking?.tenant_organization}?`} body="If they're working there now, they're moved back to their own tenant straight away." confirm="Remove access" busy={revoke.isPending} onConfirm={() => revoking && revoke.mutate(revoking)} onCancel={() => setRevoking(null)} />
+    </Card>
   )
 }

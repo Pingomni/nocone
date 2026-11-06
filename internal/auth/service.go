@@ -60,11 +60,14 @@ const (
 
 // User is an authenticated account.
 type User struct {
-	ID          string `json:"id"`
-	TenantID    string `json:"tenant_id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	Role        string `json:"role"`
+	ID       string `json:"id"`
+	TenantID string `json:"tenant_id"`
+	// HomeTenantID is the tenant the account belongs to. TenantID differs from it while the user
+	// works in another tenant they've been let into.
+	HomeTenantID string `json:"home_tenant_id"`
+	Username     string `json:"username"`
+	DisplayName  string `json:"display_name"`
+	Role         string `json:"role"`
 	// MustChangePassword is set for an account an administrator created or reset.
 	MustChangePassword bool `json:"must_change_password"`
 	TwoFactorEnabled   bool `json:"two_factor_enabled"`
@@ -271,15 +274,23 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	var customRole string
 	hash := hashToken(token)
 	err := s.pool.QueryRow(ctx, `
-		SELECT u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.must_change_password, u.totp_secret IS NOT NULL, u.scoped,
+		-- In another tenant, the session works with the role granted there, sees all of it, and has
+		-- no custom role; if that access has been taken away, it is back in the user's own tenant.
+		SELECT u.id::text, t.id::text, u.tenant_id::text, u.username, u.display_name, COALESCE(x.role, u.role), u.must_change_password, u.totp_secret IS NOT NULL,
+			x.role IS NULL AND u.scoped,
 			`+scopeColumns+`, s.last_seen_at,
-			COALESCE(u.custom_role_id::text, ''), u.platform_admin, t.organization,
+			CASE WHEN x.role IS NULL THEN COALESCE(u.custom_role_id::text, '') ELSE '' END, u.platform_admin, COALESCE(NULLIF(t.organization, ''), t.name),
 			t.require_two_factor AND u.totp_secret IS NULL AND u.oidc_subject IS NULL AND NOT u.scim_managed
-		FROM sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
-		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive+`
+		FROM sessions s JOIN users u ON u.id = s.user_id
+		LEFT JOIN user_tenant_access x ON x.user_id = u.id AND x.tenant_id = s.tenant_id AND x.tenant_id <> u.tenant_id
+		JOIN tenants t ON t.id = COALESCE(x.tenant_id, u.tenant_id)
+		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive+` AND t.suspended_at IS NULL
 		  AND (t.idle_minutes IS NULL OR s.last_seen_at > now() - make_interval(mins => t.idle_minutes))`,
 		hash, time.Now().Add(-s.idle)).
-		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &user.Devices, &user.ViewOnly, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
+		Scan(&user.ID, &user.TenantID, &user.HomeTenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &user.Devices, &user.ViewOnly, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
+	if err == nil && !user.Scoped {
+		user.Groups, user.Devices, user.ViewOnly = nil, nil, nil // their own tenant's limits don't apply elsewhere
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}

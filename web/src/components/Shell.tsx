@@ -1,13 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Bell, BellRing, Binary, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Receipt, Route, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Receipt, Route, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
 import { CommandPalette } from './CommandPalette'
 import { useCurrentTitle } from './ui'
-import { api, type User } from '../lib/api'
+import { api, type TenantChoice, type User } from '../lib/api'
 import { deviceName, type Alert, type Device } from '../lib/types'
 import { ThemeContext, applyTheme, type Theme } from '../theme'
+
+const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
 
 function SearchBox() {
   const navigate = useNavigate()
@@ -159,6 +161,10 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   useEffect(() => { setDrawer(false) }, [location.pathname])
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: 15_000 })
   const version = useQuery({ queryKey: ['version'], queryFn: () => api.get<{ version: string }>('/version'), refetchInterval: 300_000 })
+  const tenants = useQuery({ queryKey: ['my-tenants'], queryFn: () => api.get<TenantChoice[]>('/auth/tenants'), staleTime: 60_000 })
+  // A new tenant means different devices, alerts and settings everywhere, so start afresh.
+  const switchTenant = useMutation({ mutationFn: (id: string) => api.post('/auth/tenant', { tenant_id: id }), onSuccess: () => window.location.assign('/') })
+  const away = !!user.home_tenant_id && user.home_tenant_id !== user.tenant_id
   const firing = alerts.data?.length ?? 0
   const isAdmin = user.role === 'admin'
   async function signOut() {
@@ -202,11 +208,22 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
         <button type="button" className="top-toggle" aria-label={tight ? 'Expand the menu' : 'Collapse the menu'} aria-expanded={drawer || !tight} onClick={toggleSide}><MenuIcon size={18} aria-hidden="true" /></button>
         <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
         <SearchBox />
+        {away && <span className="tenant-chip" title={`You're working in ${user.organization}, not your own tenant`}><Building2 size={14} aria-hidden="true" />{user.organization} ({ROLE_NAME[user.role].toLowerCase()})</span>}
         <Menu align="right" label={<><CircleUser size={18} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
           <div className="menu-note">
             <strong>{user.display_name || user.username}</strong>
             {user.organization && <span>{user.organization}</span>}
           </div>
+          {(tenants.data?.length ?? 0) > 1 && (
+            <div className="menu-tenants" role="group" aria-label="Tenant to work in">
+              <span className="menu-label">Work in</span>
+              {tenants.data?.map(t => (
+                <button key={t.id} type="button" aria-pressed={t.current} disabled={t.current || switchTenant.isPending} onClick={() => switchTenant.mutate(t.id)}>
+                  <Building2 size={15} aria-hidden="true" /><span className="menu-tenant-name">{t.organization}</span><span className="menu-tenant-role">{t.home ? 'yours' : ROLE_NAME[t.role]}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <NavLink to="/account" end><UserIcon size={15} aria-hidden="true" />Your account</NavLink>
           <button type="button" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button>
           <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" />Sign out</button>

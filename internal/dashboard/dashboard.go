@@ -176,10 +176,19 @@ func (s *Store) Delete(ctx context.Context, user auth.User, id string) error {
 
 // OverviewLayout is how this person has arranged their overview page. Nil means they haven't, and get
 // the standard arrangement, which can improve without overwriting anyone's choices.
+// home is the tenant the account belongs to: someone's arrangement of the overview goes with them
+// into any tenant they work in.
+func home(user auth.User) string {
+	if user.HomeTenantID != "" {
+		return user.HomeTenantID
+	}
+	return user.TenantID
+}
+
 func (s *Store) OverviewLayout(ctx context.Context, user auth.User) ([]Widget, error) {
 	var layout []Widget
 	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT overview_layout FROM users WHERE id = $1 AND tenant_id = $2`, user.ID, user.TenantID).Scan(&layout)
+		return tx.QueryRow(ctx, `SELECT overview_layout FROM users WHERE id = $1 AND tenant_id = $2`, user.ID, home(user)).Scan(&layout)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -207,7 +216,7 @@ func (s *Store) setOverviewLayout(ctx context.Context, user auth.User, layout []
 		value = layout
 	}
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE users SET overview_layout = $3 WHERE id = $1 AND tenant_id = $2`, user.ID, user.TenantID, value)
+		tag, err := tx.Exec(ctx, `UPDATE users SET overview_layout = $3 WHERE id = $1 AND tenant_id = $2`, user.ID, home(user), value)
 		if err != nil {
 			return err
 		}

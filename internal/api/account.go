@@ -13,6 +13,8 @@ import (
 )
 
 func (s *Server) accountRoutes(r chi.Router) {
+	r.Get("/auth/tenants", s.handleMyTenants)
+	r.Post("/auth/tenant", s.handleSwitchTenant)
 	r.Post("/account/password", s.handleChangePassword)
 	r.Post("/account/2fa/setup", s.handleTwoFactorSetup)
 	r.Post("/account/2fa/enable", s.handleTwoFactorEnable)
@@ -31,6 +33,9 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/suspend", s.handleSuspendTenant(true))
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/resume", s.handleSuspendTenant(false))
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/delete", s.handleDeleteTenant)
+		r.Get("/platform/tenant-access", s.handleTenantGrants)
+		r.Post("/platform/tenant-access", s.handleGrantTenant)
+		r.With(validUserID, validParam("tenantID")).Delete("/platform/tenant-access/{userID}/{tenantID}", s.handleRevokeTenant)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)

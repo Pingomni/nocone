@@ -61,4 +61,14 @@ export interface User {
   platform_admin?: boolean
   organization?: string
   two_factor_setup_required?: boolean
+  /** The account's own tenant; differs from tenant_id while working in another one. */
+  home_tenant_id?: string
+}
+
+export interface TenantChoice {
+  id: string
+  organization: string
+  role: 'admin' | 'operator' | 'viewer'
+  home: boolean
+  current: boolean
 }

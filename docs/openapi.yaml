@@ -50,6 +50,12 @@ paths:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
   /problems:
     get: {summary: "Problems NOCOne has found, worst first. state=resolved lists cleared ones", responses: {'200': {description: Success}}}
+  /auth/tenants: {get: {summary: "The tenants you can work in: your own first, then any you've been let into, with your role in each", responses: {'200': {description: OK}}}}
+  /auth/tenant: {post: {summary: "Work in another tenant you've been let into, or back in your own (browser session only)", responses: {'204': {description: Switched}, '403': {description: No access to that tenant}}}}
+  /platform/tenant-access:
+    get: {summary: Users let into tenants other than their own (platform administrators), responses: {'200': {description: OK}}}
+    post: {summary: "Let a user into another tenant with a role there, or change that role (platform administrators)", responses: {'204': {description: Granted}}}
+  /platform/tenant-access/{userID}/{tenantID}: {delete: {summary: "Take that access away; their sessions there go back to their own tenant (platform administrators)", parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}, {name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Revoked}}}}
   /setup-rules:
     get: {summary: "Rules that finish setting up a device after its first poll: poll interval, upstream device, notes, maintenance", responses: {'200': {description: OK}}}
     post: {summary: "Add a setup rule, with device-group conditions; existing=true also applies it to the devices there are now", responses: {'201': {description: Added}}}

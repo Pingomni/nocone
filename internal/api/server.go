@@ -302,6 +302,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				writeError(w, http.StatusInternalServerError, "Couldn't check your token.")
 				return
 			}
+			user.HomeTenantID = user.TenantID // a token always works in its own tenant
 			ctx := db.WithDeviceScope(context.WithValue(r.Context(), userKey, user), user.DeviceScope())
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -332,6 +333,14 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		if user.TwoFactorRequired && !twoFactorSetupAllowed[r.Method+" "+r.URL.Path] {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Set up two-factor sign-in to continue.", "code": "two_factor_required"})
 			return
+		}
+		if user.HomeTenantID == "" {
+			user.HomeTenantID = user.TenantID
+		}
+		// Someone's own account (password, two-factor sign-in, tokens) belongs to their own tenant,
+		// whichever tenant they're working in.
+		if strings.HasPrefix(r.URL.Path, "/api/v1/account/") && r.URL.Path != "/api/v1/account/dashboard" {
+			user.TenantID = user.HomeTenantID
 		}
 		ctx := context.WithValue(r.Context(), userKey, user)
 		ctx = context.WithValue(ctx, tokenKey, cookie.Value)
