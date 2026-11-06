@@ -84,6 +84,7 @@ export function Tenants() {
   const [open, setOpen] = useState<TenantInfo | null>(null)
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
+  const [orgType, setOrgType] = useState('')
   const [made, setMade] = useState<{ name: string; username: string; password: string } | null>(null)
   const [suspending, setSuspending] = useState<TenantInfo | null>(null)
   const [deleting, setDeleting] = useState<TenantInfo | null>(null)
@@ -91,7 +92,7 @@ export function Tenants() {
   const [notice, setNotice] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['tenants'] })
   const create = useMutation({
-    mutationFn: () => api.post<{ password: string }>('/platform/tenants', { name, username }),
+    mutationFn: () => api.post<{ password: string }>('/platform/tenants', { name, username, org_type: orgType }),
     onSuccess: res => { setMade({ name, username, password: res.password }); refresh() },
   })
   const setSuspended = useMutation({
@@ -108,7 +109,7 @@ export function Tenants() {
     },
   })
   function closeAdd() {
-    setAdding(false); setMade(null); setName(''); setUsername(''); create.reset()
+    setAdding(false); setMade(null); setName(''); setUsername(''); setOrgType(''); create.reset()
   }
 
   return (
@@ -155,6 +156,13 @@ export function Tenants() {
           <>
             <label className="field">Tenant name<input className="input" required autoFocus maxLength={128} value={name} onChange={e => setName(e.target.value)} placeholder="Customer or department" /></label>
             <label className="field">Administrator's username<input className="input" required spellCheck={false} autoCapitalize="none" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} /><span className="hint">You get a temporary password for them next.</span></label>
+            <label className="field">How they'll use NOCOne<select className="input" value={orgType} onChange={e => setOrgType(e.target.value)}>
+              <option value="">Let them choose</option>
+              <option value="isp">Internet provider</option>
+              <option value="datacenter">Data centre or colocation</option>
+              <option value="hosting">Hosting platform</option>
+              <option value="company">Company network</option>
+            </select><span className="hint">Sets their words, customers or projects, and whether billing shows. They can change it.</span></label>
           </>
         )}
       </Drawer>

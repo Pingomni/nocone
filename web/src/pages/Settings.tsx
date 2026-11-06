@@ -1,4 +1,5 @@
 import { SystemServices } from './SystemConfig'
+import { UsageCard } from '../components/UsageCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Boxes, Building2, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
@@ -60,7 +61,7 @@ function useTenantSettings() {
   return { saved, draft, setDraft, save, dirty }
 }
 
-function SettingsForm({ title, sub, state, after, children }: { title: string; sub: string; state: ReturnType<typeof useTenantSettings>; after?: ReactNode; children: (draft: TenantSettings, set: (change: Partial<TenantSettings>) => void) => ReactNode }) {
+function SettingsForm({ title, sub, state, before, after, children }: { title: string; sub: string; state: ReturnType<typeof useTenantSettings>; before?: ReactNode; after?: ReactNode; children: (draft: TenantSettings, set: (change: Partial<TenantSettings>) => void) => ReactNode }) {
   usePageTitle(title)
   const { saved, draft, setDraft, save, dirty } = state
   function submit(event: FormEvent) {
@@ -70,6 +71,7 @@ function SettingsForm({ title, sub, state, after, children }: { title: string; s
   return (
     <>
       <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
+      {before && <div className="settings-form settings-before">{before}</div>}
       {saved.isPending && <p role="status" className="loading">Loading…</p>}
       {saved.isError && <div className="notice" role="alert">{saved.error.message}</div>}
       {draft && (
@@ -93,7 +95,7 @@ const optionalNumber = (text: string) => (text === '' ? null : Number(text))
 export function GeneralSettings() {
   const state = useTenantSettings()
   return (
-    <SettingsForm title="General" sub="How this organization appears, and defaults for new devices." state={state}>
+    <SettingsForm title="General" sub="How this organization uses NOCOne, how it appears, and defaults for new devices." state={state} before={<UsageCard />}>
       {(draft, set) => (
         <>
           <Card title="Name">

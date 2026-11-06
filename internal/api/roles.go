@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 
@@ -151,14 +152,26 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     string `json:"name"`
 		Username string `json:"username"`
+		// OrgType is how the tenant will use NOCOne; empty leaves its administrator to choose.
+		OrgType string `json:"org_type"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.OrgType != "" && !slices.Contains(auth.OrgTypes, req.OrgType) {
+		writeError(w, http.StatusBadRequest, "Choose how the tenant will use NOCOne.")
 		return
 	}
 	password, err := s.auth.CreateTenant(r.Context(), userFrom(r.Context()), clientOf(r).IP, req.Name, req.Username)
 	if err != nil {
 		accountError(w, "create tenant", err)
 		return
+	}
+	if req.OrgType != "" {
+		if err := s.auth.SetTenantType(r.Context(), req.Name, req.OrgType); err != nil {
+			s.fail(w, "set tenant type", err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"password": password})
 }

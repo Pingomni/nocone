@@ -9,6 +9,7 @@ import { api, type TenantChoice, type User } from '../lib/api'
 import { deviceName, type Alert, type Device } from '../lib/types'
 import { ThemeContext, applyTheme, type Theme } from '../theme'
 import { applyPreferences, EMPTY_PREFERENCES, STARTED } from '../lib/prefs'
+import { useProfile, type TenantProfile } from '../lib/profile'
 
 const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
 
@@ -114,6 +115,7 @@ function Breadcrumbs() {
   const parts = pathname.split('/').filter(Boolean)
   const deviceId = parts[0] === 'devices' && IS_ID.test(parts[1] ?? '') ? parts[1] : ''
   const device = useQuery({ queryKey: ['device', deviceId], queryFn: () => api.get<Device>(`/devices/${deviceId}`), enabled: Boolean(deviceId) && parts.length > 2 })
+  const profile = useProfile()
   const crumbs = parts.map((part, i) => {
     const under = parts.slice(0, i + 1).join('/')
     // An address like /ipam/subnets only exists as the IPAM list itself.
@@ -122,6 +124,7 @@ function Breadcrumbs() {
     let label = CRUMB_NAMES[part] ?? part.charAt(0).toUpperCase() + part.slice(1)
     if (IS_ID.test(part)) label = part === deviceId && !last ? (device.data ? deviceName(device.data) : '…') : title
     if (under === 'ipam/services') label = 'Services'
+    if (under === 'ipam/clients') label = profile.plural
     return { to, label }
   })
   return (
@@ -189,6 +192,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     applyTheme(next, true)
     setTheme(next)
   }
+  const profile = useProfile()
   const deviceItems: MenuItem[] = [
     { to: '/devices', label: 'All devices', icon: Server, end: true },
     { to: '/ports', label: 'Ports', icon: EthernetPort },
@@ -196,7 +200,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     { to: '/connections', label: 'Connections', icon: Cable },
     { to: '/locations', label: 'Locations', icon: MapPin },
     { to: '/services', label: 'Service checks', icon: Globe },
-    { to: '/bills', label: 'Traffic accounting', icon: Receipt },
+    ...(profile.billing ? [{ to: '/bills', label: 'Traffic accounting', icon: Receipt }] : []),
     { to: '/devices/custom-oids', label: 'Custom OIDs', icon: Binary },
   ]
   const toggleSide = () => {
@@ -207,7 +211,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   const openSide = () => { setTight(false); remember('nocone-side-tight', '0') }
   const ipamItems: MenuItem[] = [
     { to: '/ipam', label: 'Subnets', icon: Binary, end: true }, { to: '/ipam/subnets', label: '', icon: Binary },
-    { to: '/ipam/clients', label: 'Clients', icon: Binary }, { to: '/ipam/services', label: 'Services', icon: Binary }, { to: '/ipam/vlans', label: 'VLANs', icon: Binary }, { to: '/ipam/vrfs', label: 'VRFs', icon: Binary },
+    { to: '/ipam/clients', label: profile.plural, icon: Binary }, { to: '/ipam/services', label: 'Services', icon: Binary }, { to: '/ipam/vlans', label: 'VLANs', icon: Binary }, { to: '/ipam/vrfs', label: 'VRFs', icon: Binary },
     { to: '/ipam/check', label: 'Address check', icon: Binary }, { to: '/ipam/calculator', label: 'Calculator', icon: Binary }, { to: '/ipam/dns', label: 'DNS lookup', icon: Binary }, { to: '/ipam/import', label: 'Import', icon: Binary }, { to: '/ipam/fields', label: 'Custom fields', icon: Binary },
   ].filter(item => item.label)
   return (
@@ -268,10 +272,34 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
         <div className="app-main">
           <Breadcrumbs />
           <ThemeContext.Provider value={theme}>
-            <main>{children}</main>
+            <main>{user.role === 'admin' && <UsageBanner tenant={user.tenant_id} />}{children}</main>
           </ThemeContext.Provider>
         </div>
       </div>
     </>
+  )
+}
+
+// UsageBanner asks an administrator, once, how they use NOCOne, so its words fit them.
+function UsageBanner({ tenant }: { tenant: string }) {
+  const profile = useQuery({ queryKey: ['tenant-profile'], queryFn: () => api.get<TenantProfile>('/tenant/profile'), staleTime: 300_000 })
+  const key = `nocone-usage-later-${tenant}`
+  const [later, setLater] = useState(() => {
+    try {
+      return localStorage.getItem(key) === '1'
+    } catch {
+      return false
+    }
+  })
+  const { pathname } = useLocation()
+  if (!profile.data || profile.data.org_type || later || pathname.startsWith('/settings')) return null
+  return (
+    <div className="usage-banner" role="status">
+      <span>How do you use NOCOne: as an ISP, a data centre, a hosting platform or a company network? Choose, so it uses your words, such as customers or projects.</span>
+      <span className="actions">
+        <Link className="btn primary" to="/settings/general">Choose</Link>
+        <button type="button" className="btn" onClick={() => { setLater(true); try { localStorage.setItem(key, '1') } catch { /* it asks again next time */ } }}>Later</button>
+      </span>
+    </div>
   )
 }

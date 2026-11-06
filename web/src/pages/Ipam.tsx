@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
 import { calculate, hostsOf, parseIPv4, parseIPv6, split } from '../lib/ipcalc'
 import type { IpamAddress, IpamChange, IpamClient, IpamField, IpamImportResult, IpamLinked, IpamLookup, IpamSection, IpamService, IpamSpace, IpamSubnet, IpamSubnetDetail, IpamVLAN, IpamVRF, Port } from '../lib/types'
+import { terms } from '../lib/profile'
 
 const STATES = [['active', 'In use'], ['reserved', 'Reserved'], ['dhcp', 'DHCP'], ['offline', 'Offline']] as const
 const stateLabel = (state: string) => STATES.find(([key]) => key === state)?.[1] ?? state
@@ -17,7 +18,7 @@ const CHANGE_LABELS: Record<string, string> = {
   'ipam.address_add': 'Added address', 'ipam.address_change': 'Changed address', 'ipam.address_delete': 'Deleted address', 'ipam.address_reserve': 'Reserved next free address',
   'ipam.address_bulk_change': 'Changed', 'ipam.address_bulk_delete': 'Deleted',
 }
-const FIELD_TARGETS = [['subnet', 'Subnets'], ['address', 'IP addresses'], ['vlan', 'VLANs'], ['vrf', 'VRFs'], ['client', 'Clients'], ['service', 'Services']] as const
+const fieldTargets = () => [['subnet', 'Subnets'], ['address', 'IP addresses'], ['vlan', 'VLANs'], ['vrf', 'VRFs'], ['client', terms().many], ['service', 'Services']] as const
 const FIELD_KINDS = [['text', 'Text'], ['number', 'Number'], ['date', 'Date'], ['choice', 'Choice from a list'], ['link', 'Web link']] as const
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'That didn\'t work.')
@@ -175,7 +176,7 @@ function SubnetForm({ subnet, defaults, onClose }: { subnet?: IpamSubnet; defaul
       <div className="ipam-fields">
         <Field label="Subnet" hint={subnet ? 'Change this to resize the subnet' : 'For example 192.0.2.0/24 or 2001:db8::/64'}><input className="input mono" required autoFocus={!subnet && !defaults?.cidr} value={cidr} onChange={e => setCidr(e.target.value)} /></Field>
         <Field label="Description"><input className="input" autoFocus={Boolean(defaults?.cidr)} value={description} onChange={e => setDescription(e.target.value)} /></Field>
-        <Picker label="Client" none="None" value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
+        <Picker label={terms().one} none="None" value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
         <Picker label="Service" none="None" value={service} onChange={setService} options={lists.services.map(asServiceOption)} newName={newService} onNewName={setNewService} />
         <Picker label="VLAN" none="None" value={vlan} onChange={setVlan} options={lists.vlans.map(asVlanOption)} />
         <Picker label="VRF" none="Main routing table" value={vrf} onChange={setVrf} options={lists.vrfs.map(asVrfOption)} />
@@ -246,12 +247,12 @@ export function IpamSubnets({ canWrite }: { canWrite: boolean }) {
       <div className="grid ipam-tiles">
         <Tile label="Primary subnets" value={count(primaries.length)} detail={`${count(all.length)} subnets in all`} />
         <Tile label="IPs in use" value={count(primaries.reduce((sum, s) => sum + s.used, 0))} detail={`and ${count(primaries.reduce((sum, s) => sum + s.reserved, 0))} reserved`} />
-        <Tile label="Clients" value={count(clients.length)} detail="With a subnet of their own" />
+        <Tile label={terms().many} value={count(clients.length)} detail="With a subnet of their own" />
         <Tile label="Nearly full" value={count(crowded.length)} detail={crowded.length ? crowded.slice(0, 2).map(s => s.cidr).join(', ') : 'None past their warning level'} />
       </div>
       <div className="ipam-filters">
         <label className="ipam-search"><Search size={15} aria-hidden="true" /><span className="sr-label">Filter subnets</span><input className="input" type="search" placeholder="Filter by address, client, service, VLAN…" value={filter} onChange={e => update('q', e.target.value)} /></label>
-        <label><span className="sr-label">Client</span>
+        <label><span className="sr-label">{terms().one}</span>
           <select className="input" value={clientFilter} onChange={e => update('client', e.target.value)}>
             <option value="">All clients</option>
             {clients.map(s => <option key={s} value={s}>{s}</option>)}
@@ -270,7 +271,7 @@ export function IpamSubnets({ canWrite }: { canWrite: boolean }) {
       ) : (
         <section className="card">
           <div className="tbl"><table className="ipam-table">
-            <thead><tr><th>Subnet</th><th>Client</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th className="num" title="Addresses in use now">Used</th><th className="num" title="In use, reserved, or inside a smaller subnet">Taken</th><th className="num">Free</th><th className="ipam-meter">% taken</th></tr></thead>
+            <thead><tr><th>Subnet</th><th>{terms().one}</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th className="num" title="Addresses in use now">Used</th><th className="num" title="In use, reserved, or inside a smaller subnet">Taken</th><th className="num">Free</th><th className="ipam-meter">% taken</th></tr></thead>
             <tbody>
               {shown.map(s => (
                 <tr key={s.id}>
@@ -344,7 +345,7 @@ function AddressForm({ subnet, address, startAddress, onClose }: { subnet: IpamS
         <Field label="Address"><input className="input mono" required autoFocus={!address} value={text} onChange={e => setText(e.target.value)} /></Field>
         <Field label="State"><select className="input" value={state} onChange={e => setState(e.target.value)}>{STATES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Hostname"><input className="input" autoFocus={Boolean(address)} value={hostname} onChange={e => setHostname(e.target.value)} /></Field>
-        <Picker label="Client" none={follows(subnet.client_name)} value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
+        <Picker label={terms().one} none={follows(subnet.client_name)} value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
         <Picker label="Service" none={follows(subnet.service_name)} value={service} onChange={setService} options={lists.services.map(asServiceOption)} newName={newService} onNewName={setNewService} />
         <Picker label="VLAN" none={follows(subnet.vlan_number != null ? String(subnet.vlan_number) : '')} value={vlan} onChange={setVlan} options={lists.vlans.map(asVlanOption)} />
         <Picker label="VRF" none={follows(subnet.vrf_name)} value={vrf} onChange={setVrf} options={lists.vrfs.map(asVrfOption)} />
@@ -614,7 +615,7 @@ function AddressRows({ addresses, canWrite, selected, onToggle, onEdit, showSubn
       { key: 'state', label: 'State', nowrap: true, value: a => stateLabel(a.state), render: a => <Status kind={a.state === 'active' ? 'good' : a.state === 'offline' ? 'off' : 'warning'}>{stateLabel(a.state)}</Status> },
       { key: 'hostname', label: 'Hostname', value: a => a.hostname },
       { key: 'dns', label: 'DNS name', nowrap: true, value: a => a.dns_name, render: a => <DnsBadge address={a} /> },
-      { key: 'client', label: 'Client', nowrap: true, value: a => a.client_name },
+      { key: 'client', label: terms().one, nowrap: true, value: a => a.client_name },
       { key: 'service', label: 'Service', nowrap: true, value: a => a.service_name },
       { key: 'vlan', label: 'VLAN', nowrap: true, value: a => a.vlan_number },
       { key: 'vrf', label: 'VRF', nowrap: true, hidden: true, value: a => a.vrf_name },
@@ -711,7 +712,7 @@ export function IpamSubnetPage({ canWrite }: { canWrite: boolean }) {
         <section className="card ipam-section">
           <h2 className="panel-title">Subnets inside this one</h2>
           <div className="tbl"><table>
-            <thead><tr><th>Subnet</th><th>Client</th><th>Service</th><th>VLAN</th><th>Description</th><th className="num">Used</th><th className="num">Taken</th><th className="num">Free</th><th className="ipam-meter">% taken</th></tr></thead>
+            <thead><tr><th>Subnet</th><th>{terms().one}</th><th>Service</th><th>VLAN</th><th>Description</th><th className="num">Used</th><th className="num">Taken</th><th className="num">Free</th><th className="ipam-meter">% taken</th></tr></thead>
             <tbody>{d.children.map(c => <tr key={c.id}><td className="mono nw"><Link to={`/ipam/subnets/${c.id}`}>{c.cidr}</Link></td><td className="nw">{c.client_name || <span className="dim">–</span>}</td><td className="nw">{c.service_name || <span className="dim">–</span>}</td><td>{c.vlan_number ?? <span className="dim">–</span>}</td><td className="ipam-desc">{c.description || <span className="dim">–</span>}</td><td className="num">{count(c.used)}</td><td className="num">{bigCount(c.taken)}</td><td className="num">{bigCount(c.free_count)}</td><td className="ipam-meter"><Meter percent={c.percent} /></td></tr>)}</tbody>
           </table></div>
         </section>
@@ -773,7 +774,7 @@ function LinkedLists({ kind, id, canWrite }: { kind: string; id: string; canWrit
         <section className="card ipam-section">
           <h2 className="panel-title">Subnets ({count(subnets.length)})</h2>
           <div className="tbl"><table>
-            <thead><tr><th>Subnet</th><th>Client</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th className="num">Used</th><th className="num">Taken</th><th className="num">Free</th><th className="ipam-meter">% taken</th></tr></thead>
+            <thead><tr><th>Subnet</th><th>{terms().one}</th><th>Service</th><th>VLAN</th><th>VRF</th><th>Description</th><th className="num">Used</th><th className="num">Taken</th><th className="num">Free</th><th className="ipam-meter">% taken</th></tr></thead>
             <tbody>{subnets.map(s => <tr key={s.id}><td className="mono nw"><Link to={`/ipam/subnets/${s.id}`}>{s.cidr}</Link></td><td className="nw">{s.client_id ? <Link to={`/ipam/clients/${s.client_id}`}>{s.client_name}</Link> : <span className="dim">–</span>}</td><td className="nw">{s.service_id ? <Link to={`/ipam/services/${s.service_id}`}>{s.service_name}</Link> : <span className="dim">–</span>}</td><td>{s.vlan_id && s.vlan_number != null ? <Link to={`/ipam/vlans/${s.vlan_id}`}>{s.vlan_number}</Link> : <span className="dim">–</span>}</td><td className="nw">{s.vrf_id ? <Link to={`/ipam/vrfs/${s.vrf_id}`}>{s.vrf_name}</Link> : <span className="dim">–</span>}</td><td className="ipam-desc">{s.description || <span className="dim">–</span>}</td><td className="num">{count(s.used)}</td><td className="num">{bigCount(s.taken)}</td><td className="num">{bigCount(s.free_count)}</td><td className="ipam-meter"><Meter percent={s.percent} /></td></tr>)}</tbody>
           </table></div>
         </section>
@@ -824,7 +825,7 @@ function ClientForm({ client, onClose }: { client?: IpamClient; onClose: (id?: s
     onSuccess: id => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); onClose(id) },
   })
   return (
-    <Drawer wide open onClose={() => onClose()} onSubmit={() => { save.mutate() }} title={client ? `Edit ${client.name}` : 'Add a client'}
+    <Drawer wide open onClose={() => onClose()} onSubmit={() => { save.mutate() }} title={client ? `Edit ${client.name}` : `Add ${terms().one.toLowerCase()}`}
       footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={() => onClose()}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
@@ -840,15 +841,15 @@ function ClientForm({ client, onClose }: { client?: IpamClient; onClose: (id?: s
 }
 
 export function IpamClients({ canWrite }: { canWrite: boolean }) {
-  usePageTitle('Clients')
+  usePageTitle(terms().many)
   const navigate = useNavigate()
   const { clients } = useLists()
   const [adding, setAdding] = useState(false)
   return (
     <>
       <div className="head">
-        <h1>Clients<span className="sub">Who each subnet, IP and VLAN is for. Those named in port descriptions like “Cust: Name” are added for you.</span></h1>
-        {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add client</button></div>}
+        <h1>{terms().many}<span className="sub">Who each subnet, IP and VLAN is for. Those named in port descriptions like “Cust: Name” are added for you.</span></h1>
+        {canWrite && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> Add {terms().one.toLowerCase()}</button></div>}
       </div>
       {adding && <ClientForm onClose={id => { setAdding(false); if (id) navigate(`/ipam/clients/${id}`) }} />}
       <section className="card">
@@ -872,7 +873,7 @@ export function IpamClientPage({ canWrite }: { canWrite: boolean }) {
   const queryClient = useQueryClient()
   const lists = useLists()
   const client = lists.clients.find(c => c.id === id)
-  usePageTitle(client?.name ?? 'Client')
+  usePageTitle(client?.name ?? terms().one)
   const [editing, setEditing] = useState(false)
   const [giving, setGiving] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -880,7 +881,7 @@ export function IpamClientPage({ canWrite }: { canWrite: boolean }) {
   return (
     <>
       <div className="head">
-        <h1><span className="ipam-crumb"><Link to="/ipam/clients">Clients</Link><ChevronRight size={16} aria-hidden="true" /></span>{client?.name ?? '…'}
+        <h1><span className="ipam-crumb"><Link to="/ipam/clients">{terms().many}</Link><ChevronRight size={16} aria-hidden="true" /></span>{client?.name ?? '…'}
           <span className="sub">{[client?.contact, client?.email, client?.phone, client?.notes].filter(Boolean).join(' · ') || 'No contact details yet'}</span>
         </h1>
         {canWrite && client && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setGiving(true)}><Plus size={14} aria-hidden="true" /> Give an IP</button><button type="button" className="btn" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" /> Edit</button><button type="button" className="btn danger" onClick={() => setConfirming(true)}><Trash2 size={14} aria-hidden="true" /> Delete</button></div>}
@@ -991,7 +992,7 @@ function VlanForm({ vlan, onClose }: { vlan?: IpamVLAN; onClose: () => void }) {
       <div className="ipam-fields">
         <Field label="VLAN number"><input className="input" type="number" min={1} max={4094} required autoFocus={!vlan} value={number} onChange={e => setNumber(e.target.value)} /></Field>
         <Field label="Name"><input className="input" value={name} onChange={e => setName(e.target.value)} /></Field>
-        <Picker label="Client" none="None" value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
+        <Picker label={terms().one} none="None" value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
         <Picker label="Service" none="None" value={service} onChange={setService} options={lists.services.map(asServiceOption)} newName={newService} onNewName={setNewService} />
         <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} /></Field>
         <CustomInputs appliesTo="vlan" fields={lists.fields} values={custom} onChange={setCustom} />
@@ -1015,7 +1016,7 @@ export function IpamVlans({ canWrite }: { canWrite: boolean }) {
         <DataTable id="ipam-vlans" exportName="vlans" rows={vlans} rowKey={v => v.id} rowClass={() => 'row-link'} defaultSort="number" empty="No VLANs yet." columns={[
           { key: 'number', label: 'VLAN', fixed: true, num: true, className: 'mono', value: v => v.number, render: v => <Link to={`/ipam/vlans/${v.id}`}>{v.number}</Link> },
           { key: 'name', label: 'Name', value: v => v.name },
-          { key: 'client', label: 'Client', nowrap: true, value: v => v.client_name },
+          { key: 'client', label: terms().one, nowrap: true, value: v => v.client_name },
           { key: 'service', label: 'Service', nowrap: true, value: v => v.service_name },
           { key: 'description', label: 'Description', className: 'ipam-desc', value: v => v.description },
           { key: 'subnets', label: 'Subnets', num: true, value: v => v.subnets, render: v => count(v.subnets) },
@@ -1077,7 +1078,7 @@ function VrfForm({ vrf, onClose }: { vrf?: IpamVRF; onClose: () => void }) {
       <div className="ipam-fields">
         <Field label="Name"><input className="input" required autoFocus={!vrf} value={name} onChange={e => setName(e.target.value)} /></Field>
         <Field label="Route distinguisher"><input className="input mono" placeholder="65000:1" value={rd} onChange={e => setRd(e.target.value)} /></Field>
-        <Picker label="Client" none="None" value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
+        <Picker label={terms().one} none="None" value={client} onChange={setClient} options={lists.clients.map(asClientOption)} newName={newClient} onNewName={setNewClient} />
         <Field label="Description"><input className="input" value={description} onChange={e => setDescription(e.target.value)} /></Field>
         <CustomInputs appliesTo="vrf" fields={lists.fields} values={custom} onChange={setCustom} />
       </div>
@@ -1100,7 +1101,7 @@ export function IpamVrfs({ canWrite }: { canWrite: boolean }) {
         <DataTable id="ipam-vrfs" exportName="vrfs" rows={vrfs} rowKey={v => v.id} rowClass={() => 'row-link'} defaultSort="name" empty="No VRFs yet." columns={[
           { key: 'name', label: 'Name', fixed: true, nowrap: true, value: v => v.name, render: v => <Link to={`/ipam/vrfs/${v.id}`}>{v.name}</Link> },
           { key: 'rd', label: 'Route distinguisher', className: 'mono', value: v => v.rd },
-          { key: 'client', label: 'Client', nowrap: true, value: v => v.client_name },
+          { key: 'client', label: terms().one, nowrap: true, value: v => v.client_name },
           { key: 'description', label: 'Description', value: v => v.description },
           { key: 'subnets', label: 'Subnets', num: true, value: v => v.subnets, render: v => count(v.subnets) },
           { key: 'source', label: 'Source', nowrap: true, value: v => (v.source === 'discovered' ? 'Found on a device' : 'Added by hand'), render: v => <span className="dim">{v.source === 'discovered' ? 'Found on a device' : 'Added by hand'}</span> },
@@ -1156,7 +1157,7 @@ function FieldForm({ field, onClose }: { field?: IpamField; onClose: () => void 
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
         <Field label="Name" hint="For example Circuit ID, Contract end or Router"><input className="input" required autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
-        <Field label="Add it to"><select className="input" value={appliesTo} onChange={e => setAppliesTo(e.target.value)}>{FIELD_TARGETS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+        <Field label="Add it to"><select className="input" value={appliesTo} onChange={e => setAppliesTo(e.target.value)}>{fieldTargets().map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Kind"><select className="input" value={kind} onChange={e => setKind(e.target.value)}>{FIELD_KINDS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         {kind === 'choice' && <Field label="Choices" hint="Separated by commas"><input className="input" required value={choices} onChange={e => setChoices(e.target.value)} /></Field>}
       </div>
@@ -1183,7 +1184,7 @@ export function IpamFields({ canWrite }: { canWrite: boolean }) {
         {fields.length === 0 ? <p className="dim">No custom fields yet. Add one, such as Circuit ID on subnets, and it appears on every form and page for them.</p> : (
           <div className="tbl"><table>
             <thead><tr><th>Name</th><th>Added to</th><th>Kind</th><th>Choices</th><th>Required</th>{canWrite && <th />}</tr></thead>
-            <tbody>{fields.map(f => <tr key={f.id}><td>{f.name}</td><td>{FIELD_TARGETS.find(([key]) => key === f.applies_to)?.[1]}</td><td>{FIELD_KINDS.find(([key]) => key === f.kind)?.[1]}</td><td className="dim">{f.choices.join(', ') || '–'}</td><td>{f.required ? 'Yes' : 'No'}</td>{canWrite && <td className="nw"><button type="button" className="btn small" aria-label={`Edit ${f.name}`} onClick={() => setEditing(f)}><Pencil size={13} aria-hidden="true" /></button> <button type="button" className="btn small" aria-label={`Delete ${f.name}`} onClick={() => remove.mutate(f.id)}><Trash2 size={13} aria-hidden="true" /></button></td>}</tr>)}</tbody>
+            <tbody>{fields.map(f => <tr key={f.id}><td>{f.name}</td><td>{fieldTargets().find(([key]) => key === f.applies_to)?.[1]}</td><td>{FIELD_KINDS.find(([key]) => key === f.kind)?.[1]}</td><td className="dim">{f.choices.join(', ') || '–'}</td><td>{f.required ? 'Yes' : 'No'}</td>{canWrite && <td className="nw"><button type="button" className="btn small" aria-label={`Edit ${f.name}`} onClick={() => setEditing(f)}><Pencil size={13} aria-hidden="true" /></button> <button type="button" className="btn small" aria-label={`Delete ${f.name}`} onClick={() => remove.mutate(f.id)}><Trash2 size={13} aria-hidden="true" /></button></td>}</tr>)}</tbody>
           </table></div>
         )}
       </section>
@@ -1358,7 +1359,7 @@ export function IpamCheck({ canWrite }: { canWrite: boolean }) {
           </div>
           <p className="dim">Recorded as in use, but no device has reported them in ARP or on an interface, and no scan has found them. Reserved addresses are held on purpose, so they're never listed.</p>
           <div className="tbl"><table>
-            <thead><tr>{canWrite && <th><input type="checkbox" aria-label="Choose all" checked={chosen.size === quiet.length} onChange={e => setChosen(e.target.checked ? new Set(quiet.map(q => q.id)) : new Set())} /></th>}<th>Address</th><th>Subnet</th><th>Name</th><th>Client</th><th>From</th><th>Last seen</th></tr></thead>
+            <thead><tr>{canWrite && <th><input type="checkbox" aria-label="Choose all" checked={chosen.size === quiet.length} onChange={e => setChosen(e.target.checked ? new Set(quiet.map(q => q.id)) : new Set())} /></th>}<th>Address</th><th>Subnet</th><th>Name</th><th>{terms().one}</th><th>From</th><th>Last seen</th></tr></thead>
             <tbody>{quiet.map(q => (
               <tr key={q.id}>
                 {canWrite && <td><input type="checkbox" aria-label={`Choose ${q.address}`} checked={chosen.has(q.id)} onChange={() => toggle(q.id)} /></td>}
@@ -1377,7 +1378,7 @@ export function IpamCheck({ canWrite }: { canWrite: boolean }) {
         <section className="card ipam-section">
           <h2 className="panel-title">Running out of room ({count(data.full.length)})</h2>
           <div className="tbl"><table>
-            <thead><tr><th>Subnet</th><th>Description</th><th>Client</th><th className="num">Used</th><th className="num">Warning at</th><th className="ipam-meter">Taken</th></tr></thead>
+            <thead><tr><th>Subnet</th><th>Description</th><th>{terms().one}</th><th className="num">Used</th><th className="num">Warning at</th><th className="ipam-meter">Taken</th></tr></thead>
             <tbody>{data.full.map(f => (
               <tr key={f.id}>
                 <td className="mono nw"><Link to={`/ipam/subnets/${f.id}`}>{f.cidr}</Link></td>

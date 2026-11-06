@@ -1799,3 +1799,8 @@ dialog.drawer.wide{width:min(600px,100vw)}
 /* With hints under their boxes, fields in a row line up by their tops. */
 .form .row{align-items:start}
 .field > small{order:2}
+/* How you use NOCOne */
+.usage-types{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.settings-before{margin-bottom:16px}
+.usage-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;border:1px solid var(--accent);border-radius:10px;background:var(--accent-wash);font-size:13.5px}
+.usage-banner .actions{display:flex;gap:8px}

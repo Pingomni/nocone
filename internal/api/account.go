@@ -15,6 +15,7 @@ import (
 func (s *Server) accountRoutes(r chi.Router) {
 	r.Get("/auth/tenants", s.handleMyTenants)
 	r.Post("/auth/tenant", s.handleSwitchTenant)
+	r.Get("/tenant/profile", s.handleTenantProfile)
 	r.Get("/account/preferences", s.handleGetPreferences)
 	r.Put("/account/preferences", s.handleSavePreferences)
 	r.Post("/account/password", s.handleChangePassword)
@@ -42,6 +43,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin)
 		r.Get("/settings", s.handleGetTenantSettings)
+		r.Put("/tenant/profile", s.handleSaveTenantProfile)
 		r.Put("/settings", s.handleSaveTenantSettings)
 		r.Get("/report-schedules", s.handleListSchedules)
 		r.Post("/report-schedules", s.handleCreateSchedule)
@@ -419,6 +421,30 @@ func (s *Server) handleSavePreferences(w http.ResponseWriter, r *http.Request) {
 	saved, err := s.auth.SavePreferences(r.Context(), userFrom(r.Context()), p)
 	if err != nil {
 		accountError(w, "save preferences", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// handleTenantProfile tells anyone signed in how their tenant uses NOCOne, so the app can use its
+// words, such as Projects or Customers, and show the parts it uses.
+func (s *Server) handleTenantProfile(w http.ResponseWriter, r *http.Request) {
+	p, err := s.auth.GetTenantProfile(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "read tenant profile", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleSaveTenantProfile(w http.ResponseWriter, r *http.Request) {
+	var p auth.TenantProfile
+	if !decodeJSON(w, r, &p) {
+		return
+	}
+	saved, err := s.auth.SaveTenantProfile(r.Context(), userFrom(r.Context()), clientOf(r).IP, p)
+	if err != nil {
+		accountError(w, "save tenant profile", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
