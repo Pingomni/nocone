@@ -70,25 +70,13 @@ type dueBill struct {
 
 // Once brings every bill up to date. With several servers, one does it at a time.
 func (w *Worker) Once(ctx context.Context, now time.Time) error {
-	conn, err := w.pool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	var leader bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, billingLock).Scan(&leader); err != nil {
-		return err
-	}
-	if !leader {
-		return nil
-	}
-	defer func() {
-		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, billingLock); err != nil {
-			conn.Conn().Close(unlockCtx)
-		}
-	}()
+	_, err := db.WithLock(ctx, w.pool, billingLock, func() error { return w.onceLocked(ctx, now) })
+	return err
+}
+
+// onceLocked is Once's work, run while this server holds the lock.
+func (w *Worker) onceLocked(ctx context.Context, now time.Time) error {
+	var err error
 	var bills []dueBill
 	err = db.AsSystem(ctx, w.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT b.id::text, b.tenant_id::text, b.kind, b.basis, b.commit_bps, b.quota_bytes, b.billing_day, b.created_at, b.last_sample_at,

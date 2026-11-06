@@ -399,25 +399,13 @@ func Run(ctx context.Context, pool *pgxpool.Pool, probe Prober) {
 }
 
 func (s *Store) once(ctx context.Context, probe Prober) error {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	var leader bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, workerLock).Scan(&leader); err != nil {
-		return err
-	}
-	if !leader {
-		return nil
-	}
-	defer func() {
-		unlock, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(unlock, `SELECT pg_advisory_unlock($1)`, workerLock); err != nil {
-			conn.Conn().Close(unlock)
-		}
-	}()
+	_, err := db.WithLock(ctx, s.pool, workerLock, func() error { return s.onceLocked(ctx, probe) })
+	return err
+}
+
+// onceLocked is once's work, run while this server holds the lock.
+func (s *Store) onceLocked(ctx context.Context, probe Prober) error {
+	var err error
 	var tenants []string
 	type due struct{ tenant, id string }
 	var scans []due

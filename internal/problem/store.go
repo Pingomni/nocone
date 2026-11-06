@@ -467,25 +467,13 @@ func Run(ctx context.Context, pool *pgxpool.Pool) {
 }
 
 func (s *Store) scanAll(ctx context.Context, now time.Time) error {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	var leader bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, workerLock).Scan(&leader); err != nil {
-		return err
-	}
-	if !leader {
-		return nil
-	}
-	defer func() {
-		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, workerLock); err != nil {
-			conn.Conn().Close(unlockCtx)
-		}
-	}()
+	_, err := db.WithLock(ctx, s.pool, workerLock, func() error { return s.scanAllLocked(ctx, now) })
+	return err
+}
+
+// scanAllLocked is scanAll's work, run while this server holds the lock.
+func (s *Store) scanAllLocked(ctx context.Context, now time.Time) error {
+	var err error
 	var tenants []string
 	err = db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT t.id::text FROM tenants t WHERE t.suspended_at IS NULL AND EXISTS (SELECT 1 FROM devices d WHERE d.tenant_id = t.id)`)

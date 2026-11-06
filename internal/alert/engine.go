@@ -62,26 +62,13 @@ type violation struct {
 func (e *Engine) Evaluate(ctx context.Context, now time.Time) error {
 	// With several servers, only one evaluates at a time. If it dies, its lock goes with its
 	// connection and another takes over on the next cycle.
-	conn, err := e.pool.Acquire(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire connection: %w", err)
-	}
-	defer conn.Release()
-	var leader bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, evaluatorLock).Scan(&leader); err != nil {
-		return fmt.Errorf("take evaluator lock: %w", err)
-	}
-	if !leader {
-		return nil
-	}
-	defer func() {
-		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, evaluatorLock); err != nil {
-			slog.Warn("release evaluator lock", "error", err)
-			conn.Conn().Close(unlockCtx)
-		}
-	}()
+	_, err := db.WithLock(ctx, e.pool, evaluatorLock, func() error { return e.evaluateLocked(ctx, now) })
+	return err
+}
+
+// evaluateLocked is Evaluate's work, run while this server holds the lock.
+func (e *Engine) evaluateLocked(ctx context.Context, now time.Time) error {
+	var err error
 	if err := seedDefaults(ctx, e.pool); err != nil {
 		return fmt.Errorf("seed rules: %w", err)
 	}

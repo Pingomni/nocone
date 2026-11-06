@@ -221,20 +221,13 @@ func (s *Service) runDue(ctx context.Context) {
 	if s.box == nil {
 		return
 	}
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return
-	}
-	defer conn.Release()
-	var leader bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, scheduleLock).Scan(&leader); err != nil || !leader {
-		return
-	}
-	defer func() {
-		unlock, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock($1)`, scheduleLock)
-	}()
+	// Errors are logged inside; a lock that can't be taken is retried on the next tick.
+	_, _ = db.WithLock(ctx, s.pool, scheduleLock, func() error { s.runDueLocked(ctx); return nil })
+}
+
+// runDueLocked starts the schedules that are due, while this server holds the lock.
+func (s *Service) runDueLocked(ctx context.Context) {
+	var err error
 	var list []due
 	err = db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		// Scheduled runs are only worth a week of history; the schedule shows the rest.

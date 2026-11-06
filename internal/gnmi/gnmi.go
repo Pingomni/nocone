@@ -292,29 +292,14 @@ func (c *Collector) keepStreaming(ctx context.Context, t Target) {
 	}
 }
 
-// withLock runs fn only if this server takes the target's lock. A lock belongs to its connection,
-// so it goes when the server does.
+// withLock runs fn only if this server takes the target's lock. A lock belongs to its own
+// connection, so it goes when the server does.
 func (c *Collector) withLock(ctx context.Context, t Target, fn func() error) (bool, error) {
-	conn, err := c.pool.Acquire(ctx)
+	held, err := db.WithLock(ctx, c.pool, lockKey(t.DeviceID), fn)
 	if err != nil {
 		return true, err
 	}
-	defer conn.Release()
-	var held bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey(t.DeviceID)).Scan(&held); err != nil {
-		return true, err
-	}
-	if !held {
-		return false, nil
-	}
-	defer func() {
-		release, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(release, `SELECT pg_advisory_unlock($1)`, lockKey(t.DeviceID)); err != nil {
-			slog.Warn("release gNMI lock", "device", t.DeviceID, "error", err)
-		}
-	}()
-	return true, fn()
+	return held, nil
 }
 
 func (c *Collector) record(ctx context.Context, t Target, status, detail string, updated bool) {

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,9 +16,20 @@ import (
 	"github.com/Pingomni/nocone/migrations"
 )
 
+// minPoolConns is the smallest pool Connect opens unless the URL sets pool_max_conns. pgx's own
+// default is one per CPU, which a few background workers and the poller can use up between them.
+const minPoolConns = 16
+
 // Connect opens a connection pool and checks that the server is reachable.
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = max(cfg.MaxConns, minPoolConns)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
@@ -26,6 +38,32 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("reach database: %w", err)
 	}
 	return pool, nil
+}
+
+// WithLock runs fn only if this server takes the session advisory lock key, and reports whether
+// it did. Background work uses it so that, with several servers, one does each job at a time.
+//
+// The lock is held on its own connection, opened outside the pool. Holding it on a pooled
+// connection while fn waits for another one deadlocks once every pooled connection is a lock
+// holder waiting for a second: on 2026-11-06 five workers did that to a five-connection pool and
+// stopped all polling. Closing the connection releases the lock, so it also goes if the server dies.
+func WithLock(ctx context.Context, pool *pgxpool.Pool, key int64, fn func() error) (held bool, err error) {
+	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
+	if err != nil {
+		return false, fmt.Errorf("open lock connection: %w", err)
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = conn.Close(closeCtx)
+	}()
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, key).Scan(&held); err != nil {
+		return false, fmt.Errorf("take lock: %w", err)
+	}
+	if !held {
+		return false, nil
+	}
+	return true, fn()
 }
 
 // Migrate applies all pending schema migrations.
