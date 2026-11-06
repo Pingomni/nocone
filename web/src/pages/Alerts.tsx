@@ -1,8 +1,8 @@
 import { AttentionList } from '../components/Attention'
 import { conditionSummary, entityIcon } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, CirclePlus, X } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { CircleCheck, CirclePlus, Plus, X } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom'
 import { LogViewer } from '../components/LogViewer'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { ago, agoShort, count } from '../lib/format'
 import type { Alert, AlertRule, Channel, Duty, Problem, RuleKind } from '../lib/types'
 import { DutyEditor } from '../components/DutyEditor'
+import { Drawer, DrawerDanger } from '../components/Drawer'
 import { TemplateEditor } from '../components/TemplateEditor'
 import { describeDuty } from '../lib/duty'
 
@@ -387,8 +388,7 @@ const JSON_SETTINGS: Record<string, string> = {
   kafka: 'JSON with brokers (host:port, separated by commas), topic and use_tls, and username and password for SASL PLAIN.',
 }
 
-function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
+function ChannelDialog({ channel, onClose, onTest, onToggle, onDelete, testing }: { channel: Channel; onClose: () => void; onTest: () => void; onToggle: () => void; onDelete: () => void; testing: boolean }) {
   const [name, setName] = useState(channel.name)
   const [minSeverity, setMinSeverity] = useState(channel.min_severity)
   const [escalationOnly, setEscalationOnly] = useState(channel.escalation_only)
@@ -398,7 +398,6 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   const [replace, setReplace] = useState(false)
   const [settings, setSettings] = useState('')
   const [error, setError] = useState('')
-  useEffect(() => { ref.current?.showModal() }, [])
   const save = useMutation({
     mutationFn: () => {
       const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' || JSON_SETTINGS[channel.kind] ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
@@ -409,9 +408,9 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   })
   const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : channel.kind === 'pagerduty' ? 'The routing key.' : JSON_SETTINGS[channel.kind] ?? 'The full address.'
   return (
-    <dialog ref={ref} onCancel={onClose}>
-      <h2>Edit {channel.name}</h2>
-      <form className="form" onSubmit={e => { e.preventDefault(); setError(''); save.mutate() }}>
+    <Drawer open onClose={onClose} onSubmit={() => { setError(''); save.mutate() }} title={channel.name}
+      sub={`${KINDS[channel.kind]} to ${channel.target}`}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save changes</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
         {error && <div className="flash" role="alert">{error}</div>}
         <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
         <label className="field">Send alerts of at least
@@ -422,14 +421,14 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
         <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only</label>
         <DutyEditor value={duty} onChange={setDuty} />
         {channel.kind !== 'webhook' && <TemplateEditor value={template ?? channel.template ?? ''} onChange={setTemplate} />}
-        <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings <span className="hint">Stored ones are kept otherwise, and never shown.</span></label>
-        {replace && <label className="field">New settings <span className="hint">{help}</span><input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /></label>}
-        <div className="form-actions">
-          <button className="btn primary" disabled={save.isPending}>Save</button>
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
-    </dialog>
+        <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings</label>
+        {replace && <label className="field">New settings<input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /><span className="hint">{help}</span></label>}
+        <DrawerDanger>
+          <button type="button" className="btn" disabled={testing} onClick={onTest}>Send a test</button>
+          <button type="button" className="btn" onClick={onToggle}>{channel.enabled ? 'Turn off' : 'Turn on'}</button>
+          <button type="button" className="btn danger" onClick={onDelete}>Delete channel</button>
+        </DrawerDanger>
+    </Drawer>
   )
 }
 
@@ -456,6 +455,7 @@ export function Channels() {
   const [duty, setDuty] = useState<Duty | null>(null)
   const [template, setTemplate] = useState('')
   const [editing, setEditing] = useState<Channel | null>(null)
+  const [adding, setAdding] = useState(false)
   const [url, setUrl] = useState('')
   const [signing, setSigning] = useState('')
   const [botToken, setBotToken] = useState('')
@@ -483,6 +483,7 @@ export function Channels() {
     },
     onSuccess: () => {
       setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setJsonSettings(''); setError('')
+      setAdding(false)
       refresh()
     },
     onError: e => setError(e instanceof SyntaxError ? "Those settings aren't valid JSON." : e.message),
@@ -500,42 +501,34 @@ export function Channels() {
   })
   return (
     <AlertTabs title="Notifications" sub="Where alerts are sent. Failed deliveries retry for several hours.">
-      <div className="grid">
-        <section className="card s12">
-          {notice && <div className={test.isError ? 'flash' : 'saved'} role="status" style={{ marginBottom: 10 }}>{notice}</div>}
-          {channels.isPending && <p role="status" className="loading">Loading…</p>}
-          {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
-          {channels.data?.length === 0 && <p className="dim">No notification channels yet. Alerts appear in NOCOne but aren't sent anywhere.</p>}
-          {!!channels.data?.length && <OnCallNow channels={channels.data} />}
-          {!!channels.data?.length && (
-            <div className="tbl">
-              <table>
-                <thead><tr><th>Name</th><th>Type</th><th>Sends to</th><th>Minimum</th><th>On call</th><th>Status</th><th>Last sent</th><th /></tr></thead>
-                <tbody>
-                  {channels.data.map(c => (
-                    <tr key={c.id} className={c.enabled ? '' : 'muted-row'}>
-                      <td className="nw"><strong>{c.name}</strong>{c.escalation_only && <span className="dim"> · escalations only</span>}</td>
-                      <td className="nw">{KINDS[c.kind]}</td>
-                      <td className="dim">{c.target}</td>
-                      <td><Status kind={c.min_severity}>{LABEL[c.min_severity]}</Status></td>
-                      <td title={describeDuty(c.duty)}>{!c.duty ? <span className="dim">Always</span> : c.on_duty_now ? <Status kind="good">On call now</Status> : <Status kind="off">Off duty</Status>}</td>
-                      <td>{!c.enabled ? <Status kind="off">Off</Status> : c.last_error ? <span title={c.last_error}><Status kind="serious">Failing</Status></span> : <Status kind="good">On</Status>}</td>
-                      <td className="nw">{c.last_error ? <span className="dim">{c.last_error}</span> : ago(c.last_sent_at)}</td>
-                      <td className="table-actions"><div className="actions">
-                        <button className="btn small" disabled={test.isPending} onClick={() => { setNotice(''); test.mutate(c) }}>Send test</button>
-                        <button className="btn small" onClick={() => setEditing(c)}>Edit</button>
-                        <button className="btn small" onClick={() => toggle.mutate(c)}>{c.enabled ? 'Turn off' : 'Turn on'}</button>
-                        <button className="btn small danger" onClick={() => setDeleting(c)}>Delete</button>
-                      </div></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-        <Card className="s12" title="Add channel">
-          <form className="form" onSubmit={e => { e.preventDefault(); setError(''); create.mutate() }}>
+      <div className="list-tools">
+        {channels.data && channels.data.length > 0 ? <OnCallNow channels={channels.data} /> : <span />}
+        <button type="button" className="btn primary" onClick={() => { setError(''); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add channel</button>
+      </div>
+      {notice && <div className={test.isError ? 'flash' : 'saved'} role="status" style={{ marginBottom: 10 }}>{notice}</div>}
+      {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
+      {channels.data && (
+        <ul className="slist" aria-label="Notification channels">
+          {channels.data.length === 0 && <li className="slist-empty">No channels. Alerts show in NOCOne but aren't sent anywhere. Add email, Telegram or another channel to be told.</li>}
+          {channels.data.map(c => (
+            <li key={c.id} className={c.enabled ? 'slist-row' : 'slist-row off'} onClick={() => setEditing(c)}>
+              <div><span className="slist-name">{c.name}</span><span className="slist-sub">{KINDS[c.kind]} to {c.target}</span></div>
+              <div className="slist-facts" title={describeDuty(c.duty)}>{c.escalation_only ? 'Unacknowledged alerts' : `${LABEL[c.min_severity]} and worse`}{c.duty ? `, ${c.on_duty_now ? 'on call now' : 'off duty now'}` : ''}</div>
+              <div className="slist-flags">
+                {!c.enabled && <span className="flag off">Off</span>}
+                {c.enabled && c.last_error && <span className="flag warn" title={c.last_error}>Failing</span>}
+              </div>
+              <div className="slist-side">
+                <span className="slist-when" title="Last sent">{c.last_sent_at ? ago(c.last_sent_at) : 'Nothing sent yet'}</span>
+                <button type="button" className="btn small" onClick={e => { e.stopPropagation(); setEditing(c) }}>Edit</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+        <Drawer wide open={adding} onClose={() => setAdding(false)} onSubmit={() => { setError(''); create.mutate() }} title="Add channel"
+          sub="Where alerts are sent. Failed deliveries retry for several hours."
+          footer={<><button className="btn primary" disabled={create.isPending}>Add channel</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
             {error && <div className="flash" role="alert">{error}</div>}
             <div className="row even">
               <label className="field">Type
@@ -552,7 +545,7 @@ export function Channels() {
                   <label className="field">Port<input className="input" required type="number" min={1} max={65535} value={smtpPort} onChange={e => setSmtpPort(e.target.value)} /></label>
                 </div>
                 <div className="row even">
-                  <label className="field">Mail username <span className="hint">Optional.</span><input className="input" autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} /></label>
+                  <label className="field">Mail username<input className="input" autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} placeholder="Optional" /></label>
                   <label className="field">Mail password<input className="input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
                 </div>
                 <div className="row even">
@@ -577,13 +570,11 @@ export function Channels() {
                 {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
               </select>
             </label>
-            <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only <span className="hint">Only hears about alerts nobody acknowledged in time.</span></label>
+            <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Only alerts nobody acknowledged in time</label>
             <DutyEditor value={duty} onChange={setDuty} />
-            <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add channel</button></div>
-          </form>
-        </Card>
-      </div>
-      {editing && <ChannelDialog channel={editing} onClose={() => { setEditing(null); refresh() }} />}
+        </Drawer>
+      {editing && <ChannelDialog channel={editing} onClose={() => { setEditing(null); refresh() }} testing={test.isPending}
+        onTest={() => { setNotice(''); test.mutate(editing) }} onToggle={() => { toggle.mutate(editing); setEditing(null) }} onDelete={() => { setDeleting(editing); setEditing(null) }} />}
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Alerts stop being sent here, and anything queued for it is dropped." confirm="Delete channel" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </AlertTabs>
   )

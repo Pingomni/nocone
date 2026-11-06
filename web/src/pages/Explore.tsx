@@ -1,6 +1,8 @@
 import { VendorLogo } from '../components/VendorLogo'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
+import { Radar } from 'lucide-react'
+import { Drawer, DrawerDanger } from '../components/Drawer'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
 import { Card, Confirm, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
@@ -154,6 +156,7 @@ export function Discovery() {
   const [interval, setIntervalValue] = useState('60')
   const [communities, setCommunities] = useState('')
   const [repeat, setRepeat] = useState(false)
+  const [scanning, setScanning] = useState(false)
   const [amount, setAmount] = useState('1')
   const [unit, setUnit] = useState<Unit>('hours')
   const [error, setError] = useState('')
@@ -173,7 +176,7 @@ export function Discovery() {
     every_minutes: Number(amount) * UNIT_MINUTES[unit],
   })
   const onDone = {
-    onSuccess: () => { setError(''); refresh() },
+    onSuccess: () => { setError(''); setScanning(false); setNotice('Scanning. Its progress is under Recent scans, and devices that answer are added.'); refresh() },
     onError: (e: Error) => { setNotice(''); setError(e.message) },
   }
   const scan = useMutation({ mutationFn: () => api.post('/discovery', body(target)), ...onDone })
@@ -190,17 +193,11 @@ export function Discovery() {
       setNotice(`Saved. ${scanTarget === 'neighbours' ? 'Known neighbours are' : scanTarget + ' is'} being scanned now, then ${every(Number(amount) * UNIT_MINUTES[unit]).toLowerCase()}.`)
       setTarget('')
       setCommunities('')
+      setScanning(false)
       refresh()
     },
     onError: (e: Error) => { setNotice(''); setError(e.message) },
   })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    setNotice('')
-    if (repeat) save.mutate(target)
-    else scan.mutate()
-  }
   function scanNeighbours() {
     setError('')
     setNotice('')
@@ -210,12 +207,25 @@ export function Discovery() {
   const busy = scan.isPending || neighbours.isPending || save.isPending
   return (
     <>
-      <div className="head"><h1>Discover devices<span className="sub">Scan a range for devices that answer SNMP, and add them automatically. Repeat a scan to pick up new devices as they appear.</span></h1><Link className="btn" to="/devices">Back to devices</Link></div>
-      <div className="grid">
-        <Card className="s12" title="New scan">
-          <form className="form" onSubmit={submit}>
-            {error && <div className="flash" role="alert">{error}</div>}
-            {notice && <div className="discover-saved" role="status">{notice}</div>}
+      <div className="page-head">
+        <div>
+          <h1>Discover devices</h1>
+          <p>Scan a range for devices that answer SNMP and add them. Repeat a scan to pick up new devices as they appear.</p>
+        </div>
+        <div className="actions">
+          <Link className="btn" to="/devices">Back to devices</Link>
+          <button type="button" className="btn primary" onClick={() => { setError(''); setNotice(''); setScanning(true) }}><Radar size={15} aria-hidden="true" /> New scan</button>
+        </div>
+      </div>
+      {error && <div className="flash" role="alert">{error}</div>}
+      {notice && <div className="discover-saved" role="status" style={{ marginBottom: 12 }}>{notice}</div>}
+      <Drawer wide open={scanning} onClose={() => setScanning(false)} onSubmit={() => { setError(''); setNotice(''); if (repeat) save.mutate(target); else scan.mutate() }} title="New scan"
+        sub="Devices that answer are added with the community that worked."
+        footer={<>
+          <button className="btn primary" disabled={busy}>{repeat ? 'Save and scan now' : 'Start scan'}</button>
+          <button type="button" className="btn" disabled={busy || !communities} onClick={scanNeighbours}>{repeat ? 'Repeat for known neighbours' : 'Scan known neighbours'}</button>
+        </>}>
+
             <div className="row">
               <label className="field">Address or range <span className="hint">Up to 1,024 addresses, such as 10.0.0.0/24.</span><input className="input" required spellCheck={false} placeholder="10.0.0.0/24" value={target} onChange={e => setTarget(e.target.value)} /></label>
               <label className="field">SNMP port<input className="input" required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)} /></label>
@@ -234,24 +244,18 @@ export function Discovery() {
                 </>
               )}
             </div>
-            <div className="form-actions">
-              <button className="btn primary" disabled={busy}>{repeat ? 'Save and scan now' : 'Start scan'}</button>
-              <button type="button" className="btn" disabled={busy || !communities} onClick={scanNeighbours}>{repeat ? 'Repeat for known neighbours instead' : 'Scan known neighbours instead'}</button>
-            </div>
-          </form>
-        </Card>
-        <Card className="s12" title="Repeating scans">
+      </Drawer>
+      <div className="grid">
+        <section className="s12">
+          <h2 className="list-title">Repeating scans</h2>
           {schedules.isError && <p role="alert">Couldn't load repeating scans.</p>}
-          {schedules.data?.length === 0 && <p className="dim">None yet. Tick Repeat this scan above to look for new devices on a schedule.</p>}
-          {!!schedules.data?.length && (
-            <div className="tbl">
-              <table>
-                <thead><tr><th>Target</th><th>Repeats</th><th>Last run</th><th>Next run</th><th className="num">Added in all</th><th /></tr></thead>
-                <tbody>{schedules.data.map(sc => <ScheduleRow key={sc.id} schedule={sc} now={now} onChange={refresh} onError={setError} />)}</tbody>
-              </table>
-            </div>
+          {schedules.data && (
+            <ul className="slist" aria-label="Repeating scans">
+              {schedules.data.length === 0 && <li className="slist-empty">None. Start a new scan and tick Repeat this scan to look for new devices on a schedule.</li>}
+              {schedules.data.map(sc => <ScheduleRow key={sc.id} schedule={sc} now={now} onChange={refresh} onError={setError} />)}
+            </ul>
           )}
-        </Card>
+        </section>
         <Card className="s12" title="Recent scans">
           {jobs.data?.length === 0 && <p className="dim">No scans yet.</p>}
           {!!jobs.data?.length && (
@@ -280,46 +284,48 @@ export function Discovery() {
 }
 
 function ScheduleRow({ schedule: sc, now, onChange, onError }: { schedule: DiscoverySchedule; now: number; onChange: () => void; onError: (m: string) => void }) {
-  const [editing, setEditing] = useState(false)
+  const [open, setOpen] = useState(false)
   const [amount, setAmount] = useState(() => split(sc.every_minutes)[0])
   const [unit, setUnit] = useState<Unit>(() => split(sc.every_minutes)[1])
   const [deleting, setDeleting] = useState(false)
   const done = { onSuccess: () => { onError(''); onChange() }, onError: (e: Error) => onError(e.message) }
   const update = useMutation({
     mutationFn: (change: { every_minutes: number; enabled: boolean }) => api.put(`/discovery/schedules/${sc.id}`, change),
-    onSuccess: () => { setEditing(false); onError(''); onChange() },
+    onSuccess: () => { setOpen(false); onError(''); onChange() },
     onError: (e: Error) => onError(e.message),
   })
   const run = useMutation({ mutationFn: () => api.post(`/discovery/schedules/${sc.id}/run`, {}), ...done })
-  const remove = useMutation({ mutationFn: () => api.delete(`/discovery/schedules/${sc.id}`), onSuccess: () => { setDeleting(false); onChange() }, onError: (e: Error) => { setDeleting(false); onError(e.message) } })
+  const remove = useMutation({ mutationFn: () => api.delete(`/discovery/schedules/${sc.id}`), onSuccess: () => { setDeleting(false); setOpen(false); onChange() }, onError: (e: Error) => { setDeleting(false); onError(e.message) } })
   const name = sc.target === 'neighbours' ? 'Known neighbours' : sc.target
-  const last = sc.last_status === 'running' ? <Status kind="warning">Scanning</Status>
-    : !sc.last_run_at ? <span className="dim">Not yet</span>
-    : <span title={`By ${sc.created_by || 'a deleted user'}'s schedule`}>{ago(sc.last_run_at)}<span className="dim">, {count(sc.last_found)} answered, {count(sc.last_added)} new</span></span>
+  const running = sc.last_status === 'running'
   return (
-    <tr>
-      <td className="mono nw">{name}</td>
-      <td className="nw">
-        {editing ? (
-          <form className="repeat-edit" onSubmit={e => { e.preventDefault(); update.mutate({ every_minutes: Number(amount) * UNIT_MINUTES[unit], enabled: sc.enabled }) }}>
-            <Interval label={`Repeat ${name} every`} amount={amount} unit={unit} onAmount={setAmount} onUnit={setUnit} />
-            <button className="btn primary" disabled={update.isPending}>Save</button>
-            <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button>
-          </form>
-        ) : (
-          <>{every(sc.every_minutes)} <button className="btn small" onClick={() => setEditing(true)}>Change</button></>
-        )}
-      </td>
-      <td className="nw">{last}</td>
-      <td className="nw">{sc.enabled ? until(sc.next_run_at, now) : <Status kind="warning">Paused</Status>}</td>
-      <td className="num">{count(sc.added_total)}</td>
-      <td className="nw actions">
-        <button className="btn" disabled={run.isPending || sc.last_status === 'running'} onClick={() => run.mutate()}>Run now</button>
-        <button className="btn" disabled={update.isPending} onClick={() => update.mutate({ every_minutes: sc.every_minutes, enabled: !sc.enabled })}>{sc.enabled ? 'Pause' : 'Resume'}</button>
-        <button className="btn" onClick={() => setDeleting(true)}>Delete</button>
-        <Confirm open={deleting} title={`Stop scanning ${name}?`} body="The scan stops repeating. Devices it added stay monitored, and its past runs stay in Recent scans." confirm="Delete" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setDeleting(false)} />
-      </td>
-    </tr>
+    <li className={sc.enabled ? 'slist-row' : 'slist-row off'} onClick={() => setOpen(true)}>
+      <div><span className="slist-name mono">{name}</span><span className="slist-sub">{every(sc.every_minutes)}{sc.added_total > 0 && `, ${count(sc.added_total)} added in all`}</span></div>
+      <div className="slist-facts">{running ? 'Scanning now' : !sc.last_run_at ? 'Not run yet' : `Last ${ago(sc.last_run_at)}: ${count(sc.last_found)} answered, ${count(sc.last_added)} new`}</div>
+      <div className="slist-flags">{!sc.enabled && <span className="flag off">Paused</span>}{running && <span className="flag good">Scanning</span>}</div>
+      <div className="slist-side" onClick={e => e.stopPropagation()}>
+        <span className="slist-when" title="Next run">{sc.enabled ? until(sc.next_run_at, now) : ''}</span>
+        <button type="button" className="btn small" disabled={run.isPending || running} onClick={() => run.mutate()}>Run now</button>
+        <button type="button" className="btn small" onClick={() => setOpen(true)}>Edit</button>
+      </div>
+      <div onClick={e => e.stopPropagation()}>
+        <Drawer open={open} onClose={() => setOpen(false)} title={name} sub={sc.created_by ? `Saved by ${sc.created_by}` : undefined}
+          onSubmit={() => update.mutate({ every_minutes: Number(amount) * UNIT_MINUTES[unit], enabled: sc.enabled })}
+          footer={<><button className="btn primary" disabled={update.isPending}>Save changes</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></>}>
+          <div className="field">Repeat every<Interval label={`Repeat ${name} every`} amount={amount} unit={unit} onAmount={setAmount} onUnit={setUnit} /><span className="hint">Between 15 minutes and 7 days.</span></div>
+          <dl className="field-list">
+            <div><dt>Last run</dt><dd>{sc.last_run_at ? `${ago(sc.last_run_at)}, ${count(sc.last_found)} answered, ${count(sc.last_added)} new` : 'Not yet'}</dd></div>
+            <div><dt>Next run</dt><dd>{sc.enabled ? until(sc.next_run_at, now) : 'Paused'}</dd></div>
+            <div><dt>Added in all</dt><dd>{count(sc.added_total)} devices</dd></div>
+          </dl>
+          <DrawerDanger>
+            <button type="button" className="btn" disabled={update.isPending} onClick={() => update.mutate({ every_minutes: sc.every_minutes, enabled: !sc.enabled })}>{sc.enabled ? 'Pause' : 'Resume'}</button>
+            <button type="button" className="btn danger" onClick={() => setDeleting(true)}>Stop repeating</button>
+          </DrawerDanger>
+        </Drawer>
+        <Confirm open={deleting} title={`Stop scanning ${name}?`} body="The scan stops repeating. Devices it added stay monitored, and its past runs stay in Recent scans." confirm="Stop repeating" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setDeleting(false)} />
+      </div>
+    </li>
   )
 }
 

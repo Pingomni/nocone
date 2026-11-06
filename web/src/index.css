@@ -1774,3 +1774,12 @@ dialog.drawer.wide{width:min(600px,100vw)}
 .drawer-body .setup-sets{gap:16px}
 .drawer-body .rule-action{grid-template-columns:minmax(0,1fr)}
 .drawer-body .group-rule{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}
+.slist-section{margin-top:28px}
+.page-head.sub-head h2{margin:0;font-size:17px;font-weight:650}
+.drawer-checks{border:0;margin:0;padding:0;display:grid;gap:8px}
+.drawer-checks legend{font-size:13px;font-weight:600;margin-bottom:8px;padding:0}
+.drawer-checks .check{font-weight:400;align-items:flex-start}
+.list-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.list-tools .on-call-now{margin:0}
+.list-tools .btn{display:inline-flex;align-items:center;gap:6px}
+.list-title{margin:0 0 10px;font-size:15px;font-weight:650}
