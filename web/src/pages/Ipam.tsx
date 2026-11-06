@@ -10,6 +10,7 @@ import { ago, bits, count } from '../lib/format'
 import { calculate, hostsOf, parseIPv4, parseIPv6, split } from '../lib/ipcalc'
 import type { IpamAddress, IpamChange, IpamClient, IpamField, IpamImportResult, IpamLinked, IpamLookup, IpamSection, IpamService, IpamSpace, IpamSubnet, IpamSubnetDetail, IpamVLAN, IpamVRF, Port } from '../lib/types'
 import { terms } from '../lib/profile'
+import { ClientWorkspace } from './Workspace'
 
 const STATES = [['active', 'In use'], ['reserved', 'Reserved'], ['dhcp', 'DHCP'], ['offline', 'Offline']] as const
 const stateLabel = (state: string) => STATES.find(([key]) => key === state)?.[1] ?? state
@@ -887,10 +888,9 @@ export function IpamClientPage({ canWrite }: { canWrite: boolean }) {
         {canWrite && client && <div className="ipam-buttons"><button type="button" className="btn primary" onClick={() => setGiving(true)}><Plus size={14} aria-hidden="true" /> Give an IP</button><button type="button" className="btn" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" /> Edit</button><button type="button" className="btn danger" onClick={() => setConfirming(true)}><Trash2 size={14} aria-hidden="true" /> Delete</button></div>}
       </div>
       {client && <CustomValues appliesTo="client" fields={lists.fields} values={client.custom} />}
-      <ClientSummary id={id} />
       {giving && client && <GiveAddress clientId={id} clientName={client.name} onClose={() => setGiving(false)} />}
       {editing && client && <ClientForm client={client} onClose={() => setEditing(false)} />}
-      <LinkedLists kind="client" id={id} canWrite={canWrite} />
+      {client && <ClientWorkspace id={id} name={client.name} canWrite={canWrite} addresses={<LinkedLists kind="client" id={id} canWrite={canWrite} />} />}
       <Confirm open={confirming} title={`Delete ${client?.name}?`} body="Their subnets, IPs and VLANs stay, but are no longer linked to anyone. If a port description still names them, they'll come back." confirm="Delete" onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)} busy={remove.isPending} />
     </>
   )
@@ -1398,23 +1398,6 @@ export function IpamCheck({ canWrite }: { canWrite: boolean }) {
 }
 
 // A client's links and traffic at a glance, from the monitored ports that name them.
-function ClientSummary({ id }: { id: string }) {
-  const linked = useQuery({ queryKey: ['ipam', 'linked', 'client', id], queryFn: () => api.get<IpamLinked>(`/ipam/linked/client/${id}`) })
-  if (!linked.data) return null
-  const { ports, subnets, addresses, vlans } = linked.data
-  const watched = ports.filter(p => p.admin_up)
-  const down = watched.filter(p => !p.oper_up).length
-  const inBps = ports.reduce((sum, p) => sum + p.in_bps, 0)
-  const outBps = ports.reduce((sum, p) => sum + p.out_bps, 0)
-  return (
-    <div className="ipam-client-tiles">
-      <Tile className="" label="Links" value={watched.length ? `${count(watched.length - down)} of ${count(watched.length)} up` : '–'} detail={down ? `${count(down)} down now` : watched.length ? 'All up' : 'No port names them'} />
-      <Tile className="" label="Traffic now" value={bits(inBps)} unit="in" detail={`${bits(outBps)} out`} />
-      <Tile className="" label="Address space" value={`${count(subnets.length)} ${subnets.length === 1 ? 'subnet' : 'subnets'}`} detail={`${count(addresses.length)} IPs · ${count(vlans.length)} VLANs`} />
-    </div>
-  )
-}
-
 // Takes the next free address in a subnet and gives it to the client, in one step.
 function GiveAddress({ clientId, clientName, onClose }: { clientId: string; clientName: string; onClose: () => void }) {
   const queryClient = useQueryClient()

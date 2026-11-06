@@ -152,6 +152,14 @@ paths:
   /ipam/clients/{itemID}:
     put: {summary: Change a client, responses: {'200': {description: Success}}}
     delete: {summary: Delete a client. What's linked stays, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/clients/{itemID}/workspace:
+    get: {summary: "The customer's or project's workspace: its IPs followed to the switch ports they plug into, its devices, ports and VLANs, and open problems on them", responses: {'200': {description: Success}, '404': {description: Not found}}}
+  /ipam/clients/{itemID}/devices/{memberID}:
+    put: {summary: Add a device to the workspace by hand, responses: {'204': {description: Success}, '404': {description: Not found}}}
+    delete: {summary: Take a hand-added device out of the workspace, responses: {'204': {description: Success}, '404': {description: Not found}}}
+  /ipam/clients/{itemID}/ports/{memberID}:
+    put: {summary: Add a port to the workspace by hand, responses: {'204': {description: Success}, '404': {description: Not found}}}
+    delete: {summary: Take a hand-added port out of the workspace, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /ipam/services:
     get: {summary: Services with how much is linked to each, responses: {'200': {description: Success}}}
     post: {summary: Add a service, responses: {'200': {description: Success}}}

@@ -237,3 +237,41 @@ func better(a, b Sighting) bool {
 	}
 	return a.LastSeen.After(b.LastSeen)
 }
+
+// PortsOfMACs finds the switch port each MAC address is most likely plugged into, for many at once.
+// A MAC address seen only behind links to other switches has no answer.
+func PortsOfMACs(ctx context.Context, tx pgx.Tx, macs []string) (map[string]Sighting, error) {
+	out := map[string]Sighting{}
+	if len(macs) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `
+		WITH hits AS (
+			SELECT e.device_id, lower(e.attrs->>'mac') AS mac, e.attrs->>'port' AS port, COALESCE(e.attrs->>'vlan', '') AS vlan, e.last_seen
+			FROM entities e WHERE e.kind = 'fdb' AND lower(e.attrs->>'mac') = ANY($1) AND COALESCE(e.attrs->>'port', '') <> ''
+			  AND COALESCE(e.attrs->>'status', 'learned') NOT IN ('self', 'mgmt', 'invalid'))
+		SELECT h.mac, d.id::text, `+deviceNameSQL+`, h.port, COALESCE(p.id::text, ''), COALESCE(p.alias, ''), p.oper_up, COALESCE(p.speed_bps, 0), h.vlan, h.last_seen,
+		       (SELECT count(*) FROM entities o WHERE o.device_id = h.device_id AND o.kind = 'fdb' AND o.attrs->>'port' = h.port)::int,
+		       COALESCE((SELECT string_agg(DISTINCT n.name, ', ') FROM entities n WHERE n.device_id = h.device_id AND n.kind = 'neighbour' AND n.attrs->>'local_port' = h.port), '')
+		FROM hits h JOIN devices d ON d.id = h.device_id
+		LEFT JOIN ports p ON p.device_id = h.device_id AND p.name = h.port`, macs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mac string
+		var x Sighting
+		if err := rows.Scan(&mac, &x.DeviceID, &x.DeviceName, &x.Port, &x.PortID, &x.PortAlias, &x.PortUp, &x.SpeedBps, &x.VLAN, &x.LastSeen, &x.MACsOnPort, &x.Neighbour); err != nil {
+			return nil, err
+		}
+		x.Edge = x.Neighbour == "" && x.MACsOnPort <= edgeMACs
+		if x.Neighbour != "" {
+			continue
+		}
+		if old, ok := out[mac]; !ok || better(x, old) {
+			out[mac] = x
+		}
+	}
+	return out, rows.Err()
+}
