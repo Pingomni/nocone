@@ -33,6 +33,10 @@ func runExtend(w Walker, s Spec) ([]Entity, error) {
 			continue
 		}
 		switch s.Extend {
+		case "nocone-versions":
+			if row, ok := versionLine(s, rawText(v)); ok {
+				out = append(out, row)
+			}
 		case "nocone-app-stats":
 			if row, ok := appLine(s, rawText(v)); ok {
 				out = append(out, row)
@@ -228,3 +232,40 @@ func appLine(s Spec, line string) (Entity, bool) {
 	return Entity{Kind: s.Kind, Key: s.ID + ":" + f[0] + ":" + f[1], Name: label, Unit: unit, Value: &v, Counter: f[3] == "c",
 		Attrs: map[string]string{"app": f[0], "metric": f[1], "label": label}}, true
 }
+
+// runtimes are the languages nocone-versions reports, by the name it uses.
+var runtimes = map[string]string{"php": "PHP", "nodejs": "Node.js", "python": "Python", "java": "Java", "ruby": "Ruby", "go": "Go", "dotnet": ".NET", "perl": "Perl"}
+
+var versionText = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+~_-]{0,40}$`)
+
+// versionLine reads "app|unit|version|package|package version" or
+// "runtime|language|version|path|processes" from nocone-versions.
+func versionLine(s Spec, line string) (Entity, bool) {
+	f := strings.Split(strings.TrimSpace(line), "|")
+	if len(f) < 5 || !versionText.MatchString(f[2]) {
+		return Entity{}, false
+	}
+	switch f[0] {
+	case "app":
+		if !unitName.MatchString(f[1]) {
+			return Entity{}, false
+		}
+		return Entity{Kind: "app_version", Key: s.ID + ":app:" + f[1], Name: f[1],
+			Attrs: map[string]string{"unit": f[1], "version": f[2], "package": f[3], "package_version": f[4]}}, true
+	case "runtime":
+		title, known := runtimes[f[1]]
+		if !known {
+			return Entity{}, false
+		}
+		processes, err := strconv.ParseFloat(f[4], 64)
+		if err != nil || processes < 0 {
+			processes = 0
+		}
+		return Entity{Kind: "runtime", Key: s.ID + ":runtime:" + f[1] + ":" + f[2], Name: title + " " + f[2], Value: &processes, Unit: "processes",
+			Attrs: map[string]string{"runtime": f[1], "version": f[2], "path": f[3]}}, true
+	}
+	return Entity{}, false
+}
+
+// unitName is a systemd unit's name without .service, such as postgresql@16-main.
+var unitName = regexp.MustCompile(`^[A-Za-z0-9:_.@\\-]{1,128}$`)

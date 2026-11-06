@@ -35,7 +35,7 @@ const ms = (v: number) => `${v.toFixed(1)} ms`
 const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'power', 'load', 'diskio', 'printer_supply', 'custom']
 const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'package']
 // Shown on the Apps tab, or not at all: processes are too many and change too often to be useful here.
-const APP_KINDS = ['service', 'process', 'app_metric']
+const APP_KINDS = ['service', 'process', 'app_metric', 'app_version', 'runtime']
 // These have their own places on this page, under Ports and VLANs.
 const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
 const VLAN_COLUMNS = [
@@ -179,7 +179,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
     { key: 'ports', icon: EthernetPort, label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' },
     { key: 'vlans', icon: Layers, label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
     { key: 'network', label: 'Routing and more', icon: Route, show: hasNetwork },
-    { key: 'apps', icon: AppWindow, label: services.some(s => s.state !== 'ok') ? `Apps (${services.filter(s => s.state !== 'ok').length} down)` : 'Apps', show: services.length > 0 },
+    { key: 'apps', icon: AppWindow, label: services.some(s => s.state !== 'ok') ? `Apps (${services.filter(s => s.state !== 'ok').length} down)` : 'Apps', show: services.length > 0 || entityList.some(e => e.kind === 'runtime') },
     { key: 'inventory', label: 'Inventory', icon: Package, show: has(INVENTORY_KINDS) },
     { key: 'logs', label: 'Logs', icon: ScrollText, show: true },
     { key: 'alerts', icon: Bell, label: openAlerts.length ? `Alerts (${openAlerts.length})` : 'Alerts', show: true },

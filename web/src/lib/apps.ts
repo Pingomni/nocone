@@ -55,3 +55,17 @@ function matchStar(pattern: string, name: string) {
 export function appFor(service: string): AppInfo | undefined {
   return APPS.find(a => a.services.some(p => matchStar(p, service)))
 }
+
+/** A programming language runtime a server has installed, as nocone-versions names it. */
+export interface RuntimeInfo { title: string; logo?: string; about: string }
+
+export const RUNTIMES: Record<string, RuntimeInfo> = {
+  php: { title: 'PHP', logo: 'php', about: 'PHP-FPM and command-line PHP' },
+  nodejs: { title: 'Node.js', logo: 'nodedotjs', about: 'Node.js, npm and pm2' },
+  python: { title: 'Python', logo: 'python', about: 'Python 3' },
+  java: { title: 'Java', logo: 'openjdk', about: 'The Java runtime' },
+  ruby: { title: 'Ruby', logo: 'ruby', about: 'Ruby, Puma and Unicorn' },
+  go: { title: 'Go', logo: 'go', about: 'The Go toolchain; Go programs run on their own' },
+  dotnet: { title: '.NET', logo: 'dotnet', about: 'The .NET runtime' },
+  perl: { title: 'Perl', logo: 'perl', about: 'Perl 5' },
+}

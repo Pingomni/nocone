@@ -109,5 +109,47 @@
   "hex": "EA7E20",
   "profiles": [],
   "guidelines": true
+ },
+ "nodedotjs": {
+  "title": "Node.js",
+  "hex": "5FA04E",
+  "profiles": [],
+  "guidelines": true
+ },
+ "python": {
+  "title": "Python",
+  "hex": "3776AB",
+  "profiles": [],
+  "guidelines": true
+ },
+ "openjdk": {
+  "title": "OpenJDK",
+  "hex": "000000",
+  "profiles": [],
+  "guidelines": false
+ },
+ "ruby": {
+  "title": "Ruby",
+  "hex": "CC342D",
+  "profiles": [],
+  "guidelines": false
+ },
+ "go": {
+  "title": "Go",
+  "hex": "00ADD8",
+  "profiles": [],
+  "guidelines": true
+ },
+ "dotnet": {
+  "title": ".NET",
+  "hex": "512BD4",
+  "profiles": [],
+  "guidelines": true
+ },
+ "perl": {
+  "title": "Perl",
+  "hex": "0073A1",
+  "profiles": [],
+  "guidelines": false
  }
 }

@@ -15,6 +15,12 @@ entities:
     kind: service
     extend: nocone-services
     interval: 60
+  # Versions of the services that run, and of the language runtimes installed, when snmpd runs
+  # "extend nocone-versions". Rows are app_version or runtime; the spec's kind is the first.
+  - id: linux-versions
+    kind: app_version
+    extend: nocone-versions
+    interval: 600
   # How busy each application is, from its own status interface, when snmpd runs
   # "extend nocone-app-stats". Only applications that are set up report anything.
   - id: linux-app-stats

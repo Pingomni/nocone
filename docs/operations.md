@@ -133,12 +133,20 @@ Problems reads the last hour of syslog for three things alerts on single lines m
 
 A configuration change a device logs (Cisco CONFIG_I, Junos UI_COMMIT, RouterOS "changed by", and similar) becomes "Configuration changed by <user>" in its event log, once per user every ten minutes.
 
-## Subscribers
+## Subscriber sessions
 
-Network, Subscribers shows each PPPoE (or L2TP, PPTP, SSTP) concentrator: sessions now and usually, sessions started and ended in the last hour, traffic to and from subscribers, the ten busiest subscribers, and graphs. Sessions are counted from the concentrator's session interfaces each poll. MikroTik's DHCP lease count is read too. Either count falling or rising a quarter from usual (and by at least 10) is logged, marked and opens a problem; falling by half is critical and raises the "Hardware or routing problem" alert.
+Each poll counts a PPPoE (or L2TP, PPTP, SSTP) concentrator's session interfaces as "PPP sessions", and MikroTik's DHCP lease count is read too. Either falling or rising a quarter from usual (and by at least 10) is logged, marked and opens a problem; falling by half is critical and raises the "Hardware or routing problem" alert. Both show with the device's other readings.
 
 ## Address theft and rogue DHCP servers
 
 - Stolen address: a router's ARP table shows a monitored device's own interface address on a MAC address that device doesn't have (VRRP, HSRP, GLBP and CARP virtual MACs excepted). That's a duplicate address or ARP spoofing; the problem opens on the owner after 10 minutes.
 - ARP flapping: an address whose MAC address changed three or more times in an hour, as a warning.
 - Rogue DHCP server: a switch or router logs that it saw an untrusted DHCP server (DHCP snooping drops, MikroTik DHCP alert, "rogue" or "unknown DHCP server"), with the MAC addresses it named. Turn on DHCP snooping or MikroTik's DHCP alert and send syslog to NOCOne for this to work.
+
+### Versions and languages
+
+`/usr/share/nocone/snmp/nocone-versions` reports the version of each running service (from dpkg or rpm, which knows exactly what's installed, and from VictoriaMetrics, Prometheus and node_exporter themselves) and the language runtimes installed: every PHP version, Node.js, every Python 3 version, Java, Ruby, Go, .NET and Perl, with how many of their processes are running. Copy it to `/usr/local/lib/nocone/` and add to snmpd.conf:
+
+    extend nocone-versions /usr/local/lib/nocone/nocone-versions
+
+Finding versions takes several seconds, longer than snmpd should keep a poll waiting, so the script answers from a cache in `/var/lib/snmp/nocone-versions.cache` and refreshes it in the background once an hour. The first answer after installing is empty; versions appear at the next reading, read every ten minutes. They show on the server's Apps tab, and for every server together under Devices, Inventory.

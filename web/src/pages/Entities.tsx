@@ -13,14 +13,14 @@ export const GROUPS: { label: string; kinds: string[] }[] = [
   { label: 'Routing', kinds: ['routing', 'bgp_peer', 'bgp_prefixes', 'ospf_neighbour', 'ospf_interface', 'eigrp_peer', 'vrf', 'pseudowire', 'bfd', 'sla', 'sessions', 'cef', 'vpn_tunnel', 'mpls_tunnel'] },
   { label: 'Wireless', kinds: ['wireless_ap', 'radio', 'wireless_link', 'wireless_client'] },
   { label: 'Load balancing', kinds: ['lb_virtual', 'lb_traffic', 'lb_pool', 'lb_member'] },
-  { label: 'Inventory', kinds: ['inventory', 'hr_device', 'virtual_machine', 'package'] },
+  { label: 'Inventory', kinds: ['inventory', 'hr_device', 'virtual_machine', 'package', 'app_version', 'runtime'] },
 ]
 
 export const KIND_LABEL: Record<string, string> = {
   processor: 'Processors', memory: 'Memory', storage: 'Storage', sensor: 'Sensors', status: 'Status', power: 'Power', load: 'Load', diskio: 'Disk I/O',
   printer_supply: 'Printer supplies', ip_address: 'IP addresses', arp: 'ARP table', vlan: 'VLANs', fdb: 'MAC addresses', stp: 'Spanning tree', neighbour: 'Neighbours',
   wireless_client: 'Wireless clients', routing: 'Routing table', bgp_prefixes: 'BGP prefixes', bgp_peer: 'BGP peers', ospf_neighbour: 'OSPF neighbours', ospf_interface: 'OSPF interfaces', eigrp_peer: 'EIGRP peers', vrf: 'VRFs',
-  pseudowire: 'Pseudowires', bfd: 'BFD sessions', sla: 'SLA probes', sessions: 'Sessions', inventory: 'Hardware', hr_device: 'Devices in this computer', process: 'Processes', package: 'Installed software', virtual_machine: 'Virtual machines', service: 'Services',
+  pseudowire: 'Pseudowires', bfd: 'BFD sessions', sla: 'SLA probes', sessions: 'Sessions', inventory: 'Hardware', hr_device: 'Devices in this computer', process: 'Processes', package: 'Installed software', app_version: 'Application versions', runtime: 'Languages and runtimes', virtual_machine: 'Virtual machines', service: 'Services',
   vpn_tunnel: 'VPN tunnels', mpls_tunnel: 'MPLS tunnels', cef: 'Forwarding', qos_class: 'QoS classes', wireless_ap: 'Access points', radio: 'Radios', wireless_link: 'Wireless links',
   lb_virtual: 'Virtual servers', lb_traffic: 'Virtual server traffic', lb_pool: 'Pools', lb_member: 'Pool members', port_duplex: 'Port duplex', port_stack: 'Port stacks',
 }

@@ -1,8 +1,11 @@
 package profile
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/gosnmp/gosnmp"
 
 	"github.com/Pingomni/nocone/internal/snmp"
 )
@@ -113,5 +116,39 @@ func TestServiceUsageAndAppFigures(t *testing.T) {
 	}
 	if rows[0].Key != "linux-app-stats:nginx:requests" || !rows[0].Counter || rows[0].Name != "Requests" || rows[0].Attrs["app"] != "nginx" || rows[1].Counter || rows[1].Unit != "B" {
 		t.Errorf("rows: %+v", rows)
+	}
+}
+
+func TestVersions(t *testing.T) {
+	spec := Spec{ID: "linux-versions", Kind: "app_version", Extend: "nocone-versions"}
+	lines := []string{
+		"app|nginx|1.24.0|nginx|1.24.0-2ubuntu7.19",
+		"app|postgresql@16-main|16.15|postgresql-16|16.15-0ubuntu0.24.04.1",
+		"runtime|php|8.3.6|/usr/bin/php8.3|4",
+		"runtime|nodejs|20.11.1|/usr/bin/node|2",
+		"runtime|cobol|1.0|/usr/bin/cobc|0",
+		"app|bad name;rm|1.0|x|1.0",
+		"app|x|$(id)|x|1",
+		"garbage",
+	}
+	vars := make([]snmp.Var, len(lines))
+	for i, l := range lines {
+		vars[i] = snmp.Var{OID: nsExtendOutLine + "." + extendIndex("nocone-versions") + "." + strconv.Itoa(i+1), Type: gosnmp.OctetString, Value: []byte(l)}
+	}
+	rows, err := Run(fakeWalker{tables: map[string][]snmp.Var{nsExtendOutLine: vars}}, spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("%+v", rows)
+	}
+	if r := rows[1]; r.Kind != "app_version" || r.Attrs["unit"] != "postgresql@16-main" || r.Attrs["version"] != "16.15" || r.Attrs["package"] != "postgresql-16" {
+		t.Errorf("app: %+v", r)
+	}
+	if r := rows[2]; r.Kind != "runtime" || r.Name != "PHP 8.3.6" || *r.Value != 4 || r.Attrs["runtime"] != "php" || r.Attrs["path"] != "/usr/bin/php8.3" || r.Key != "linux-versions:runtime:php:8.3.6" {
+		t.Errorf("runtime: %+v", r)
+	}
+	if rows[3].Name != "Node.js 20.11.1" {
+		t.Errorf("node: %+v", rows[3])
 	}
 }

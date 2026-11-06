@@ -1,0 +1,137 @@
+#!/bin/bash
+# NOCOne: versions of what a server runs, for snmpd's "extend nocone-versions".
+#
+#   app|<service unit>|<version>|<package>|<package version>
+#   runtime|<language>|<version>|<path>|<processes running>
+#
+# Versions come from the package manager where it knows the program, and from a few well-known
+# programs themselves otherwise. Nothing here changes anything on the server.
+#
+# Finding them takes seconds, longer than snmpd should wait while it answers, so the answer is kept in
+# a cache file. A stale cache is still printed at once, and refreshed in the background.
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+TIMEOUT="timeout 3"
+CACHE=${NOCONE_VERSIONS_CACHE:-/var/lib/snmp/nocone-versions.cache}
+MAX_AGE=3600
+
+if [ "$1" != "--refresh" ]; then
+	if [ -s "$CACHE" ]; then
+		cat "$CACHE"
+		age=$(( $(date +%s) - $(stat -c %Y "$CACHE" 2>/dev/null || echo 0) ))
+		[ "$age" -lt "$MAX_AGE" ] && exit 0
+	fi
+	# One refresh at a time, detached so that snmpd isn't kept waiting. A lock left by a refresh that
+	# was killed is cleared after ten minutes.
+	find "$CACHE.lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null
+	if mkdir "$CACHE.lock" 2>/dev/null; then
+		setsid "$0" --refresh </dev/null >/dev/null 2>&1 &
+	fi
+	exit 0
+fi
+trap 'rm -rf "$CACHE.lock"' EXIT
+exec >"$CACHE.new"
+
+clean() { # a package version as people say it: 1:8.0.43-0ubuntu0.24.04.1 -> 8.0.43
+	local v=${1#*:}
+	echo "${v%%[-+~]*}"
+}
+
+package_of() { # the package that installed a file, and its version
+	local path=$1 pkg=""
+	if command -v dpkg-query >/dev/null 2>&1; then
+		pkg=$(dpkg-query -S "$path" 2>/dev/null | head -1 | cut -d: -f1)
+		[ -z "$pkg" ] && pkg=$(dpkg-query -S "$(readlink -f "$path")" 2>/dev/null | head -1 | cut -d: -f1)
+		[ -n "$pkg" ] && echo "$pkg|$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null)" && return
+	fi
+	if command -v rpm >/dev/null 2>&1; then
+		pkg=$(rpm -qf --qf '%{NAME}|%{VERSION}-%{RELEASE}' "$path" 2>/dev/null | head -1)
+		[ -n "$pkg" ] && case $pkg in *"not owned"*) ;; *) echo "$pkg"; return ;; esac
+	fi
+}
+
+# Services: each running unit's program, and the package it came from.
+systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}' | while read -r unit; do
+	exec_line=$(systemctl show -p ExecStart --value "$unit" 2>/dev/null | head -1)
+	path=$(sed -n 's/.*path=\([^ ;]*\).*/\1/p' <<<"$exec_line")
+	[ -z "$path" ] && continue
+	# postgresql@16-main starts through pg_ctlcluster, which belongs to postgresql-common.
+	case $unit in
+	postgresql@*)
+		major=${unit#postgresql@}; major=${major%%-*}
+		info="postgresql-$major|$(dpkg-query -W -f='${Version}' "postgresql-$major" 2>/dev/null)"
+		[ "${info#*|}" = "" ] && info=""
+		;;
+	*) info=$(package_of "$path") ;;
+	esac
+	# A few programs installed without a package say their own version.
+	if [ -z "$info" ]; then
+		case $(basename "$path") in
+		victoria-metrics* | victoriametrics*) v=$($TIMEOUT "$path" -version 2>/dev/null | grep -o 'v[0-9][0-9.]*' | head -1); [ -n "$v" ] && info="victoria-metrics|${v#v}" ;;
+		prometheus | node_exporter | alertmanager) v=$($TIMEOUT "$path" --version 2>&1 | grep -o 'version [0-9][0-9.]*' | head -1); [ -n "$v" ] && info="$(basename "$path")|${v#version }" ;;
+		esac
+	fi
+	[ -z "$info" ] && continue
+	echo "app|${unit%.service}|$(clean "${info#*|}")|${info%%|*}|${info#*|}"
+done
+
+count() { # processes whose command name matches
+	ps -eo comm= 2>/dev/null | grep -cE "$1"
+}
+
+runtime() { # language, version, path, processes
+	[ -n "$2" ] && echo "runtime|$1|$2|$3|$4"
+}
+
+# PHP: every installed version, as servers often keep several.
+seen=""
+for php in /usr/bin/php[0-9]* /usr/local/bin/php /usr/bin/php; do
+	[ -x "$php" ] || continue
+	case $php in *-config | *ize*) continue ;; esac
+	v=$($TIMEOUT "$php" -r 'echo PHP_VERSION;' 2>/dev/null)
+	[ -z "$v" ] && continue
+	case " $seen " in *" $v "*) continue ;; esac
+	seen="$seen $v"
+	runtime php "$v" "$php" "$(count "^php(-fpm)?${v%.*}|^php-fpm${v%.*}")"
+done
+
+if p=$(command -v node || command -v nodejs); then
+	v=$($TIMEOUT "$p" -v 2>/dev/null)
+	runtime nodejs "${v#v}" "$p" "$(count '^(node|nodejs|npm|pm2)')"
+fi
+
+# Python: the versions installed as python3.X, which is what scripts and services use.
+seen=""
+for py in /usr/bin/python3.[0-9]* /usr/local/bin/python3.[0-9]* "$(command -v python3)"; do
+	[ -x "$py" ] || continue
+	case $py in *-config | *m) continue ;; esac
+	v=$($TIMEOUT "$py" -c 'import platform; print(platform.python_version())' 2>/dev/null)
+	[ -z "$v" ] && continue
+	case " $seen " in *" $v "*) continue ;; esac
+	seen="$seen $v"
+	runtime python "$v" "$py" "$(count "^python${v%.*}|^python3$")"
+done
+
+if p=$(command -v java); then
+	v=$($TIMEOUT "$p" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -1)
+	runtime java "$v" "$(readlink -f "$p")" "$(count '^java$')"
+fi
+if p=$(command -v ruby); then
+	v=$($TIMEOUT "$p" -e 'print RUBY_VERSION' 2>/dev/null)
+	runtime ruby "$v" "$p" "$(count '^(ruby|puma|unicorn)')"
+fi
+for p in "$(command -v go)" /usr/local/go/bin/go; do
+	[ -x "$p" ] || continue
+	v=$($TIMEOUT "$p" env GOVERSION 2>/dev/null)
+	runtime go "${v#go}" "$p" 0
+	break
+done
+if p=$(command -v dotnet); then
+	v=$($TIMEOUT "$p" --list-runtimes 2>/dev/null | awk '/Microsoft.NETCore.App/ {print $2}' | tail -1)
+	runtime dotnet "$v" "$p" "$(count '^dotnet$')"
+fi
+if p=$(command -v perl); then
+	v=$($TIMEOUT "$p" -e 'printf "%vd", $^V' 2>/dev/null)
+	runtime perl "$v" "$p" "$(count '^perl$')"
+fi
+mv -f "$CACHE.new" "$CACHE"
+exit 0

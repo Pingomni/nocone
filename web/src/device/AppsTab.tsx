@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { Status, Tile } from '../components/ui'
 import { APP_LOGOS } from '../lib/appLogos'
-import { appFor, type AppInfo } from '../lib/apps'
+import { appFor, RUNTIMES, type AppInfo } from '../lib/apps'
 import { ago, count } from '../lib/format'
 import type { DeviceEvent, Entity } from '../lib/types'
 import { ThemeContext } from '../theme'
@@ -18,9 +18,10 @@ export function figure(value: number | null | undefined, unit: string): string {
   return `${short(value)}${unit}`.trim()
 }
 
-export function AppLogo({ app, name, size = 34 }: { app?: AppInfo; name: string; size?: number }) {
+export function AppLogo({ app, name, logoKey, size = 34 }: { app?: AppInfo; name: string; logoKey?: string; size?: number }) {
   const theme = useContext(ThemeContext)
-  const logo = app?.logo ? APP_LOGOS[app.logo] : undefined
+  const key = logoKey ?? app?.logo
+  const logo = key ? APP_LOGOS[key] : undefined
   if (!logo) return <span className="app-logo app-logo-initial" style={{ width: size, height: size, fontSize: size * 0.45 }} aria-hidden="true">{(app?.title ?? name).charAt(0).toUpperCase()}</span>
   const color = (theme === 'dark' ? logo.dark : logo.light) ?? 'var(--ink)'
   return (
@@ -35,11 +36,13 @@ interface AppView {
   app?: AppInfo
   usage: Record<string, Entity>
   figures: Entity[]
+  version?: Entity
 }
 
 function appViews(entities: Entity[]): AppView[] {
   const services = entities.filter(e => e.kind === 'service')
   const metrics = entities.filter(e => e.kind === 'app_metric')
+  const versions = new Map(entities.filter(e => e.kind === 'app_version').map(e => [e.attrs?.unit, e]))
   return services.map(service => {
     const app = appFor(service.name)
     const usage: Record<string, Entity> = {}
@@ -47,12 +50,12 @@ function appViews(entities: Entity[]): AppView[] {
     const figures = app ? metrics.filter(m => m.attrs?.source !== 'systemd' && m.attrs?.app === app.id) : []
     const order = app?.highlights ?? []
     figures.sort((a, b) => ((order.indexOf(a.attrs.metric) + 1 || 99) - (order.indexOf(b.attrs.metric) + 1 || 99)) || a.name.localeCompare(b.name))
-    return { service, app, usage, figures }
+    return { service, app, usage, figures, version: versions.get(service.name) }
   }).sort((a, b) => Number(a.service.state === 'ok') - Number(b.service.state === 'ok') || (a.app ? 0 : 1) - (b.app ? 0 : 1) || (a.app?.title ?? a.service.name).localeCompare(b.app?.title ?? b.service.name))
 }
 
 function AppCard({ view, open, onOpen }: { view: AppView; open: boolean; onOpen: () => void }) {
-  const { service, app, usage, figures } = view
+  const { service, app, usage, figures, version } = view
   const since = service.attrs?.since ? new Date(Number(service.attrs.since) * 1000).toISOString() : null
   const kind = service.state === 'ok' ? 'good' : service.state === 'warning' ? 'warning' : 'critical'
   return (
@@ -60,7 +63,7 @@ function AppCard({ view, open, onOpen }: { view: AppView; open: boolean; onOpen:
       <span className="app-card-head">
         <AppLogo app={app} name={service.name} />
         <span className="app-card-name">
-          <strong>{app?.title ?? service.name}</strong>
+          <strong>{app?.title ?? service.name}{version?.attrs?.version && <span className="app-card-version"> {version.attrs.version}</span>}</strong>
           <small>{app && app.title.toLowerCase() !== service.name ? service.name : app?.group ?? 'Installed service'}</small>
         </span>
         <Status kind={kind}>{service.state_text || service.state}</Status>
@@ -77,7 +80,7 @@ function AppCard({ view, open, onOpen }: { view: AppView; open: boolean; onOpen:
 }
 
 function AppDetail({ deviceId, view }: { deviceId: string; view: AppView }) {
-  const { service, app, usage, figures } = view
+  const { service, app, usage, figures, version } = view
   const graph = (e: Entity, title: string, unit: string) => (
     <PeriodRow key={e.id} title={`${app?.title ?? service.name}: ${title}`} path={`/devices/${deviceId}/metrics?kind=entities&ids=${e.id}`} fmt={v => figure(v, unit)} unit="value" suffix={unit} yMax={unit === '%' && title === 'processor' ? undefined : undefined} fit />
   )
@@ -87,6 +90,7 @@ function AppDetail({ deviceId, view }: { deviceId: string; view: AppView }) {
         <AppLogo app={app} name={service.name} size={44} />
         <div>
           <h2>{app?.title ?? service.name}</h2>
+          {version?.attrs?.version && <p className="app-version">Version {version.attrs.version}<span className="dim">, from package {version.attrs.package} {version.attrs.package_version}</span></p>}
           <p className="dim">Service {service.name} · PID {service.attrs?.pid ?? '–'} · {service.attrs?.restarts ?? 0} automatic restarts{service.attrs?.restarted_at ? ` · last restarted ${new Date(service.attrs.restarted_at).toLocaleString()}` : ''}</p>
         </div>
       </div>
@@ -98,6 +102,35 @@ function AppDetail({ deviceId, view }: { deviceId: string; view: AppView }) {
       {usage.memory && graph(usage.memory, 'memory', 'MB')}
       {usage.tasks && graph(usage.tasks, 'threads', '')}
       {!usage.cpu && !figures.length && <p className="dim">Collecting data. The first figures appear after two polls.</p>}
+    </section>
+  )
+}
+
+// The language runtimes installed, newest of each first, with how many of their processes are running.
+function Runtimes({ entities }: { entities: Entity[] }) {
+  const list = entities.filter(e => e.kind === 'runtime').sort((a, b) =>
+    (RUNTIMES[a.attrs?.runtime]?.title ?? '').localeCompare(RUNTIMES[b.attrs?.runtime]?.title ?? '') ||
+    (b.attrs?.version ?? '').localeCompare(a.attrs?.version ?? '', undefined, { numeric: true }))
+  if (!list.length) return null
+  return (
+    <section className="card runtimes">
+      <h2 className="panel-title">Languages and runtimes <small className="dim">installed on this server</small></h2>
+      <ul className="runtime-grid">
+        {list.map(r => {
+          const info = RUNTIMES[r.attrs?.runtime]
+          const running = r.value ?? 0
+          return (
+            <li key={r.id} className="runtime">
+              <AppLogo name={info?.title ?? r.name} logoKey={info?.logo} size={38} />
+              <span className="runtime-text">
+                <strong>{info?.title ?? r.name} <span className="runtime-version">{r.attrs?.version}</span></strong>
+                <small>{running > 0 ? `${count(running)} ${running === 1 ? 'process' : 'processes'} running` : 'Installed, not running'}</small>
+                <small className="dim mono" title={info?.about}>{r.attrs?.path}</small>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }
@@ -126,7 +159,8 @@ export function AppsTab({ deviceId, entities, events }: { deviceId: string; enti
       <div className="app-grid">
         {views.map(v => <AppCard key={v.service.id} view={v} open={v.service.id === chosen} onOpen={() => setChosen(v.service.id === chosen ? null : v.service.id)} />)}
       </div>
-      {open ? <AppDetail deviceId={deviceId} view={open} /> : <p className="dim apps-note">Choose an app for its graphs. Processor and memory come from systemd for every app; an app’s own figures appear once it’s set up for them.</p>}
+      {open ? <AppDetail deviceId={deviceId} view={open} /> : views.length > 0 && <p className="dim apps-note">Choose an app for its graphs. Processor and memory come from systemd for every app; an app’s own figures appear once it’s set up for them.</p>}
+      <Runtimes entities={entities} />
       <section className="card apps-history">
         <h2 className="panel-title">What happened <small className="dim">restarts, stops and starts</small></h2>
         <EventLog events={history} limit={30} />
