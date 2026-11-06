@@ -516,7 +516,9 @@ func enqueue(ctx context.Context, tx pgx.Tx, r rule, alertID, event string) erro
 		WHERE c.tenant_id = $1 AND c.enabled AND
 			(CASE c.min_severity WHEN 'warning' THEN 1 WHEN 'serious' THEN 2 ELSE 3 END) <= $4 AND
 			(NOT c.escalation_only OR $3 = 'escalated') AND
-			(cardinality($5::text[]) = 0 OR c.id::text = ANY($5::text[]))`,
+			(cardinality($5::text[]) = 0 OR c.id::text = ANY($5::text[])) AND
+			-- Off duty, a channel still hears that an alert it was told about has cleared.
+			(channel_on_duty(c.duty, now()) OR ($3 = 'resolved' AND EXISTS (SELECT 1 FROM notifications n WHERE n.alert_id = $2 AND n.channel_id = c.id)))`,
 		r.tenantID, alertID, event, severityRank[r.severity], channelList(r.channelIDs))
 	return err
 }

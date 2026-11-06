@@ -494,6 +494,15 @@ export interface Channel {
   escalation_only: boolean
   last_error: string
   last_sent_at: string | null
+  /** When it's on call; null means always. */
+  duty: Duty | null
+  on_duty_now: boolean
+}
+
+/** On-call times: windows on days 1 (Monday) to 7 (Sunday), read in tz. */
+export interface Duty {
+  tz: string
+  windows: { days: number[]; from: string; to: string }[]
 }
 
 export interface Entity {

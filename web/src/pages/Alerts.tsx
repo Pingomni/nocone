@@ -8,7 +8,9 @@ import { LogViewer } from '../components/LogViewer'
 import { Card, Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, agoShort, count } from '../lib/format'
-import type { Alert, AlertRule, Channel, Problem, RuleKind } from '../lib/types'
+import type { Alert, AlertRule, Channel, Duty, Problem, RuleKind } from '../lib/types'
+import { DutyEditor } from '../components/DutyEditor'
+import { describeDuty } from '../lib/duty'
 
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
 const KIND: Record<RuleKind, string> = {
@@ -389,6 +391,7 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   const [name, setName] = useState(channel.name)
   const [minSeverity, setMinSeverity] = useState(channel.min_severity)
   const [escalationOnly, setEscalationOnly] = useState(channel.escalation_only)
+  const [duty, setDuty] = useState<Duty | null>(channel.duty)
   const [replace, setReplace] = useState(false)
   const [settings, setSettings] = useState('')
   const [error, setError] = useState('')
@@ -396,7 +399,7 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   const save = useMutation({
     mutationFn: () => {
       const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' || JSON_SETTINGS[channel.kind] ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
-      return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, config })
+      return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, duty, config })
     },
     onSuccess: onClose,
     onError: e => setError(e instanceof SyntaxError ? "Those settings aren't valid JSON." : e.message),
@@ -414,6 +417,7 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
           </select>
         </label>
         <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only</label>
+        <DutyEditor value={duty} onChange={setDuty} />
         <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings <span className="hint">Stored ones are kept otherwise, and never shown.</span></label>
         {replace && <label className="field">New settings <span className="hint">{help}</span><input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /></label>}
         <div className="form-actions">
@@ -425,6 +429,18 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   )
 }
 
+// Who hears new alerts right now, and a warning when nobody does.
+function OnCallNow({ channels }: { channels: Channel[] }) {
+  const live = channels.filter(c => c.enabled && !c.escalation_only)
+  const now = live.filter(c => !c.duty || c.on_duty_now)
+  if (!channels.some(c => c.duty)) return null
+  return (
+    <p className={now.length ? 'on-call-now' : 'on-call-now none'} role="status">
+      {now.length ? <>On call now: <strong>{now.map(c => c.name).join(', ')}</strong></> : 'Nobody is on call now: new alerts show in NOCOne but go to no channel.'}
+    </p>
+  )
+}
+
 export function Channels() {
   usePageTitle('Notifications')
   const queryClient = useQueryClient()
@@ -433,6 +449,7 @@ export function Channels() {
   const [name, setName] = useState('')
   const [minSeverity, setMinSeverity] = useState<Channel['min_severity']>('warning')
   const [escalationOnly, setEscalationOnly] = useState(false)
+  const [duty, setDuty] = useState<Duty | null>(null)
   const [template, setTemplate] = useState('')
   const [editing, setEditing] = useState<Channel | null>(null)
   const [url, setUrl] = useState('')
@@ -458,7 +475,7 @@ export function Channels() {
         : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
         : kind === 'pagerduty' ? { routing_key: botToken }
         : { url, secret: kind === 'webhook' ? signing : '' }
-      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, config: { ...config, template } })
+      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, duty, config: { ...config, template } })
     },
     onSuccess: () => {
       setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setJsonSettings(''); setError('')
@@ -471,7 +488,7 @@ export function Channels() {
     onSuccess: (_d, c) => { setNotice(`Test sent to ${c.name}.`); refresh() },
     onError: e => { setNotice(e.message); refresh() },
   })
-  const toggle = useMutation({ mutationFn: (c: Channel) => api.patch(`/channels/${c.id}`, { name: c.name, min_severity: c.min_severity, escalation_only: c.escalation_only, enabled: !c.enabled }), onSuccess: refresh })
+  const toggle = useMutation({ mutationFn: (c: Channel) => api.patch(`/channels/${c.id}`, { name: c.name, min_severity: c.min_severity, escalation_only: c.escalation_only, duty: c.duty, enabled: !c.enabled }), onSuccess: refresh })
   const remove = useMutation({
     mutationFn: (c: Channel) => api.delete(`/channels/${c.id}`),
     onSuccess: () => { setDeleting(null); refresh() },
@@ -485,10 +502,11 @@ export function Channels() {
           {channels.isPending && <p role="status" className="loading">Loading…</p>}
           {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
           {channels.data?.length === 0 && <p className="dim">No notification channels yet. Alerts appear in NOCOne but aren't sent anywhere.</p>}
+          {!!channels.data?.length && <OnCallNow channels={channels.data} />}
           {!!channels.data?.length && (
             <div className="tbl">
               <table>
-                <thead><tr><th>Name</th><th>Type</th><th>Sends to</th><th>Minimum</th><th>Status</th><th>Last sent</th><th /></tr></thead>
+                <thead><tr><th>Name</th><th>Type</th><th>Sends to</th><th>Minimum</th><th>On call</th><th>Status</th><th>Last sent</th><th /></tr></thead>
                 <tbody>
                   {channels.data.map(c => (
                     <tr key={c.id} className={c.enabled ? '' : 'muted-row'}>
@@ -496,6 +514,7 @@ export function Channels() {
                       <td className="nw">{KINDS[c.kind]}</td>
                       <td className="dim">{c.target}</td>
                       <td><Status kind={c.min_severity}>{LABEL[c.min_severity]}</Status></td>
+                      <td title={describeDuty(c.duty)}>{!c.duty ? <span className="dim">Always</span> : c.on_duty_now ? <Status kind="good">On call now</Status> : <Status kind="off">Off duty</Status>}</td>
                       <td>{!c.enabled ? <Status kind="off">Off</Status> : c.last_error ? <span title={c.last_error}><Status kind="serious">Failing</Status></span> : <Status kind="good">On</Status>}</td>
                       <td className="nw">{c.last_error ? <span className="dim">{c.last_error}</span> : ago(c.last_sent_at)}</td>
                       <td className="table-actions"><div className="actions">
@@ -555,6 +574,7 @@ export function Channels() {
               </select>
             </label>
             <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only <span className="hint">Only hears about alerts nobody acknowledged in time.</span></label>
+            <DutyEditor value={duty} onChange={setDuty} />
             <div className="form-actions"><button className="btn primary" disabled={create.isPending}>Add channel</button></div>
           </form>
         </Card>

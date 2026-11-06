@@ -538,6 +538,7 @@ type captured struct {
 	mu     sync.Mutex
 	bodies []string
 	sigs   []string
+	paths  []string
 	fail   int
 }
 
@@ -552,6 +553,7 @@ func (c *captured) handler(w http.ResponseWriter, r *http.Request) {
 	}
 	c.bodies = append(c.bodies, string(body))
 	c.sigs = append(c.sigs, r.Header.Get("X-NOCOne-Signature"))
+	c.paths = append(c.paths, r.URL.Path)
 }
 
 func TestNotificationsDeliverRetryAndHideSecrets(t *testing.T) {

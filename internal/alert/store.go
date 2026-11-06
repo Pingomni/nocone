@@ -123,6 +123,9 @@ type Channel struct {
 	EscalationOnly bool       `json:"escalation_only"`
 	LastError      string     `json:"last_error"`
 	LastSentAt     *time.Time `json:"last_sent_at"`
+	// Duty is when the channel is on call; nil means always. OnDutyNow says whether it is now.
+	Duty      *Duty `json:"duty"`
+	OnDutyNow bool  `json:"on_duty_now"`
 }
 
 // Store is the alert data layer for API requests. Every method is scoped to one tenant.
@@ -353,14 +356,14 @@ func (s *Store) Preview(ctx context.Context, tenantID string, r Rule) ([]string,
 func (s *Store) Channels(ctx context.Context, tenantID string) ([]Channel, error) {
 	out := []Channel{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, name, kind, target, min_severity, enabled, escalation_only, last_error, last_sent_at FROM notification_channels ORDER BY lower(name)`)
+		rows, err := tx.Query(ctx, `SELECT id::text, name, kind, target, min_severity, enabled, escalation_only, last_error, last_sent_at, duty, channel_on_duty(duty, now()) FROM notification_channels ORDER BY lower(name)`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var c Channel
-			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Target, &c.MinSeverity, &c.Enabled, &c.EscalationOnly, &c.LastError, &c.LastSentAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Target, &c.MinSeverity, &c.Enabled, &c.EscalationOnly, &c.LastError, &c.LastSentAt, &c.Duty, &c.OnDutyNow); err != nil {
 				return err
 			}
 			out = append(out, c)
@@ -377,7 +380,8 @@ type NewChannel struct {
 	MinSeverity string        `json:"min_severity"`
 	Config      ChannelConfig `json:"config"`
 	// EscalationOnly channels hear only about alerts nobody has acknowledged in time.
-	EscalationOnly bool `json:"escalation_only"`
+	EscalationOnly bool  `json:"escalation_only"`
+	Duty           *Duty `json:"duty"`
 }
 
 // ChannelUpdate is the input for editing a channel. A nil Config keeps the stored settings.
@@ -387,6 +391,8 @@ type ChannelUpdate struct {
 	Enabled        bool           `json:"enabled"`
 	EscalationOnly bool           `json:"escalation_only"`
 	Config         *ChannelConfig `json:"config"`
+	// Duty replaces the channel's hours; nil means always on duty.
+	Duty *Duty `json:"duty"`
 }
 
 // CreateChannel adds a channel with its settings encrypted.
@@ -404,7 +410,13 @@ func (s *Store) CreateChannel(ctx context.Context, user auth.User, ip string, c 
 	if err := c.Config.Validate(c.Kind); err != nil {
 		return auth.FormError(capitalize(err.Error()) + ".")
 	}
+	if err := c.Duty.check(); err != nil {
+		return err
+	}
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		if err := c.Duty.checkZone(ctx, tx); err != nil {
+			return err
+		}
 		var id string
 		if err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
 			return err
@@ -418,8 +430,8 @@ func (s *Store) CreateChannel(ctx context.Context, user auth.User, ip string, c 
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO notification_channels (id, tenant_id, name, kind, config, target, min_severity, escalation_only) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			id, user.TenantID, c.Name, c.Kind, sealed, c.Config.Target(c.Kind), c.MinSeverity, c.EscalationOnly)
+			INSERT INTO notification_channels (id, tenant_id, name, kind, config, target, min_severity, escalation_only, duty) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			id, user.TenantID, c.Name, c.Kind, sealed, c.Config.Target(c.Kind), c.MinSeverity, c.EscalationOnly, c.Duty)
 		if err != nil {
 			return err
 		}
@@ -436,7 +448,13 @@ func (s *Store) UpdateChannel(ctx context.Context, user auth.User, ip, id string
 	if _, ok := severityRank[u.MinSeverity]; !ok {
 		return auth.FormError("Choose a minimum severity.")
 	}
+	if err := u.Duty.check(); err != nil {
+		return err
+	}
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		if err := u.Duty.checkZone(ctx, tx); err != nil {
+			return err
+		}
 		var kind string
 		err := tx.QueryRow(ctx, `SELECT kind FROM notification_channels WHERE id = $1`, id).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -461,13 +479,13 @@ func (s *Store) UpdateChannel(ctx context.Context, user auth.User, ip, id string
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE notification_channels SET name = $2, min_severity = $3, enabled = $4, escalation_only = $5 WHERE id = $1`,
-			id, u.Name, u.MinSeverity, u.Enabled, u.EscalationOnly)
+		_, err = tx.Exec(ctx, `UPDATE notification_channels SET name = $2, min_severity = $3, enabled = $4, escalation_only = $5, duty = $6 WHERE id = $1`,
+			id, u.Name, u.MinSeverity, u.Enabled, u.EscalationOnly, u.Duty)
 		if err != nil {
 			return err
 		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "channel.update", u.Name, ip,
-			map[string]any{"enabled": u.Enabled, "min_severity": u.MinSeverity, "escalation_only": u.EscalationOnly, "settings_changed": u.Config != nil})
+			map[string]any{"enabled": u.Enabled, "min_severity": u.MinSeverity, "escalation_only": u.EscalationOnly, "settings_changed": u.Config != nil, "on_call_hours": u.Duty != nil})
 	})
 }
 
