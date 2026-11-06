@@ -150,3 +150,9 @@ Each poll counts a PPPoE (or L2TP, PPTP, SSTP) concentrator's session interfaces
     extend nocone-versions /usr/local/lib/nocone/nocone-versions
 
 Finding versions takes several seconds, longer than snmpd should keep a poll waiting, so the script answers from a cache in `/var/lib/snmp/nocone-versions.cache` and refreshes it in the background once an hour. The first answer after installing is empty; versions appear at the next reading, read every ten minutes. They show on the server's Apps tab, and for every server together under Devices, Inventory.
+
+## Network summary report
+
+Reports opens on Summary: devices monitored and answering now, average availability, problems found and alerts raised by severity, configuration changes, the five least available devices, the ten worst problems, and ports forecast to pass 70% use within 30 days. "Print or save as PDF" lays it out for paper. As CSV it has three columns: Section, What, Value.
+
+Any report can be sent on a schedule (daily, weekly or monthly) to an email or Telegram channel. Email gets the CSV attached. Telegram gets a message, the summary itself for the summary report, followed by the CSV as a file.

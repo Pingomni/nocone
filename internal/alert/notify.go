@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -475,20 +476,76 @@ func truncateError(s string) string {
 	return s
 }
 
-// EmailChannel reads an email channel's settings, for sending something other than an alert.
-func (s *Store) EmailChannel(ctx context.Context, tenantID, id string) (ChannelConfig, error) {
+// ErrNotReportChannel means a channel can't carry a report: only email and Telegram can.
+var ErrNotReportChannel = errors.New("reports go to an email or Telegram channel")
+
+// ReportChannel reads a channel that can carry a report, which is an email or Telegram channel.
+func (s *Store) ReportChannel(ctx context.Context, tenantID, id string) (string, ChannelConfig, error) {
 	var kind string
 	var sealed []byte
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT kind, config FROM notification_channels WHERE id = $1`, id).Scan(&kind, &sealed)
 	})
 	if err != nil {
-		return ChannelConfig{}, err
+		return "", ChannelConfig{}, err
 	}
-	if kind != "email" {
-		return ChannelConfig{}, errors.New("that channel isn't an email channel")
+	if kind != "email" && kind != "telegram" {
+		return "", ChannelConfig{}, ErrNotReportChannel
 	}
-	return openChannelConfig(s.box, sealed, id)
+	cfg, err := openChannelConfig(s.box, sealed, id)
+	return kind, cfg, err
+}
+
+// SendReport delivers a report: by email with the file attached, or to Telegram as a message
+// followed by the file.
+func (s *Store) SendReport(ctx context.Context, tenantID, channelID, subject, body, filename string, content []byte) error {
+	kind, cfg, err := s.ReportChannel(ctx, tenantID, channelID)
+	if err != nil {
+		return fmt.Errorf("read channel: %w", err)
+	}
+	if kind == "email" {
+		return SendReport(ctx, cfg, subject, body, filename, content)
+	}
+	return s.sender.TelegramReport(ctx, cfg, body, filename, content)
+}
+
+// Sender is what delivers this store's messages, so that tests can point it elsewhere.
+func (s *Store) Sender() *Sender { return s.sender }
+
+// telegramLimit is the most text one Telegram message holds.
+const telegramLimit = 4096
+
+// TelegramReport sends a message, then the file, to a Telegram chat.
+func (s *Sender) TelegramReport(ctx context.Context, cfg ChannelConfig, text, filename string, content []byte) error {
+	if len([]rune(text)) > telegramLimit {
+		text = string([]rune(text)[:telegramLimit-20]) + "\n… (more in the file)"
+	}
+	body, err := json.Marshal(map[string]string{"chat_id": cfg.ChatID, "text": text})
+	if err != nil {
+		return err
+	}
+	if err := s.post(ctx, s.TelegramAPI+"/bot"+cfg.BotToken+"/sendMessage", body, nil); err != nil {
+		return err
+	}
+	if len(content) == 0 {
+		return nil
+	}
+	var form bytes.Buffer
+	w := multipart.NewWriter(&form)
+	if err := w.WriteField("chat_id", cfg.ChatID); err != nil {
+		return err
+	}
+	part, err := w.CreateFormFile("document", filename)
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(content); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return s.post(ctx, s.TelegramAPI+"/bot"+cfg.BotToken+"/sendDocument", form.Bytes(), map[string]string{"Content-Type": w.FormDataContentType()})
 }
 
 func openChannelConfig(box *secret.Box, sealed []byte, channelID string) (ChannelConfig, error) {

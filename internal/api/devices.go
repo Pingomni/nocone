@@ -52,6 +52,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/maintenance-windows", s.handleListWindows)
 	r.With(requirePermission(auth.PermMaintenance), requireUnscoped).Post("/maintenance-windows", s.handleCreateWindow)
 	r.With(requirePermission(auth.PermMaintenance), requireUnscoped, validParam("windowID")).Delete("/maintenance-windows/{windowID}", s.handleDeleteWindow)
+	r.Get("/reports/summary", s.handleReport("summary"))
 	r.Get("/reports/availability", s.handleReport("availability"))
 	r.Get("/reports/downtime", s.handleDowntimeCalendar)
 	r.Get("/reports/capacity", s.handleReport("capacity"))

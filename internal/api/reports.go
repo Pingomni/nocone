@@ -95,6 +95,8 @@ func (s *Server) buildReport(ctx context.Context, user auth.User, name string, d
 		return s.capacityReport(ctx, user, days)
 	case "billing":
 		return s.billingReport(ctx, user, days)
+	case "summary":
+		return s.summaryReport(ctx, user, days)
 	}
 	return reportTable{}, fmt.Errorf("unknown report %q", name)
 }

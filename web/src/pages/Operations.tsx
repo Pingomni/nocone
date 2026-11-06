@@ -189,17 +189,38 @@ export function Services({ canWrite }: { canWrite: boolean }) {
 }
 
 const REPORTS = {
+  summary: { label: 'Summary', note: 'How the network did: availability, problems, alerts, changes, and ports filling up. Print it, or send it each week.' },
   availability: { label: 'Availability', note: 'How much of the time each device answered. Downtime is an estimate from poll results.' },
   capacity: { label: 'Capacity forecast', note: 'A straight line through 14 days of hourly peaks, projected ahead. A rough estimate, so use it to decide what to look at.' },
   billing: { label: 'Traffic billing', note: '95th percentile from 5-minute rates, as transit is commonly billed.' },
 } as const
 
-// Mails a report to an email channel on a schedule. Administrators only, since channels are.
+// The summary, a section at a time, for reading or printing rather than sorting.
+function SummaryView({ rows, days }: { rows: string[][]; days: string }) {
+  const sections = new Map<string, string[][]>()
+  for (const row of rows) sections.set(row[0], [...(sections.get(row[0]) ?? []), row])
+  const [today] = useState(() => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))
+  return (
+    <div className="summary">
+      <p className="summary-when">Network summary, the last {days} days to {today}</p>
+      {[...sections].map(([section, items]) => (
+        <section key={section} className="summary-section">
+          <h3>{section}</h3>
+          <dl>
+            {items.map((row, i) => <div key={i}><dt>{row[1]}</dt><dd>{row[2]}</dd></div>)}
+          </dl>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+// Sends a report on a schedule, by email or to Telegram. Administrators only, since channels are.
 function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: string }) {
   const queryClient = useQueryClient()
   const schedules = useQuery({ queryKey: ['report-schedules'], queryFn: () => api.get<ReportSchedule[]>('/report-schedules') })
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<Channel[]>('/channels') })
-  const email = channels.data?.filter(c => c.kind === 'email') ?? []
+  const email = channels.data?.filter(c => c.kind === 'email' || c.kind === 'telegram') ?? []
   const [frequency, setFrequency] = useState('weekly')
   const [channel, setChannel] = useState('')
   const [error, setError] = useState('')
@@ -211,9 +232,9 @@ function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: str
   })
   const remove = useMutation({ mutationFn: (s: ReportSchedule) => api.delete(`/report-schedules/${s.id}`), onSuccess: refresh, onError: e => setError(e.message) })
   return (
-    <Card className="print-hide" title="Send by email" note="Sent as a CSV file to an email notification channel.">
+    <Card className="print-hide" title="Send on a schedule" note={kind === 'summary' ? 'Telegram gets the summary as a message with the CSV file after it; email gets it as the message with the file attached.' : 'Sent as a CSV file to an email or Telegram channel.'}>
       {error && <div className="flash" role="alert">{error}</div>}
-      {channels.data && email.length === 0 && <p className="dim">Add an email channel under Alerts first.</p>}
+      {channels.data && email.length === 0 && <p className="dim">Add an email or Telegram channel under Alerts first.</p>}
       {!!schedules.data?.length && (
         <div className="tbl"><table>
           <thead><tr><th>Report</th><th>How often</th><th className="num">Period</th><th className="num">Next</th><th>Last result</th><th /></tr></thead>
@@ -232,7 +253,7 @@ function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: str
       {email.length > 0 && (
         <form className="row" style={{ marginTop: 12 }} onSubmit={e => { e.preventDefault(); add.mutate() }}>
           <label className="field">How often<select className="input" value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
-          <label className="field">Send to<select className="input" value={channel} onChange={e => setChannel(e.target.value)}>{email.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="field">Send to<select className="input" value={channel} onChange={e => setChannel(e.target.value)}>{email.map(c => <option key={c.id} value={c.id}>{c.name} ({c.kind === 'telegram' ? 'Telegram' : 'email'})</option>)}</select></label>
           <div className="form-actions"><button className="btn" disabled={add.isPending}>Schedule {REPORTS[kind].label.toLowerCase()}</button></div>
         </form>
       )}
@@ -242,7 +263,7 @@ function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: str
 
 export function Reports({ isAdmin }: { isAdmin: boolean }) {
   usePageTitle('Reports')
-  const [kind, setKind] = useState<keyof typeof REPORTS>('availability')
+  const [kind, setKind] = useState<keyof typeof REPORTS>('summary')
   const [days, setDays] = useState('30')
   const report = useQuery({ queryKey: ['report', kind, days], queryFn: () => api.get<{ columns: string[]; rows: string[][] }>(`/reports/${kind}?days=${days}`) })
   return (
@@ -263,8 +284,9 @@ export function Reports({ isAdmin }: { isAdmin: boolean }) {
         {report.isPending && <p role="status">Building the report…</p>}
         {report.isError && <div className="notice" role="alert">{report.error.message}</div>}
         {report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
+        {kind === 'summary' && !!report.data?.rows.length && <SummaryView rows={report.data.rows} days={days} />}
         {kind === 'availability' && !!report.data?.rows.length && <DowntimeChart rows={report.data.rows} days={Number(days)} />}
-        {!!report.data?.rows.length && (
+        {kind !== 'summary' && !!report.data?.rows.length && (
           <div className="tbl"><table>
             <thead><tr>{report.data.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
             <tbody>{report.data.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={/^-?[0-9.]+$/.test(cell) ? 'num' : ''}>{cell}</td>)}</tr>)}</tbody>

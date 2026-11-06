@@ -12,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
 )
@@ -74,7 +73,7 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !uuidPattern.MatchString(req.ChannelID) {
-		writeError(w, http.StatusBadRequest, "Choose an email channel.")
+		writeError(w, http.StatusBadRequest, "Choose an email or Telegram channel.")
 		return
 	}
 	if req.Days < 1 || req.Days > 400 {
@@ -85,14 +84,14 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Choose how often to send it.")
 		return
 	}
-	if req.Report != "availability" && req.Report != "capacity" && req.Report != "billing" {
+	if req.Report != "summary" && req.Report != "availability" && req.Report != "capacity" && req.Report != "billing" {
 		writeError(w, http.StatusBadRequest, "Choose a report.")
 		return
 	}
 	user := userFrom(r.Context())
 	// This also proves that the channel is in this tenant, and is one that can carry a file.
-	if _, err := s.alerts.EmailChannel(r.Context(), user.TenantID, req.ChannelID); err != nil {
-		writeError(w, http.StatusBadRequest, "Choose an email channel.")
+	if _, _, err := s.alerts.ReportChannel(r.Context(), user.TenantID, req.ChannelID); err != nil {
+		writeError(w, http.StatusBadRequest, "Choose an email or Telegram channel.")
 		return
 	}
 	err := db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
@@ -202,10 +201,6 @@ func truncateMessage(s string) string {
 }
 
 func (s *Server) sendScheduled(ctx context.Context, d dueSchedule, now time.Time) error {
-	cfg, err := s.alerts.EmailChannel(ctx, d.tenantID, d.ChannelID)
-	if err != nil {
-		return fmt.Errorf("read channel: %w", err)
-	}
 	table, err := s.buildReport(ctx, auth.User{TenantID: d.tenantID}, d.Report, d.Days)
 	if err != nil {
 		return err
@@ -215,6 +210,11 @@ func (s *Server) sendScheduled(ctx context.Context, d dueSchedule, now time.Time
 		return err
 	}
 	date := now.UTC().Format("2006-01-02")
-	return alert.SendReport(ctx, cfg, fmt.Sprintf("NOCOne %s report, %s", d.Report, date),
-		fmt.Sprintf("Your %s report for the last %d days is attached.\n", d.Report, d.Days), fmt.Sprintf("nocone-%s-%s.csv", d.Report, date), csvData.Bytes())
+	subject := fmt.Sprintf("NOCOne %s report, %s", d.Report, date)
+	body := fmt.Sprintf("Your %s report for the last %d days is attached.\n", d.Report, d.Days)
+	if d.Report == "summary" {
+		subject = fmt.Sprintf("NOCOne network summary, last %d days to %s", d.Days, date)
+		body = summaryText(table, subject)
+	}
+	return s.alerts.SendReport(ctx, d.tenantID, d.ChannelID, subject, body, fmt.Sprintf("nocone-%s-%s.csv", d.Report, date), csvData.Bytes())
 }

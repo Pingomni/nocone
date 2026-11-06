@@ -245,6 +245,8 @@ paths:
     post: {summary: "An agent's report for its device. Needs a token allowed to report", responses: {'204': {description: Success}}}
   /audit/export:
     get: {summary: "Download the audit log (administrators)", responses: {'200': {description: Success}}}
+  /reports/summary:
+    get: {summary: "Network summary for a period: availability, problems, alerts, changes and ports filling up. Use format=csv for a file", responses: {'200': {description: Success}}}
   /reports/availability:
     get: {summary: "Availability report. Use format=csv for a file", responses: {'200': {description: Success}}}
   /reports/capacity:

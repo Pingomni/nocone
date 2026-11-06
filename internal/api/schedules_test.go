@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -157,6 +159,69 @@ func TestScheduledReportIsSentOnceAndOnlyToItsTenant(t *testing.T) {
 	}
 	_, list := call(t, http.MethodGet, base+"/report-schedules", "", admin)
 	if !strings.Contains(list, `"last_error":""`) || !strings.Contains(list, `"last_run_at":"`) {
+		t.Fatalf("list %s", list)
+	}
+}
+
+func TestSummaryReportGoesToTelegram(t *testing.T) {
+	var server *Server
+	srv := testServerWith(t, func(s *Server, _ *pgxpool.Pool) { server = s })
+	ctx := context.Background()
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	type sent struct{ path, contentType, body string }
+	got := make(chan sent, 4)
+	telegram := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got <- sent{r.URL.Path, r.Header.Get("Content-Type"), string(body)}
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	t.Cleanup(telegram.Close)
+	server.alerts.Sender().TelegramAPI = telegram.URL
+
+	// The summary itself.
+	status, body := call(t, http.MethodGet, base+"/reports/summary?days=7", "", admin)
+	if status != http.StatusOK || !strings.Contains(body, `"Section","What","Value"`) || !strings.Contains(body, `"Devices monitored"`) || !strings.Contains(body, `"Alerts raised"`) {
+		t.Fatalf("summary %d %s", status, body)
+	}
+
+	status, body = call(t, http.MethodPost, base+"/channels", `{"name":"Team chat","kind":"telegram","min_severity":"warning","config":{"bot_token":"123:abc","chat_id":"42"}}`, admin)
+	if status/100 != 2 {
+		t.Fatalf("channel %d %s", status, body)
+	}
+	_, list := call(t, http.MethodGet, base+"/channels", "", admin)
+	channel := regexp.MustCompile(`"id":"([0-9a-f-]+)"[^}]*"name":"Team chat"`).FindStringSubmatch(list)
+	if channel == nil {
+		t.Fatalf("no channel in %s", list)
+	}
+	if status, body := call(t, http.MethodPost, base+"/report-schedules", fmt.Sprintf(`{"report":"summary","days":7,"frequency":"weekly","channel_id":%q}`, channel[1]), admin); status != http.StatusCreated {
+		t.Fatalf("schedule %d %s", status, body)
+	}
+	if err := server.SendDueReports(ctx, time.Now().AddDate(0, 0, 8)); err != nil {
+		t.Fatal(err)
+	}
+	var message, document sent
+	for range 2 {
+		select {
+		case s := <-got:
+			if strings.HasSuffix(s.path, "/sendMessage") {
+				message = s
+			} else {
+				document = s
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was sent")
+		}
+	}
+	if message.path != "/bot123:abc/sendMessage" || !strings.Contains(message.body, `"chat_id":"42"`) || !strings.Contains(message.body, "NOCOne network summary, last 7 days") || !strings.Contains(message.body, "• Devices monitored: ") {
+		t.Fatalf("message %+v", message)
+	}
+	if document.path != "/bot123:abc/sendDocument" || !strings.HasPrefix(document.contentType, "multipart/form-data") ||
+		!regexp.MustCompile(`filename="nocone-summary-\d{4}-\d{2}-\d{2}\.csv"`).MatchString(document.body) || !strings.Contains(document.body, "Section,What,Value") {
+		t.Fatalf("document %+v", document)
+	}
+	_, list = call(t, http.MethodGet, base+"/report-schedules", "", admin)
+	if !strings.Contains(list, `"last_error":""`) {
 		t.Fatalf("list %s", list)
 	}
 }
