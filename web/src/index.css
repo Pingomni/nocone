@@ -1,5 +1,5 @@
-:root{color-scheme:light;--page:#F6F9FC;--surface:#FFFFFF;--raise:#ECF1F9;--ink:#1D2A3E;--ink2:#516381;--muted:#5A6E8C;--axis:#5F7392;--grid:#E3E8F2;--base:#CAD3E2;--ring:#E3E8F2;--up:#007A53;--series-1:#008F8A;--series-2:#D0651B;--series-3:#6B4BC8;--series-4:#8F7A00;--series-5:#C2357F;--track:#E3E8F2;--accent:#0B64DD;--accent-wash:#E8F1FF;--neutral:#CAD3E2;--good:#008A5E;--warning:#FACB3D;--serious:#D97706;--critical:#C61E25;--accent-solid:#0B64DD;--accent-solid-hover:#0A55BC;--accent-ring:rgba(11,100,221,.25);--danger:#A71627;--danger-bg:#FFECEC;--danger-line:#F6B8B5;--header:#FFFFFF;--nav:#FFFFFF;--nav-hover:#ECF1F9;--shadow:0 1px 2px rgba(7,16,31,.06),0 4px 12px rgba(7,16,31,.06)}
-:root[data-theme="dark"]{color-scheme:dark;--page:#07101F;--surface:#111C2C;--raise:#1B2940;--ink:#E7ECF4;--ink2:#B4C1D5;--muted:#98A8C3;--axis:#98A8C3;--grid:#26354B;--base:#3B4C66;--ring:#26354B;--up:#24C292;--series-1:#0E9F9A;--series-2:#D4752B;--series-3:#9478E6;--series-4:#A98E10;--series-5:#D95CA2;--track:#26354B;--accent:#61A2FF;--accent-wash:rgba(97,162,255,.15);--neutral:#3B4C66;--good:#24C292;--warning:#FACB3D;--serious:#E8912D;--critical:#F6726A;--accent-solid:#1750BA;--accent-solid-hover:#1D5FD6;--accent-ring:rgba(97,162,255,.35);--danger:#F6726A;--danger-bg:rgba(246,114,106,.13);--danger-line:rgba(246,114,106,.4);--header:#111C2C;--nav:#111C2C;--nav-hover:#1B2940;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.35)}
+:root{color-scheme:light;--page:#F3F4F6;--surface:#FFFFFF;--raise:#F2F6FC;--ink:#1D2530;--ink2:#525D6B;--muted:#646E7C;--axis:#646E7C;--grid:#E3E6EB;--base:#CDD3DB;--ring:#E3E6EB;--up:#007A53;--series-1:#008F8A;--series-2:#D0651B;--series-3:#6B4BC8;--series-4:#8F7A00;--series-5:#C2357F;--track:#E3E6EB;--accent:#0D7F78;--accent-wash:#E6F6F4;--neutral:#CDD3DB;--good:#008A5E;--warning:#FACB3D;--serious:#D97706;--critical:#C61E25;--accent-solid:#0D7F78;--accent-solid-hover:#0A6A64;--accent-ring:rgba(13,127,120,.28);--danger:#B42318;--danger-bg:#FDECEB;--danger-line:#F3C3BE;--header:#FFFFFF;--nav:#FFFFFF;--nav-hover:#F2F6FC;--shadow:0 1px 2px rgba(15,20,26,.06),0 4px 12px rgba(15,20,26,.06)}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0F1318;--surface:#171C23;--raise:#212833;--ink:#EEF1F5;--ink2:#A3ADBB;--muted:#848F9E;--axis:#848F9E;--grid:#2A313B;--base:#3A4350;--ring:#2A313B;--up:#24C292;--series-1:#0E9F9A;--series-2:#D4752B;--series-3:#9478E6;--series-4:#A98E10;--series-5:#D95CA2;--track:#2A313B;--accent:#2DD4BF;--accent-wash:rgba(45,212,191,.14);--neutral:#3A4350;--good:#24C292;--warning:#FACB3D;--serious:#E8912D;--critical:#F6726A;--accent-solid:#0F766E;--accent-solid-hover:#0D8A80;--accent-ring:rgba(45,212,191,.35);--danger:#F28B82;--danger-bg:rgba(242,139,130,.12);--danger-line:rgba(242,139,130,.36);--header:#171C23;--nav:#171C23;--nav-hover:#212833;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.35)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,Roboto,"Helvetica Neue",Arial,sans-serif}
 button,select{font:inherit;color:inherit}
@@ -1653,9 +1653,9 @@ td.actions .btn+.btn{margin-left:6px}
 .table-view-add .input{flex:1;min-width:0}
 .display-sample{margin:0;font-size:12.5px}
 /* Sign in: the Pulse mark at the scale of the room, the line ending where the form begins */
-:root{--trace:#AEBBD0}
-:root[data-theme="dark"]{--trace:#40536F}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--trace:#40536F}}
+:root{--trace:#C3CBD4}
+:root[data-theme="dark"]{--trace:#3A4350}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--trace:#3A4350}}
 .signin{min-height:100dvh;display:grid;grid-template-columns:minmax(0,600px) minmax(0,380px);justify-content:center;align-items:center;padding:32px 24px 9vh;background:var(--page);overflow:hidden}
 /* Above the card, so the node sits on its edge like a plug. */
 .signin-trace{width:100%;height:320px;overflow:visible;display:block;position:relative;z-index:1;pointer-events:none}

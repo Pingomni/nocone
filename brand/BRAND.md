@@ -10,7 +10,7 @@
 |---|---|
 | Spelling | `NOCOne`, one word, with NOC in capitals |
 | Spoken | "N-O-C One" or "knock one" |
-| In logos | NOC in the ink color and One in blue, so it can't be read as "no cone" |
+| In logos | NOC in the ink color and One in teal, so it can't be read as "no cone" |
 | Tagline (proposal) | "Many devices, one view." |
 
 ### How it differs from PingOmni Monitor
@@ -30,7 +30,7 @@
 
 | File | Use |
 |---|---|
-| `nocone-icon.svg`, `.png` | Product header, favicon, app icon: the Pulse mark on a blue tile |
+| `nocone-icon.svg`, `.png` | Product header, favicon, app icon: the Pulse mark on a teal tile |
 | `nocone-logo-light-bg.svg`, `.png` | Website and documents on light backgrounds |
 | `nocone-logo-dark-bg.svg`, `.png` | Dark backgrounds |
 | `nocone-mark.svg` | Menus; follows the visitor's light or dark setting |
@@ -39,7 +39,10 @@
 
 **Changed on 2026-11-06 at the owner's request:** the teal Converge logo didn't fit the app, which is
 blue. The new logo is called Pulse: a heartbeat line runs through the O of One and ends in a node, so it
-reads as a network being watched, in one view. It's drawn in the app's own blue.
+reads as a network being watched, in one view.
+
+**Changed again on 2026-11-06 at the owner's request:** NOCOne is the same brand as pingomni.com, so the
+whole app and the Pulse logo now use the PingOmni teal and neutrals below instead of blue.
 
 Construction: 64-unit grid, stroke width 5, round ends. The ring is r=19 at 30–35% opacity, the
 pulse is `M6 33H19L25 22L33 44L39 33H50`, and the node is r=4.5 at x=55, y=33. Don't use a letter
@@ -48,13 +51,14 @@ outlined from Liberation Sans Bold, so no font is needed to view it.
 
 | Logo color | Light | Dark |
 |---|---|---|
-| Tile, node, "One" | `#0B64DD` | `#61A2FF` |
-| Node on the blue tile | `#9CC8FF` | `#9CC8FF` |
-| Mark and "NOC" | `#1D2A3E` | `#E7ECF4` |
+| Tile | `#0D7F78` to `#155E75` | same |
+| Node, "One" | `#0D7F78` | `#2DD4BF` |
+| Node on the teal tile | `#5EEAD4` | `#5EEAD4` |
+| Mark and "NOC" | `#1D2530` | `#EEF1F5` |
 
 ## PingOmni family colors
 
-The app itself uses the blue above; these are the family colors, kept for the website and other products. Taken from the RadiusOne live demo and the PingOmni site on 2026-11-02. They match `dnsone-brand-colors.txt`.
+The app uses these, as do the website and the other products. Taken from the RadiusOne live demo and the PingOmni site on 2026-11-02. They match `dnsone-brand-colors.txt`.
 
 | Role | Light | Dark |
 |---|---|---|
