@@ -56,6 +56,13 @@ paths:
     get: {summary: Users let into tenants other than their own (platform administrators), responses: {'200': {description: OK}}}
     post: {summary: "Let a user into another tenant with a role there, or change that role (platform administrators)", responses: {'204': {description: Granted}}}
   /platform/tenant-access/{userID}/{tenantID}: {delete: {summary: "Take that access away; their sessions there go back to their own tenant (platform administrators)", parameters: [{name: userID, in: path, required: true, schema: {type: string, format: uuid}}, {name: tenantID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Revoked}}}}
+  /device-fields:
+    get: {summary: "This tenant's own device fields (text, number, date, choice or link), with how many devices have a value", responses: {'200': {description: OK}}}
+    post: {summary: Add a device field (administrators), responses: {'201': {description: Added}}}
+  /device-fields/{fieldID}:
+    put: {summary: Change a device field (administrators), parameters: [{name: fieldID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: Delete a device field and its values (administrators), parameters: [{name: fieldID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
+  /devices/{id}/fields: {put: {summary: "Set some of a device's field values, as {field id: value}; an empty value clears it", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Saved}}}}
   /setup-rules:
     get: {summary: "Rules that finish setting up a device after its first poll: poll interval, upstream device, notes, maintenance", responses: {'200': {description: OK}}}
     post: {summary: "Add a setup rule, with device-group conditions; existing=true also applies it to the devices there are now", responses: {'201': {description: Added}}}

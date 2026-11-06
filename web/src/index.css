@@ -1612,3 +1612,9 @@ td.actions .btn+.btn{margin-left:6px}
 .menu-tenant-role{font-size:11.5px;color:var(--muted)}
 .tenant-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12.5px;font-weight:600;background:var(--accent-wash);color:var(--accent);border:1px solid var(--accent);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:700px){.tenant-chip{max-width:140px}}
+/* Device fields */
+.field-list{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:6px 16px;margin:0;font-size:13px}
+.field-list div{display:contents}
+.field-list dt{color:var(--ink2)}
+.field-list dd{margin:0;overflow-wrap:anywhere}
+.field-form{display:grid;gap:10px}

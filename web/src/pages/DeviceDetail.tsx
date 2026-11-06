@@ -10,6 +10,7 @@ import { VendorLogo } from '../components/VendorLogo'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable } from '../device/AttrTable'
 import { DataTab } from '../device/DataTab'
+import { DeviceFields } from '../device/DeviceFields'
 import { DeviceNotes } from '../device/DeviceNotes'
 import { Subnav, useSubsection } from '../device/Subnav'
 import { LogViewer } from '../components/LogViewer'
@@ -255,6 +256,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         <div className="device-layout">
           <div className="device-col">
             <Facts d={d} />
+            <DeviceFields deviceId={id} values={d.custom ?? {}} canWrite={canWrite} isAdmin={isAdmin} />
             <DeviceNotes deviceId={id} canWrite={canWrite} />
             {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
             {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}

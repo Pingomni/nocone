@@ -6,14 +6,16 @@ import { RuleEditor } from '../components/RuleEditor'
 import { NEW_RULE, RULE_FIELDS, RULE_OPS, rulesReady } from '../lib/rules'
 import { api } from '../lib/api'
 import { count } from '../lib/format'
-import { deviceName, type Device, type DeviceGroup, type GroupRule } from '../lib/types'
+import { deviceName, type Device, type DeviceField, type DeviceGroup, type GroupRule } from '../lib/types'
 
 const FIELD_LABEL = Object.fromEntries(RULE_FIELDS)
 const OP_LABEL = Object.fromEntries(RULE_OPS)
 
-/** "Name starts with igw-, and Location contains Kukes", for the list of groups. */
-export function describeRules(rules: GroupRule[], matchAny: boolean) {
-  return rules.map(r => `${FIELD_LABEL[r.field] ?? r.field} ${OP_LABEL[r.op] ?? r.op} ${r.value}`).join(matchAny ? ', or ' : ', and ')
+/** "Name starts with igw-, and Location contains Kukes", for the list of groups. Fields of the
+ * tenant's own are named from fieldNames. */
+export function describeRules(rules: GroupRule[], matchAny: boolean, fieldNames: Record<string, string> = {}) {
+  const name = (field: string) => FIELD_LABEL[field] ?? (field.startsWith('field:') ? fieldNames[field.slice(6)] ?? 'A removed field' : field)
+  return rules.map(r => `${name(r.field)} ${OP_LABEL[r.op] ?? r.op} ${r.value}`).join(matchAny ? ', or ' : ', and ')
 }
 
 // The devices the rules pick right now, asked for a moment after the last change.
@@ -102,6 +104,8 @@ export function Groups() {
   usePageTitle('Device groups')
   const queryClient = useQueryClient()
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<DeviceGroup[]>('/groups') })
+  const fieldList = useQuery({ queryKey: ['device-fields'], queryFn: () => api.get<DeviceField[]>('/device-fields') })
+  const fieldNames = Object.fromEntries((fieldList.data ?? []).map(f => [f.id, f.name]))
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices') })
   const [editing, setEditing] = useState<DeviceGroup | 'new' | null>(null)
   const [deleting, setDeleting] = useState<DeviceGroup | null>(null)
@@ -122,7 +126,7 @@ export function Groups() {
               <tbody>{groups.data.map(g => (
                 <tr key={g.id}>
                   <td><strong>{g.name}</strong></td>
-                  <td>{g.rules.length ? <span title="Kept up to date by its rules"><ListFilter size={13} aria-hidden="true" /> {describeRules(g.rules, g.match_any)}</span> : <span className="dim">By hand</span>}</td>
+                  <td>{g.rules.length ? <span title="Kept up to date by its rules"><ListFilter size={13} aria-hidden="true" /> {describeRules(g.rules, g.match_any, fieldNames)}</span> : <span className="dim">By hand</span>}</td>
                   <td className="num">{count(g.devices.length)}</td>
                   <td className="num"><div className="actions" style={{ justifyContent: 'flex-end' }}>
                     <button className="btn small" onClick={() => setEditing(g)}>Edit</button>

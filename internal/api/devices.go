@@ -97,6 +97,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.Get("/notes", s.handleDeviceNotes)
 		r.With(requirePermission(auth.PermDevicesManage)).Put("/notes", s.handleSaveDeviceNotes)
+		r.With(requirePermission(auth.PermDevicesManage)).Put("/fields", s.handleSetDeviceFields)
 		r.With(requirePermission(auth.PermDevicesManage)).Patch("/", s.handleUpdateDevice)
 		r.With(requirePermission(auth.PermDevicesPoll)).Post("/poll", s.handlePollNow)
 		r.With(requirePermission(auth.PermAgentReport)).Post("/agent", s.handleAgentReport)

@@ -1,10 +1,13 @@
 import { Plus, X } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../lib/api'
 import { NEW_RULE, RULE_FIELDS, RULE_OPS } from '../lib/rules'
-import type { GroupRule } from '../lib/types'
+import type { DeviceField, GroupRule } from '../lib/types'
 
 /** Conditions on devices, as device groups and setup rules use them. */
 export function RuleEditor({ rules, matchAny, onRules, onMatchAny }: { rules: GroupRule[]; matchAny: boolean; onRules: (r: GroupRule[]) => void; onMatchAny: (any: boolean) => void }) {
   const setRule = (i: number, patch: Partial<GroupRule>) => onRules(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const fields = useQuery({ queryKey: ['device-fields'], queryFn: () => api.get<DeviceField[]>('/device-fields') })
   return (
     <>
       <label className="group-match">Devices must match
@@ -16,6 +19,7 @@ export function RuleEditor({ rules, matchAny, onRules, onMatchAny }: { rules: Gr
         <div className="group-rule" key={i}>
           <select className="input" aria-label={`Rule ${i + 1}: what it looks at`} value={r.field} onChange={e => setRule(i, { field: e.target.value })}>
             {RULE_FIELDS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {!!fields.data?.length && <optgroup label="Your fields">{fields.data.map(f => <option key={f.id} value={`field:${f.id}`}>{f.name}</option>)}</optgroup>}
           </select>
           <select className="input" aria-label={`Rule ${i + 1}: how it compares`} value={r.op} onChange={e => setRule(i, e.target.value === 'in_subnet' ? { op: e.target.value, field: 'host' } : { op: e.target.value })}>
             {RULE_OPS.filter(([key]) => key !== 'in_subnet' || r.field === 'host').map(([key, label]) => <option key={key} value={key}>{label}</option>)}

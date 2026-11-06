@@ -6,7 +6,8 @@ import { DataTable } from '../components/DataTable'
 import { DeviceStatus, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count, duration } from '../lib/format'
-import { deviceName, type Device } from '../lib/types'
+import { deviceName, type Device, type DeviceField } from '../lib/types'
+import { FieldValue } from '../device/DeviceFields'
 
 const STATUS_FILTER: Record<string, { label: string; match: (s: Device['status']) => boolean }> = {
   up: { label: 'Up', match: s => s === 'up' },
@@ -17,6 +18,7 @@ const STATUS_FILTER: Record<string, { label: string; match: (s: Device['status']
 export function Devices({ canWrite }: { canWrite: boolean }) {
   usePageTitle('Devices')
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), refetchInterval: 15_000 })
+  const fields = useQuery({ queryKey: ['device-fields'], queryFn: () => api.get<DeviceField[]>('/device-fields') })
   // The overview's rings link here with a status, so a click shows just those devices.
   const [params, setParams] = useSearchParams()
   const status = STATUS_FILTER[params.get('status') ?? '']
@@ -48,6 +50,10 @@ export function Devices({ canWrite }: { canWrite: boolean }) {
             { key: 'cpu', label: 'CPU', num: true, value: d => d.cpu_percent, render: d => (d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`) },
             { key: 'latency', label: 'Latency', num: true, nowrap: true, hidden: true, value: d => d.latency_ms, render: d => (d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`) },
             { key: 'uptime', label: 'Uptime', num: true, nowrap: true, value: d => d.uptime_s, render: d => (d.status === 'up' && d.snmp_version !== 'none' ? duration(d.uptime_s) : '–') },
+            // The tenant's own fields: those marked for the list show, the rest can be turned on.
+            ...(fields.data ?? []).map(f => ({ key: `field:${f.id}`, label: f.name, hidden: !f.show_in_list, num: f.kind === 'number', nowrap: f.kind === 'date',
+              value: (d: Device) => d.custom?.[f.id] ?? '', sortBy: (d: Device) => (f.kind === 'number' && d.custom?.[f.id] ? Number(d.custom[f.id]) : d.custom?.[f.id] ?? null),
+              render: (d: Device) => <FieldValue field={f} value={d.custom?.[f.id]} /> })),
             { key: 'polled', label: 'Last poll', num: true, nowrap: true, value: d => d.last_polled_at, render: d => ago(d.last_polled_at) },
           ]} />
         </section>

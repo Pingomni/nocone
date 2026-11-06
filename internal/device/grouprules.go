@@ -39,6 +39,20 @@ var ruleFields = map[string]string{
 
 const maxRules = 20
 
+var fieldRule = regexp.MustCompile(`^field:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ruleColumn is the SQL a rule reads for a field, or "" for one that doesn't exist. A tenant's own
+// device fields are "field:" and their id; the id is checked, so it's safe in the SQL.
+func ruleColumn(field string) string {
+	if col, ok := ruleFields[field]; ok {
+		return col
+	}
+	if fieldRule.MatchString(field) {
+		return `(d.custom->>'` + strings.TrimPrefix(field, "field:") + `')`
+	}
+	return ""
+}
+
 func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
@@ -54,7 +68,7 @@ func CheckRules(rules []GroupRule) ([]GroupRule, error) {
 	out := make([]GroupRule, 0, len(rules))
 	for _, r := range rules {
 		r.Value = strings.TrimSpace(r.Value)
-		if _, ok := ruleFields[r.Field]; !ok {
+		if ruleColumn(r.Field) == "" {
 			return nil, auth.FormError("Choose what each rule looks at.")
 		}
 		switch r.Op {
@@ -88,7 +102,7 @@ func rulesWhere(rules []GroupRule, matchAny bool, first int) (string, []any) {
 	parts := make([]string, 0, len(rules))
 	args := make([]any, 0, len(rules))
 	for _, r := range rules {
-		col := `COALESCE(` + ruleFields[r.Field] + `, '')`
+		col := `COALESCE(` + ruleColumn(r.Field) + `, '')`
 		n := fmt.Sprintf("$%d", first+len(args))
 		value := r.Value
 		var cond string

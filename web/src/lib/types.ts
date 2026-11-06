@@ -28,6 +28,8 @@ export interface Collector {
 }
 
 export interface Device {
+  /** Values of the tenant's own device fields, by field id. */
+  custom?: Record<string, string>
   collector_site: string
   id: string
   host: string
@@ -669,4 +671,15 @@ export interface BillPeriod {
   over_bps: number
   over_bytes: number
   expected_samples: number
+}
+
+/** One of a tenant's own device fields. */
+export interface DeviceField {
+  id: string
+  name: string
+  kind: 'text' | 'number' | 'date' | 'choice' | 'link'
+  choices: string[]
+  show_in_list: boolean
+  position: number
+  used: number
 }

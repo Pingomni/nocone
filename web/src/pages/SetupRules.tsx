@@ -6,7 +6,7 @@ import { Card, Confirm, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { count } from '../lib/format'
 import { NEW_RULE, rulesReady } from '../lib/rules'
-import { deviceName, type Device, type GroupRule } from '../lib/types'
+import { deviceName, type Device, type DeviceField, type GroupRule } from '../lib/types'
 import { describeRules } from './Groups'
 
 interface SetupRule {
@@ -35,6 +35,8 @@ export function SetupRules() {
   usePageTitle('Setup rules')
   const queryClient = useQueryClient()
   const list = useQuery({ queryKey: ['setup-rules'], queryFn: () => api.get<SetupRule[]>('/setup-rules') })
+  const fieldList = useQuery({ queryKey: ['device-fields'], queryFn: () => api.get<DeviceField[]>('/device-fields') })
+  const fieldNames = Object.fromEntries((fieldList.data ?? []).map(f => [f.id, f.name]))
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices') })
   const [label, setLabel] = useState('')
   const [rules, setRules] = useState<GroupRule[]>([{ ...NEW_RULE, field: 'host', op: 'in_subnet' }])
@@ -132,7 +134,7 @@ export function SetupRules() {
                 {list.data.map(r => (
                   <tr key={r.id}>
                     <td>{r.label}</td>
-                    <td>{describeRules(r.rules, r.match_any)}</td>
+                    <td>{describeRules(r.rules, r.match_any, fieldNames)}</td>
                     <td>{sets(r)}</td>
                     <td className="num">{count(r.applied)}</td>
                     <td><button className="btn" onClick={() => setDeleting(r)}>Delete</button></td>

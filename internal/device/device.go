@@ -59,6 +59,8 @@ type Device struct {
 	CollectorSite string         `json:"collector_site"`
 	DisabledKinds []string       `json:"disabled_kinds"`
 	PollTimings   map[string]int `json:"poll_timings"`
+	// Custom holds the values of the tenant's own device fields, by field id.
+	Custom map[string]string `json:"custom"`
 	// For a device monitored by ping: the latest loss, the running loss, and how much latency varies.
 	PingLoss     *float64   `json:"ping_loss"`
 	PingLossAvg  *float64   `json:"ping_loss_avg"`
@@ -175,13 +177,13 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
-	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings, d.ping_loss, d.ping_loss_avg, d.ping_jitter_ms`
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings, d.ping_loss, d.ping_loss_avg, d.ping_jitter_ms, d.custom`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs)
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs, &d.Custom)
 	return d, err
 }
 
