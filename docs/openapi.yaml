@@ -68,7 +68,7 @@ paths:
     get: {summary: "Your own display choices: timezone, clock, bits or bytes, start page and saved table views", responses: {'200': {description: OK}}}
     put: {summary: Save your display choices, responses: {'200': {description: Saved}}}
   /tenant/profile:
-    get: {summary: "How this tenant uses NOCOne (isp, datacenter, hosting or company), what it calls its workspaces, and whether billing is shown", responses: {'200': {description: OK}}}
+    get: {summary: "How this tenant uses NOCOne (provider or datacenter), what it calls its workspaces, and whether billing is shown", responses: {'200': {description: OK}}}
     put: {summary: "Choose how this tenant uses NOCOne, and optionally its own names and billing (administrators)", responses: {'200': {description: Saved}}}
   /setup-rules:
     get: {summary: "Rules that finish setting up a device after its first poll: poll interval, upstream device, notes, maintenance", responses: {'200': {description: OK}}}

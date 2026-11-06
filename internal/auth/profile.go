@@ -10,27 +10,25 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 )
 
-// A tenant says how it uses NOCOne: as an ISP, a data centre, a hosting platform or a company.
-// That decides what NOCOne calls the things it groups the network by (customers, or projects)
-// and whether billing is shown. Each can still be changed on its own.
+// A tenant says how it uses NOCOne: as a service provider, whose network serves customers, or as
+// a data centre, whose network serves projects. That decides what NOCOne calls the things it groups
+// the network by, and whether billing is shown. Each can still be changed on its own.
 
 // OrgTypes are the ways a tenant can use NOCOne, in the order they're offered.
-var OrgTypes = []string{"isp", "datacenter", "hosting", "company"}
+var OrgTypes = []string{"provider", "datacenter"}
 
 // orgDefaults are the names and billing each type starts with.
 var orgDefaults = map[string]struct {
 	singular, plural string
 	billing          bool
 }{
-	"isp":        {"Customer", "Customers", true},
-	"datacenter": {"Customer", "Customers", true},
-	"hosting":    {"Customer", "Customers", true},
-	"company":    {"Project", "Projects", false},
+	"provider":   {"Customer", "Customers", true},
+	"datacenter": {"Project", "Projects", false},
 }
 
 // TenantProfile is how a tenant uses NOCOne, with the names and modules that follow from it.
 type TenantProfile struct {
-	// OrgType is empty until an administrator chooses; the tenant then works as an ISP.
+	// OrgType is empty until an administrator chooses; the tenant then works as a service provider.
 	OrgType string `json:"org_type"`
 	// Singular and Plural are what workspaces are called, such as Customer and Customers.
 	Singular string `json:"singular"`
@@ -45,7 +43,7 @@ type TenantProfile struct {
 func (p *TenantProfile) fill() {
 	kind := p.OrgType
 	if kind == "" {
-		kind = "isp"
+		kind = "provider"
 	}
 	d := orgDefaults[kind]
 	p.Singular, p.Plural, p.Billing = d.singular, d.plural, d.billing

@@ -158,10 +158,8 @@ export function Tenants() {
             <label className="field">Administrator's username<input className="input" required spellCheck={false} autoCapitalize="none" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} /><span className="hint">You get a temporary password for them next.</span></label>
             <label className="field">How they'll use NOCOne<select className="input" value={orgType} onChange={e => setOrgType(e.target.value)}>
               <option value="">Let them choose</option>
-              <option value="isp">Internet provider</option>
-              <option value="datacenter">Data centre or colocation</option>
-              <option value="hosting">Hosting platform</option>
-              <option value="company">Company network</option>
+              <option value="provider">Service provider, with customers</option>
+              <option value="datacenter">Data centre, with projects</option>
             </select><span className="hint">Sets their words, customers or projects, and whether billing shows. They can change it.</span></label>
           </>
         )}

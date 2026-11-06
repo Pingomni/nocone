@@ -5,10 +5,8 @@ import type { TenantProfile } from '../lib/profile'
 import { Card } from './ui'
 
 const TYPES: { id: Exclude<TenantProfile['org_type'], ''>; title: string; text: string; words: string; billing: boolean }[] = [
-  { id: 'isp', title: 'Internet provider', text: 'Subscribers and business customers on your access and core network.', words: 'Customers', billing: true },
-  { id: 'datacenter', title: 'Data centre or colocation', text: 'Customers in your racks, on your ports and cross-connects.', words: 'Customers', billing: true },
-  { id: 'hosting', title: 'Hosting platform', text: 'Customers on your VLANs, subnets and servers.', words: 'Customers', billing: true },
-  { id: 'company', title: 'Company network', text: 'Your own network, such as a bank’s or an enterprise’s, organized by project or department.', words: 'Projects', billing: false },
+  { id: 'provider', title: 'Service provider', text: 'An ISP or hosting network whose links, VLANs and addresses serve customers.', words: 'Customers', billing: true },
+  { id: 'datacenter', title: 'Data centre', text: 'Your own data centre and network, such as a bank\u2019s, organized by the projects it runs.', words: 'Projects', billing: false },
 ]
 
 // How this tenant uses NOCOne: the type sets its words and parts, and each can be changed on its own.

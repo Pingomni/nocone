@@ -3,7 +3,7 @@ import { api } from './api'
 
 /** How this tenant uses NOCOne, and the words and parts that follow from it. */
 export interface TenantProfile {
-  org_type: '' | 'isp' | 'datacenter' | 'hosting' | 'company'
+  org_type: '' | 'provider' | 'datacenter'
   singular: string
   plural: string
   billing: boolean

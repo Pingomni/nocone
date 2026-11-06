@@ -295,7 +295,7 @@ function UsageBanner({ tenant }: { tenant: string }) {
   if (!profile.data || profile.data.org_type || later || pathname.startsWith('/settings')) return null
   return (
     <div className="usage-banner" role="status">
-      <span>How do you use NOCOne: as an ISP, a data centre, a hosting platform or a company network? Choose, so it uses your words, such as customers or projects.</span>
+      <span>Is this a service provider's network, with customers, or a data centre's, with projects? Choose, so NOCOne uses your words.</span>
       <span className="actions">
         <Link className="btn primary" to="/settings/general">Choose</Link>
         <button type="button" className="btn" onClick={() => { setLater(true); try { localStorage.setItem(key, '1') } catch { /* it asks again next time */ } }}>Later</button>
