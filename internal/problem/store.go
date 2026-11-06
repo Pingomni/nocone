@@ -181,6 +181,13 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	if snap.Loops, err = loadLoops(ctx, tx, scope, deviceID, now); err != nil {
 		return snap, err
 	}
+	// A stolen address belongs to another device than the ARP table showing it, so only a look at the
+	// whole network can tell.
+	if deviceID == "" {
+		if snap.Stolen, snap.ARPFlaps, err = loadARPWatch(ctx, tx, scope, deviceID, now); err != nil {
+			return snap, err
+		}
+	}
 	rows, err = tx.Query(ctx, `
 		SELECT m.device_id::text, m.message, m.at FROM syslog_messages m JOIN devices d ON d.id = m.device_id
 		WHERE m.at > $3 AND m.message ~* $4 AND `+scope+` ORDER BY m.at DESC LIMIT $5`, deviceID, now, now.Add(-flapLogWindow), logPrefilter, maxLogRows)

@@ -112,6 +112,9 @@ type Snapshot struct {
 	Loops LoopData
 	// Recent syslog that some check may want.
 	Logs []logLine
+	// Addresses answered by the wrong MAC address, and addresses moving between MAC addresses.
+	Stolen   []stolenAddress
+	ARPFlaps []arpFlap
 }
 
 // Analyse finds problems in a snapshot. Whole-network checks only make sense when it holds every device.
@@ -150,7 +153,9 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 	}
 	for _, d := range s.Devices {
 		out = append(out, logFindings(d, logs[d.ID], now)...)
+		out = append(out, rogueDHCPFinding(d, logs[d.ID], now)...)
 	}
+	out = append(out, arpFindings(s, names)...)
 	for _, d := range s.Devices {
 		if !together[d.ID] {
 			out = append(out, reachability(d)...)

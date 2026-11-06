@@ -22,7 +22,7 @@ const (
 )
 
 // logPrefilter is a PostgreSQL pattern (~*) that every message any of these checks wants matches.
-const logPrefilter = `bgp|ospf|isis|is-is|ldp|adjchg|adjchange|fail|invalid user|denied|power|psu|fan|temperature|overheat`
+const logPrefilter = `dhcp|bgp|ospf|isis|is-is|ldp|adjchg|adjchange|fail|invalid user|denied|power|psu|fan|temperature|overheat`
 
 var (
 	routingProtocol = regexp.MustCompile(`(?i)\b(bgp|ospf|ospfv3|isis|is-is|ldp)\b|%bgp|%ospf|bgp_|rpd_bgp|rpd_ospf|ospf_nbr|isis_adj`)
