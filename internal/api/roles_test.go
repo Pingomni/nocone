@@ -487,6 +487,9 @@ func TestTenantSettingsAreSavedAndEnforced(t *testing.T) {
 	if status, _ := call(t, http.MethodPut, url, `{"default_poll_interval_s":60}`, viewer); status != http.StatusForbidden {
 		t.Errorf("a viewer changed settings: %d", status)
 	}
+	if status, body := call(t, http.MethodPost, base+"/users", `{"username":"settings-new","role":"viewer","password":"temporary password 1"}`, admin); status != http.StatusCreated {
+		t.Fatalf("new user: %d %s", status, body)
+	}
 	if _, err := pool.Exec(ctx, `UPDATE tenants SET require_two_factor = true WHERE name = 'Acme'`); err != nil {
 		t.Fatal(err)
 	}
@@ -499,6 +502,16 @@ func TestTenantSettingsAreSavedAndEnforced(t *testing.T) {
 	}
 	if status, _ := call(t, http.MethodGet, base+"/devices", "", other); status != http.StatusOK {
 		t.Errorf("another tenant was affected: %d", status)
+	}
+	// Someone with a temporary password replaces it first, then sets up two-factor; neither step
+	// may wait on the other.
+	fresh := signIn(t, srv.URL, "settings-new", "temporary password 1")
+	if status, body := call(t, http.MethodPost, base+"/account/password", `{"current_password":"temporary password 1","new_password":"my own password 22"}`, fresh); status >= 300 {
+		t.Fatalf("a temporary password couldn't be replaced while two-factor is required: %d %s", status, body)
+	}
+	fresh = signIn(t, srv.URL, "settings-new", "my own password 22")
+	if status, body := call(t, http.MethodGet, base+"/devices", "", fresh); status != http.StatusForbidden || !strings.Contains(body, "two_factor_required") {
+		t.Errorf("after replacing it, two-factor comes next: %d %s", status, body)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE users SET totp_secret = 'x'::bytea WHERE username = 'settings-op'`); err != nil {
 		t.Fatal(err)

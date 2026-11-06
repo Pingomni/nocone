@@ -1702,3 +1702,12 @@ td.actions .btn+.btn{margin-left:6px}
   .signin{padding-bottom:24px}
   .signin-panel{padding:24px 22px 26px}
 }
+/* The steps after signing in, in the same frame */
+.signin.wide{grid-template-columns:minmax(0,520px) minmax(0,460px)}
+.signin-fields{display:grid;gap:14px}
+.signin-fields .form-actions{margin-top:2px}
+.signin-who{margin:4px 0 0;font-size:13px;color:var(--ink2)}
+.signin-who strong{color:var(--ink);font-weight:600}
+.signin-panel .qr{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.signin-panel .qr img{width:148px;height:148px;border-radius:6px;background:#fff;padding:6px}
+.signin-panel .code-key{display:block;overflow-wrap:anywhere;padding:6px 8px;border-radius:6px;background:var(--raise)}

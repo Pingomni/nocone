@@ -330,8 +330,9 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Change your password to continue.", "code": "password_change_required"})
 			return
 		}
-		// Accounts in a tenant that requires two-factor sign-in can only set it up.
-		if user.TwoFactorRequired && !twoFactorSetupAllowed[r.Method+" "+r.URL.Path] {
+		// Accounts in a tenant that requires two-factor sign-in can only set it up, once they've
+		// replaced a temporary password; otherwise each step would wait for the other.
+		if user.TwoFactorRequired && !user.MustChangePassword && !twoFactorSetupAllowed[r.Method+" "+r.URL.Path] {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Set up two-factor sign-in to continue.", "code": "two_factor_required"})
 			return
 		}

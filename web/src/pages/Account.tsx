@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { BrandMark, Wordmark } from '../components/Brand'
+import { useEffect, useState, type FormEvent } from 'react'
+import { SignInFrame } from '../components/SignInFrame'
 import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago } from '../lib/format'
@@ -37,15 +37,17 @@ function PasswordForm({ onDone, submitLabel, hideCard }: { onDone: () => void; s
     }
     change.mutate()
   }
-  const inputClass = hideCard ? 'input plain' : 'input'
+  const inputClass = 'input'
   return (
-    <form className="form" onSubmit={submit}>
+    <form className={hideCard ? 'signin-fields' : 'form'} onSubmit={submit}>
       {error && <div className="flash" role="alert">{error}</div>}
       {saved && <div className="saved" role="status">Password changed. Your other sessions have been signed out.</div>}
-      <label className="field">Current password<input className={inputClass} type="password" required autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} /></label>
+      <label className="field">{hideCard ? 'Temporary password' : 'Current password'}<input className={inputClass} type="password" required autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} /></label>
       <label className="field">New password <span className="hint">At least 12 characters.</span><input className={inputClass} type="password" required minLength={12} autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></label>
       <label className="field">Repeat new password<input className={inputClass} type="password" required minLength={12} autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
-      <div className="form-actions"><button className={hideCard ? 'btn-primary wide' : 'btn primary'} disabled={change.isPending}>{change.isPending ? 'Saving…' : submitLabel}</button></div>
+      {hideCard
+        ? <button className="btn primary signin-go" disabled={change.isPending}>{change.isPending ? 'Saving…' : submitLabel}</button>
+        : <div className="form-actions"><button className="btn primary" disabled={change.isPending}>{change.isPending ? 'Saving…' : submitLabel}</button></div>}
     </form>
   )
 }
@@ -53,43 +55,40 @@ function PasswordForm({ onDone, submitLabel, hideCard }: { onDone: () => void; s
 // A tenant can require two-factor sign-in, and the server allows nothing else until it's on.
 export function ForceTwoFactor({ user, onDone, onSignOut }: { user: User; onDone: () => void; onSignOut: () => void }) {
   usePageTitle('Set up two-factor sign-in')
+  const [busy, setBusy] = useState(false)
   return (
-    <main className="login">
-      <div className="login-shell" style={{ maxWidth: 560 }}>
-        <div className="login-card">
-          <div className="login-head">
-            <div className="login-brand"><BrandMark /><Wordmark /></div>
-            <h1>Set up two-factor sign-in</h1>
-            <p>{user.username}, your organization requires this. It takes about a minute with an authenticator app.</p>
-          </div>
-          <TwoFactorCard user={user} onChanged={onDone} />
-          <p className="login-help"><button type="button" className="link" onClick={() => void api.post('/auth/logout').finally(onSignOut)}>Sign out</button></p>
-        </div>
+    <SignInFrame busy={busy} wide>
+      <div className="signin-form">
+        <h1>Set up two-factor sign-in</h1>
+        <p className="signin-hint">Your organization asks for a code from an authenticator app at each sign-in, as well as your password. Setting it up takes about a minute.</p>
+        <TwoFactorCard user={user} onChanged={onDone} bare onBusy={setBusy} />
+        <SignOutLink onSignOut={onSignOut} username={user.username} />
       </div>
-    </main>
+    </SignInFrame>
   )
 }
 
 export function ForcePasswordChange({ user, onDone, onSignOut }: { user: User; onDone: () => void; onSignOut: () => void }) {
   usePageTitle('Change your password')
   return (
-    <main className="login">
-      <div className="login-shell">
-        <div className="login-card">
-          <div className="login-head">
-            <div className="login-brand"><BrandMark /><Wordmark /></div>
-            <h1>Choose a new password</h1>
-            <p>{user.username}, your password was set by an administrator. Replace it to continue.</p>
-          </div>
-          <PasswordForm onDone={onDone} submitLabel="Change password" hideCard />
-          <p className="login-help"><button type="button" className="link" onClick={() => void api.post('/auth/logout').finally(onSignOut)}>Sign out</button></p>
-        </div>
+    <SignInFrame>
+      <div className="signin-form">
+        <h1>Choose a new password</h1>
+        <p className="signin-hint">An administrator set your password. Choose your own to continue.</p>
+        <PasswordForm onDone={onDone} submitLabel="Save and continue" hideCard />
+        <SignOutLink onSignOut={onSignOut} username={user.username} />
       </div>
-    </main>
+    </SignInFrame>
   )
 }
 
-function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void }) {
+function SignOutLink({ username, onSignOut }: { username: string; onSignOut: () => void }) {
+  return <p className="signin-who">Signed in as <strong>{username}</strong>. <button type="button" className="signin-quiet" onClick={() => void api.post('/auth/logout').finally(onSignOut)}>Sign out</button></p>
+}
+
+// In bare mode it's one step of signing in: no card around it, and the recovery codes stay on
+// screen until they've been saved, rather than vanishing as the app opens.
+function TwoFactorCard({ user, onChanged, bare = false, onBusy }: { user: User; onChanged: () => void; bare?: boolean; onBusy?: (busy: boolean) => void }) {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
@@ -102,7 +101,7 @@ function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void 
   })
   const enable = useMutation({
     mutationFn: () => api.post<{ recovery_codes: string[] }>('/account/2fa/enable', { code }),
-    onSuccess: result => { setCodes(result.recovery_codes); setSetup(null); setCode(''); setError(''); onChanged() },
+    onSuccess: result => { setCodes(result.recovery_codes); setSetup(null); setCode(''); setError(''); if (!bare) onChanged() },
     onError: e => setError(e.message),
   })
   const disable = useMutation({
@@ -121,15 +120,19 @@ function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void 
     URL.revokeObjectURL(url)
   }
 
-  return (
-    <Card title="Two-factor sign-in" note={user.two_factor_enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}>
-      <div className="form">
+  const pending = begin.isPending || enable.isPending
+  useEffect(() => { onBusy?.(pending) }, [pending, onBusy])
+  const body = (
+      <div className={bare ? 'signin-fields' : 'form'}>
         {error && <div className="flash" role="alert">{error}</div>}
         {codes && (
           <div>
             <div className="warn" role="status">Save these recovery codes now. They won't be shown again, and each one works once if you lose your authenticator.</div>
             <ul className="codes mono" style={{ marginTop: 12 }}>{codes.map(c => <li key={c}>{c}</li>)}</ul>
-            <button type="button" className="btn" onClick={downloadCodes}>Download codes</button>
+            <div className="form-actions">
+              <button type="button" className="btn" onClick={downloadCodes}>Download codes</button>
+              {bare && <button type="button" className="btn primary" onClick={onChanged}>I've saved them, continue</button>}
+            </div>
           </div>
         )}
         {setup ? (
@@ -147,7 +150,7 @@ function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void 
               <button type="button" className="btn" onClick={() => { setSetup(null); setError('') }}>Cancel</button>
             </div>
           </form>
-        ) : (
+        ) : codes && bare ? null : (
           <form className="form" onSubmit={e => { e.preventDefault(); if (user.two_factor_enabled) disable.mutate(); else begin.mutate() }}>
             <p style={{ margin: 0 }} className="dim">{user.two_factor_enabled ? 'Enter your password to turn two-factor sign-in off.' : 'Protect your account with a code from an authenticator app. Enter your password to start.'}</p>
             <label className="field">Password<input className="input" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
@@ -157,6 +160,11 @@ function TwoFactorCard({ user, onChanged }: { user: User; onChanged: () => void 
           </form>
         )}
       </div>
+  )
+  if (bare) return body
+  return (
+    <Card title="Two-factor sign-in" note={user.two_factor_enabled ? <Status kind="good">On</Status> : <Status kind="off">Off</Status>}>
+      {body}
     </Card>
   )
 }
