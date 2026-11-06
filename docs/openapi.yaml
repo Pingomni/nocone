@@ -50,6 +50,11 @@ paths:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
   /problems:
     get: {summary: "Problems NOCOne has found, worst first. state=resolved lists cleared ones", responses: {'200': {description: Success}}}
+  /syslog/filters:
+    get: {summary: "Filters applied to syslog as it arrives, with how many messages each caught", responses: {'200': {description: OK}}}
+    post: {summary: "Add a filter that drops matching messages, or gives them another severity. text_pattern and app_pattern are plain text to find, or patterns with * and ? (administrators)", responses: {'201': {description: Added}}}
+  /syslog/filters/preview: {post: {summary: How a filter would have done on the latest 5000 messages (administrators), responses: {'200': {description: OK}}}}
+  /syslog/filters/{filterID}: {delete: {summary: Delete a filter (administrators), parameters: [{name: filterID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}}
   /port-rules:
     get: {summary: "Rules that leave ports out (skip) or turn their alerts off (mute) on every device, and the interface types they can pick", responses: {'200': {description: OK}}}
     post: {summary: "Add a rule and apply it to the ports there are now. Matches name_pattern and descr_pattern (globs, space separated), types, and optionally only group_id's devices", responses: {'201': {description: Added, with how many ports changed}}}

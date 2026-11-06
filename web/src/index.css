@@ -1589,3 +1589,5 @@ td.actions .btn+.btn{margin-left:6px}
 .rule-types .check{font-weight:500}
 .rule-preview{margin:0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
 .rule-match{display:flex;flex-direction:column;gap:2px;font-size:12.5px}
+.filter-examples{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--ink2)}
+.filter-examples li{overflow-wrap:anywhere}

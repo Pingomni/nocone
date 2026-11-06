@@ -233,6 +233,10 @@ func (m *Manager) refreshKeep(ctx context.Context) {
 	if rows.Err() == nil {
 		m.syslog.setKeep(keep)
 	}
+	rows.Close() // before refreshFilters takes a connection of its own
+	if err := refreshFilters(ctx, m.pool, &m.syslog.filters); err != nil && ctx.Err() == nil {
+		slog.Warn("read syslog filters", "error", err)
+	}
 }
 
 func (m *Manager) apply(ctx context.Context) {

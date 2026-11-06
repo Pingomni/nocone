@@ -233,8 +233,9 @@ type Syslog struct {
 	Unknown  atomic.Int64
 	Filtered atomic.Int64
 
-	keepMu sync.RWMutex
-	keep   map[string]int
+	keepMu  sync.RWMutex
+	keep    map[string]int
+	filters filters
 
 	ignoredMu sync.Mutex
 	ignored   map[string]*IgnoredSource
@@ -254,7 +255,7 @@ func (s *Syslog) accept(ctx context.Context, sourceIP string, line []byte, now t
 		return
 	}
 	msg := Parse(line, now)
-	if !s.keeps(ref.tenantID, msg.Severity) {
+	if !s.filters.apply(ref, &msg) || !s.keeps(ref.tenantID, msg.Severity) {
 		s.Filtered.Add(1)
 		return
 	}
