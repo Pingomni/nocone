@@ -1,6 +1,35 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { BrandMark, Wordmark } from '../components/Brand'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Wordmark } from '../components/Brand'
 import { ApiError, api, type User } from '../lib/api'
+
+// The Pulse mark at the scale of the room: the ring of One, and a heartbeat line that comes in
+// from the edge, spikes inside the ring and ends in the node where the form begins. It draws
+// itself once as the page opens, and the node beats while a sign-in is being checked.
+function Trace({ busy }: { busy: boolean }) {
+  // The node lands once; after a sign-in attempt it stays put rather than landing again.
+  const [tried, setTried] = useState(false)
+  if (busy && !tried) setTried(true)
+  return (
+    <svg className="signin-trace" viewBox="0 0 640 320" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">
+      <circle className="signin-ring" cx="300" cy="160" r="118" />
+      <path className="signin-lead" d="M-2400 160H0" />
+      <path className="signin-line" pathLength={1} d="M0 160H220L262 76L316 250L352 160H617" />
+      <circle className={busy ? 'signin-node beating' : tried ? 'signin-node settled' : 'signin-node'} cx="628" cy="160" r="11" />
+    </svg>
+  )
+}
+
+function Frame({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <main className="signin">
+      <Trace busy={busy} />
+      <div className="signin-panel">
+        <div className="signin-word"><Wordmark /></div>
+        {children}
+      </div>
+    </main>
+  )
+}
 
 export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const [username, setUsername] = useState('')
@@ -58,61 +87,38 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const described = error ? 'login-error' : undefined
   if (ticket) {
     return (
-      <main className="login">
-        <div className="login-shell">
-          <form className="login-card" onSubmit={submitCode}>
-            <div className="login-head">
-              <div className="login-brand"><BrandMark /><Wordmark /></div>
-              <h1>Two-factor sign-in</h1>
-              <p>Enter the 6-digit code from your authenticator app, or a recovery code.</p>
-            </div>
-            {error && <div className="flash" id="login-error" role="alert">{error}</div>}
-            <label className="field">
-              Code
-              <span className="input-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-                <input className="input" name="code" autoComplete="one-time-code" spellCheck={false} placeholder="123456" required autoFocus aria-describedby={described} value={code} onChange={e => setCode(e.target.value)} />
-              </span>
-            </label>
-            <button className="btn-primary" disabled={busy}>{busy ? 'Checking…' : <>Verify <span aria-hidden="true">&rarr;</span></>}</button>
-            <p className="login-help"><button type="button" className="link" onClick={() => { setTicket(''); setError(''); setCode('') }}>Use another account</button></p>
-          </form>
-          <p className="login-foot">NOCOne &middot; Secure operator access</p>
-        </div>
-      </main>
+      <Frame busy={busy}>
+        <form className="signin-form" onSubmit={submitCode}>
+          <h1>Enter your code</h1>
+          <p className="signin-hint">The 6-digit code from your authenticator app, or one of your recovery codes.</p>
+          {error && <div className="flash" id="login-error" role="alert">{error}</div>}
+          <label className="field">Code
+            <input className="input signin-code" name="code" autoComplete="one-time-code" inputMode="numeric" spellCheck={false} required autoFocus aria-describedby={described} value={code} onChange={e => setCode(e.target.value)} />
+          </label>
+          <button className="btn primary signin-go" disabled={busy}>{busy ? 'Checking…' : 'Verify'}</button>
+          <button type="button" className="signin-quiet" onClick={() => { setTicket(''); setError(''); setCode('') }}>Use another account</button>
+        </form>
+      </Frame>
     )
   }
   return (
-    <main className="login">
-      <div className="login-shell">
-        <form className="login-card" onSubmit={submit}>
-          <div className="login-head">
-            <div className="login-brand"><BrandMark /><Wordmark /></div>
-            <h1>Welcome back</h1>
-            <p>Sign in to your network operations center.</p>
-          </div>
-          {error && <div className="flash" id="login-error" role="alert">{error}</div>}
-          <label className="field">
-            Username
-            <span className="input-wrap">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
-              <input className="input" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Enter your username" required autoFocus aria-describedby={described} value={username} onChange={e => setUsername(e.target.value)} />
-            </span>
-          </label>
-          <label className="field">
-            Password
-            <span className="input-wrap">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-              <input ref={passwordRef} className="input has-toggle" name="password" type={visible ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required aria-describedby={described} value={password} onChange={e => setPassword(e.target.value)} />
-              <button type="button" className="toggle" aria-pressed={visible} aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(v => !v)}>{visible ? 'Hide' : 'Show'}</button>
-            </span>
-          </label>
-          <button className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : <>Sign in <span aria-hidden="true">&rarr;</span></>}</button>
-          {sso?.sso && <a className="btn sso" href={sso.url}>{sso.label}</a>}
-          <p className="login-help">Need access? Contact your NOCOne administrator.</p>
-        </form>
-        <p className="login-foot">NOCOne &middot; Secure operator access</p>
-      </div>
-    </main>
+    <Frame busy={busy}>
+      <form className="signin-form" onSubmit={submit}>
+        <h1>Sign in</h1>
+        <p className="signin-hint">Use the account your NOCOne administrator gave you.</p>
+        {error && <div className="flash" id="login-error" role="alert">{error}</div>}
+        <label className="field">Username
+          <input className="input" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus aria-describedby={described} value={username} onChange={e => setUsername(e.target.value)} />
+        </label>
+        <label className="field">Password
+          <span className="signin-password">
+            <input ref={passwordRef} className="input" name="password" type={visible ? 'text' : 'password'} autoComplete="current-password" required aria-describedby={described} value={password} onChange={e => setPassword(e.target.value)} />
+            <button type="button" className="signin-show" aria-pressed={visible} aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(v => !v)}>{visible ? 'Hide' : 'Show'}</button>
+          </span>
+        </label>
+        <button className="btn primary signin-go" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {sso?.sso && <a className="btn signin-sso" href={sso.url}>{sso.label}</a>}
+      </form>
+    </Frame>
   )
 }
