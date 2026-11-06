@@ -1,6 +1,10 @@
+import { inBytes } from './prefs'
+
+// Traffic is in bits a second, or bytes a second for people who chose that.
 export function bits(bps: number): string {
-  const units = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps']
-  let value = bps
+  const bytes = inBytes()
+  const units = bytes ? ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s'] : ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps']
+  let value = bytes ? bps / 8 : bps
   let i = 0
   while (value >= 1000 && i < units.length - 1) {
     value /= 1000
@@ -9,8 +13,17 @@ export function bits(bps: number): string {
   return `${value >= 100 || i === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[i]}`
 }
 
+// A link's speed stays in bits, as links are sold and labelled that way.
 export function speed(bps: number): string {
-  return bps > 0 ? bits(bps).replace('.0 ', ' ').replace('bps', '') : '–'
+  if (bps <= 0) return '–'
+  const units = ['', 'K', 'M', 'G', 'T']
+  let value = bps
+  let i = 0
+  while (value >= 1000 && i < units.length - 1) {
+    value /= 1000
+    i++
+  }
+  return `${value >= 100 || i === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[i]}`.replace('.0 ', ' ')
 }
 
 export function duration(seconds: number): string {

@@ -1643,3 +1643,12 @@ td.actions .btn+.btn{margin-left:6px}
 .template-preview{margin:0;font-size:12.5px}
 .template-preview pre{margin:4px 0 0;padding:8px 10px;border-radius:6px;background:var(--raise);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px}
 .template-preview.bad{color:var(--danger)}
+/* Saved table views */
+.table-views{min-width:240px;display:grid;gap:4px}
+.table-views p{margin:0 0 4px;font-size:12.5px;max-width:240px}
+.table-view{display:flex;align-items:center;gap:6px}
+.table-view-name{flex:1;text-align:left;border:0;background:none;padding:5px 6px;border-radius:6px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer}
+.table-view-name:hover,.table-view-name:focus-visible{background:var(--raise)}
+.table-view-add{display:flex;gap:6px;margin-top:4px;padding-top:6px;border-top:1px solid var(--ring)}
+.table-view-add .input{flex:1;min-width:0}
+.display-sample{margin:0;font-size:12.5px}

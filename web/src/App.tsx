@@ -38,6 +38,7 @@ import { Overview } from './pages/Overview'
 import { Connections } from './pages/Connections'
 import { Locations } from './pages/Locations'
 import { Maintenance } from './pages/Maintenance'
+import { WithPreferences } from './components/WithPreferences'
 
 const NetworkMap = lazy(() => import('./pages/NetworkMap'))
 
@@ -78,6 +79,7 @@ export default function App() {
   // The wall screen fills a TV by itself, without the menus around it.
   if (location.pathname === '/wall') return <Wall />
   return (
+    <WithPreferences>
     <Shell user={me.data} canAddDevice={canManage}>
       <Routes>
         <Route path="/" element={<Overview canWrite={canManage} canAck={can('alerts.ack')} />} />
@@ -164,5 +166,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>
+    </WithPreferences>
   )
 }

@@ -7,6 +7,7 @@ import type { RangeResult } from '../lib/types'
 import { ThemeContext, token } from '../theme'
 import { hideTip, showTip } from '../tip'
 import { historyPath, type ChartHistory } from './history'
+import { zoned } from '../lib/prefs'
 
 interface Props {
   /** Replaces the "collecting data" message. */
@@ -45,10 +46,10 @@ const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 720
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function timeLabel(ts: number, step: number): string {
-  const d = new Date(ts * 1000)
-  if (step >= 86400 || (d.getHours() === 0 && d.getMinutes() === 0)) return `${MONTHS[d.getMonth()]} ${d.getDate()}`
-  const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  return step < 60 ? `${clock}:${String(d.getSeconds()).padStart(2, '0')}` : clock
+  const d = zoned(new Date(ts * 1000))
+  if (step >= 86400 || (d.hours === 0 && d.minutes === 0)) return `${MONTHS[d.month]} ${d.day}`
+  const clock = `${String(d.hours).padStart(2, '0')}:${String(d.minutes).padStart(2, '0')}`
+  return step < 60 ? `${clock}:${String(d.seconds).padStart(2, '0')}` : clock
 }
 
 const lastKnown = (values: (number | null)[]) => {

@@ -15,6 +15,8 @@ import (
 func (s *Server) accountRoutes(r chi.Router) {
 	r.Get("/auth/tenants", s.handleMyTenants)
 	r.Post("/auth/tenant", s.handleSwitchTenant)
+	r.Get("/account/preferences", s.handleGetPreferences)
+	r.Put("/account/preferences", s.handleSavePreferences)
 	r.Post("/account/password", s.handleChangePassword)
 	r.Post("/account/2fa/setup", s.handleTwoFactorSetup)
 	r.Post("/account/2fa/enable", s.handleTwoFactorEnable)
@@ -397,4 +399,27 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
+}
+
+func (s *Server) handleGetPreferences(w http.ResponseWriter, r *http.Request) {
+	p, err := s.auth.Preferences(r.Context(), userFrom(r.Context()))
+	if err != nil {
+		s.fail(w, "read preferences", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleSavePreferences(w http.ResponseWriter, r *http.Request) {
+	var p auth.Preferences
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+	if !decodeJSON(w, r, &p) {
+		return
+	}
+	saved, err := s.auth.SavePreferences(r.Context(), userFrom(r.Context()), p)
+	if err != nil {
+		accountError(w, "save preferences", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
 }

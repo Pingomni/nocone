@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Columns3, Download, Search } from 'lucide-react'
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import { count } from '../lib/format'
+import { TableViews } from './TableViews'
 
 export interface Column<T> {
   key: string
@@ -123,6 +124,7 @@ export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, em
         <span className="dim data-count">{query ? `${count(matching.length)} of ${count(rows.length)}` : count(rows.length)}</span>
         <span className="data-spacer" />
         {actions}
+        <TableViews table={id} state={saved as Record<string, unknown>} onApply={state => { const next = state as Saved; setSaved(next); save(id, next); setPage(0) }} />
         <div className="data-chooser" ref={chooser}>
           <button type="button" className="btn small" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} onBlur={e => { if (!chooser.current?.contains(e.relatedTarget)) setChoosing(false) }}><Columns3 size={13} aria-hidden="true" /> Columns</button>
           {choosing && (

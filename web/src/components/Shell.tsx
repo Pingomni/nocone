@@ -8,6 +8,7 @@ import { useCurrentTitle } from './ui'
 import { api, type TenantChoice, type User } from '../lib/api'
 import { deviceName, type Alert, type Device } from '../lib/types'
 import { ThemeContext, applyTheme, type Theme } from '../theme'
+import { applyPreferences, EMPTY_PREFERENCES, STARTED } from '../lib/prefs'
 
 const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
 
@@ -173,6 +174,13 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     } catch {
       // Clear the local view either way; the server session still expires by itself.
     }
+    try {
+      sessionStorage.removeItem(STARTED)
+    } catch {
+      // Nothing to clear.
+    }
+    queryClient.removeQueries({ queryKey: ['preferences'] })
+    applyPreferences(EMPTY_PREFERENCES)
     queryClient.setQueryData(['me'], null)
     queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'me' })
   }

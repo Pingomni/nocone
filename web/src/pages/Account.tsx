@@ -5,6 +5,8 @@ import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago } from '../lib/format'
 import type { APIToken } from '../lib/types'
+import { localZone, ZONES } from '../lib/duty'
+import type { Preferences } from '../lib/prefs'
 
 const ROLE: Record<User['role'], string> = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' }
 
@@ -205,12 +207,69 @@ function TokensCard({ user }: { user: User }) {
   )
 }
 
+const START_PAGES: [string, string][] = [['', 'Network overview'], ['/alerts', 'Alerts'], ['/problems', 'Problems'], ['/devices', 'Devices'], ['/map', 'Map'], ['/dashboard', 'Dashboards']]
+
+// Your own display choices. Saving reloads the page, so everything already on screen follows them.
+function DisplayCard() {
+  const saved = useQuery({ queryKey: ['preferences'], queryFn: () => api.get<Preferences>('/account/preferences') })
+  const dashboards = useQuery({ queryKey: ['dashboards'], queryFn: () => api.get<{ id: string; name: string }[]>('/dashboards') })
+  const [draft, setDraft] = useState<Preferences | null>(null)
+  const [sample] = useState(() => new Date())
+  const p = draft ?? saved.data
+  const save = useMutation({
+    mutationFn: (next: Preferences) => api.put<Preferences>('/account/preferences', next),
+    onSuccess: () => window.location.reload(),
+  })
+  if (!p) return null
+  const set = (change: Partial<Preferences>) => { save.reset(); setDraft({ ...p, ...change }) }
+  const browserZone = localZone()
+  return (
+    <Card title="Display" note="Only for you">
+      <form className="form" onSubmit={e => { e.preventDefault(); save.mutate(p) }}>
+        {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
+        <div className="row even">
+          <label className="field">Timezone <span className="hint">Times everywhere in NOCOne are shown in it.</span>
+            <select className="input" value={p.tz} onChange={e => set({ tz: e.target.value })}>
+              <option value="">This browser's ({browserZone})</option>
+              {ZONES.map(z => <option key={z}>{z}</option>)}
+            </select>
+          </label>
+          <label className="field">Clock
+            <select className="input" value={p.clock} onChange={e => set({ clock: e.target.value as Preferences['clock'] })}>
+              <option value="">This browser's habit</option>
+              <option value="24">24-hour, such as 18:30</option>
+              <option value="12">12-hour, such as 6:30 PM</option>
+            </select>
+          </label>
+        </div>
+        <div className="row even">
+          <label className="field">Traffic in <span className="hint">Link speeds stay in bits, as links are sold that way.</span>
+            <select className="input" value={p.units || 'bits'} onChange={e => set({ units: e.target.value as Preferences['units'] })}>
+              <option value="bits">Bits a second, such as 120 Mbps</option>
+              <option value="bytes">Bytes a second, such as 15 MB/s</option>
+            </select>
+          </label>
+          <label className="field">Start page <span className="hint">Where you land after signing in.</span>
+            <select className="input" value={p.start_page} onChange={e => set({ start_page: e.target.value })}>
+              {START_PAGES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              {!!dashboards.data?.length && <optgroup label="A dashboard">{dashboards.data.map(d => <option key={d.id} value={`/dashboard?d=${d.id}`}>{d.name}</option>)}</optgroup>}
+            </select>
+          </label>
+        </div>
+        <p className="dim display-sample">Now it reads {sample.toLocaleString(undefined, { timeZone: p.tz || undefined, hour12: p.clock ? p.clock === '12' : undefined, dateStyle: 'medium', timeStyle: 'short' })}. Saved table views are kept for you too: use Views beside a table's search.</p>
+        <div className="form-actions"><button className="btn primary" disabled={!draft || save.isPending}>{save.isPending ? 'Saving…' : 'Save display'}</button></div>
+      </form>
+    </Card>
+  )
+}
+
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   usePageTitle('Your account')
   return (
     <>
       <div className="head"><h1>Your account<span className="sub">{user.display_name || user.username} · {ROLE[user.role]}</span></h1></div>
       <div className="stack">
+        <DisplayCard />
         <Card title="Change password"><PasswordForm onDone={onChanged} submitLabel="Change password" /></Card>
         <TwoFactorCard user={user} onChanged={onChanged} />
         <TokensCard user={user} />
