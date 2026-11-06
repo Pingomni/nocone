@@ -1711,3 +1711,66 @@ td.actions .btn+.btn{margin-left:6px}
 .signin-panel .qr{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 .signin-panel .qr img{width:148px;height:148px;border-radius:6px;background:#fff;padding:6px}
 .signin-panel .code-key{display:block;overflow-wrap:anywhere;padding:6px 8px;border-radius:6px;background:var(--raise)}
+/* Hints sit under their box, so fields in a row line up whatever their hints say */
+.field > .hint{order:2;margin-top:0}
+.field > :is(input,select,textarea,.input-wrap,.signin-password,.repeat-every){order:1}
+
+/* Drawer: add and edit beside the list */
+dialog.drawer{position:fixed;inset:0 0 0 auto;margin:0;height:100dvh;max-height:none;width:min(460px,100vw);max-width:none;padding:0;border:0;border-left:1px solid var(--ring);border-radius:0;background:var(--surface);box-shadow:-12px 0 32px rgba(7,16,31,.18)}
+dialog.drawer[open]{animation:drawer-in .2s cubic-bezier(.2,.7,.2,1)}
+dialog.drawer::backdrop{background:rgba(7,16,31,.35)}
+@keyframes drawer-in{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){dialog.drawer[open]{animation:none}}
+.drawer-form{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 22px 14px;border-bottom:1px solid var(--grid)}
+.drawer-head h2{margin:0;font-size:18px;font-weight:650;letter-spacing:-.01em}
+.drawer-sub{margin:4px 0 0 !important;font-size:13px;color:var(--ink2)}
+.drawer-close{border:0;background:none;color:var(--ink2);padding:6px;border-radius:6px;cursor:pointer;line-height:0}
+.drawer-close:hover{background:var(--raise);color:var(--ink)}
+.drawer-close:focus-visible{outline:2px solid var(--accent)}
+.drawer-body{overflow:auto;padding:18px 22px;display:grid;gap:16px;align-content:start}
+.drawer-body .field{font-size:13px}
+.drawer-foot{display:flex;gap:8px;padding:14px 22px;border-top:1px solid var(--grid);background:var(--surface)}
+.drawer-danger{margin-top:8px;padding-top:14px;border-top:1px solid var(--grid)}
+.drawer-danger h3{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.drawer-danger-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+/* Settings lists: identity first, facts plain, only exceptions flagged */
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.page-head h1{margin:0;font-size:24px;font-weight:650;letter-spacing:-.015em}
+.page-head p{margin:4px 0 0;font-size:13.5px;color:var(--ink2);max-width:70ch}
+.page-head .btn{flex:none;display:inline-flex;align-items:center;gap:6px}
+.slist{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--ring);border-radius:10px;overflow:hidden}
+.slist-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto auto;align-items:center;gap:6px 20px;padding:12px 16px;border-top:1px solid var(--grid);cursor:pointer}
+.slist-row:first-child{border-top:0}
+.slist-row:hover{background:var(--raise)}
+.slist-row:focus-within{background:var(--raise)}
+.slist-row.off .slist-name,.slist-row.off .slist-facts{color:var(--muted)}
+.slist-name{font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.slist-name small{font-weight:400;color:var(--muted);margin-left:6px;font-size:12.5px}
+.slist-sub{display:block;margin-top:2px;font-size:12.5px;color:var(--ink2);overflow-wrap:anywhere}
+.slist-facts{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.slist-side{display:flex;align-items:center;gap:12px;justify-content:flex-end;white-space:nowrap}
+.slist-when{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.slist-flags{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.flag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid}
+.flag.warn{color:var(--serious);border-color:color-mix(in srgb,var(--serious) 40%,transparent);background:color-mix(in srgb,var(--serious) 10%,transparent)}
+.flag.off{color:var(--ink2);border-color:var(--ring);background:var(--raise)}
+.flag.good{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,transparent);background:color-mix(in srgb,var(--good) 10%,transparent)}
+.slist-empty{padding:28px 16px;text-align:center;color:var(--ink2);font-size:13.5px}
+@media (max-width:760px){
+  .page-head{flex-direction:column}
+  .slist-row{grid-template-columns:minmax(0,1fr) auto;padding:12px}
+  .slist-facts{grid-column:1/-1;grid-row:2}
+  .slist-flags{grid-column:1/-1;justify-content:flex-start}
+}
+.drawer-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--ring);border-radius:8px;font-weight:400;color:var(--ink2);font-size:13px}
+.token-box{margin:0;padding:10px 12px;border-radius:8px;background:var(--raise);font-weight:400;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.page-head .actions{display:flex;gap:8px;flex-wrap:wrap}
+.slist.static .slist-row{cursor:default}
+.slist.static .slist-row:hover{background:none}
+dialog.drawer.wide{width:min(600px,100vw)}
+.drawer-body .row,.drawer-body .row.even{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.drawer-body .setup-sets{gap:16px}
+.drawer-body .rule-action{grid-template-columns:minmax(0,1fr)}
+.drawer-body .group-rule{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}

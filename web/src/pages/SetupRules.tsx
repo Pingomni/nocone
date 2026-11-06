@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RuleEditor } from '../components/RuleEditor'
-import { Card, Confirm, usePageTitle } from '../components/ui'
+import { Confirm, usePageTitle } from '../components/ui'
+import { Drawer } from '../components/Drawer'
+import { Plus } from 'lucide-react'
 import { api } from '../lib/api'
 import { count } from '../lib/format'
 import { NEW_RULE, rulesReady } from '../lib/rules'
@@ -47,6 +49,7 @@ export function SetupRules() {
   const [maintenance, setMaintenance] = useState('')
   const [existing, setExisting] = useState(false)
   const [notice, setNotice] = useState('')
+  const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<SetupRule | null>(null)
 
   const [matches, setMatches] = useState<string[] | null>(null)
@@ -74,6 +77,7 @@ export function SetupRules() {
       maintenance_hours: maintenance ? Number(maintenance) : null,
     }),
     onSuccess: res => {
+      setAdding(false)
       setNotice(`Rule saved. New devices that match are set up after their first poll.${existing ? ` ${count(res.applied)} existing ${res.applied === 1 ? 'device was' : 'devices were'} set up now.` : ''}`)
       setLabel(''); setPoll(''); setParent(''); setNotes(''); setMaintenance(''); setExisting(false)
       queryClient.invalidateQueries({ queryKey: ['setup-rules'] })
@@ -85,19 +89,21 @@ export function SetupRules() {
     onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['setup-rules'] }) },
     onError: () => setDeleting(null),
   })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setNotice('')
-    add.mutate()
-  }
+
 
   return (
     <>
-      <div className="head"><h1>Setup rules<span className="sub">Finish setting up each new device after its first poll, whether discovery or a person added it. To put devices in a group by the same conditions, use <Link to="/settings/groups">device groups</Link>; for their ports, <Link to="/settings/port-rules">port rules</Link>.</span></h1></div>
-      <Card title="New rule">
-        <form className="form" onSubmit={submit}>
+      <div className="page-head">
+        <div>
+          <h1>Setup rules</h1>
+          <p>Finish setting up each new device after its first poll, whether discovery or a person added it. To group devices by the same conditions, use <Link to="/settings/groups">device groups</Link>; for their ports, <Link to="/settings/port-rules">port rules</Link>.</p>
+        </div>
+        <button type="button" className="btn primary" onClick={() => { setNotice(''); add.reset(); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add rule</button>
+      </div>
+      {notice && <div className="discover-saved" role="status" style={{ marginBottom: 12 }}>{notice}</div>}
+      <Drawer wide open={adding} onClose={() => setAdding(false)} title="Add setup rule" onSubmit={() => { setNotice(''); add.mutate() }}
+        footer={<><button className="btn primary" disabled={!ready || nothing || !label.trim() || add.isPending}>Save rule</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
           {add.isError && <div className="flash" role="alert">{add.error.message}</div>}
-          {notice && <div className="discover-saved" role="status">{notice}</div>}
           <label className="field">Name<input className="input" required maxLength={80} value={label} onChange={e => setLabel(e.target.value)} placeholder="Branch offices" /></label>
           <div className="group-rules">
             <RuleEditor rules={rules} matchAny={matchAny} onRules={setRules} onMatchAny={setMatchAny} />
@@ -120,32 +126,22 @@ export function SetupRules() {
             </div>
           </fieldset>
           <label className="check"><input type="checkbox" checked={existing} onChange={e => setExisting(e.target.checked)} /> Also apply it to the devices that match now</label>
-          <div className="form-actions"><button className="btn primary" disabled={!ready || nothing || !label.trim() || add.isPending}>Save rule</button></div>
-        </form>
-      </Card>
-      <Card title="Rules">
-        {list.isError && <p role="alert">Couldn't load the rules.</p>}
-        {list.data?.length === 0 && <p className="dim">No rules yet. New devices keep the settings they were added with.</p>}
-        {!!list.data?.length && (
-          <div className="tbl">
-            <table>
-              <thead><tr><th>Rule</th><th>For devices where</th><th>Sets</th><th className="num">Set up</th><th /></tr></thead>
-              <tbody>
-                {list.data.map(r => (
-                  <tr key={r.id}>
-                    <td>{r.label}</td>
-                    <td>{describeRules(r.rules, r.match_any, fieldNames)}</td>
-                    <td>{sets(r)}</td>
-                    <td className="num">{count(r.applied)}</td>
-                    <td><button className="btn" onClick={() => setDeleting(r)}>Delete</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {remove.isError && <div className="flash" role="alert">{remove.error.message}</div>}
-      </Card>
+      </Drawer>
+      {list.data && (
+        <ul className="slist static" aria-label="Rules">
+          {list.data.length === 0 && <li className="slist-empty">No rules. New devices keep the settings they were added with.</li>}
+          {list.data.map(r => (
+            <li key={r.id} className="slist-row">
+              <div><span className="slist-name">{r.label}</span><span className="slist-sub">{describeRules(r.rules, r.match_any, fieldNames)}</span></div>
+              <div className="slist-facts">Sets {sets(r)}</div>
+              <div className="slist-flags">{r.applied > 0 && <span className="flag off">Set up {count(r.applied)}</span>}</div>
+              <div className="slist-side"><button type="button" className="btn small" onClick={() => setDeleting(r)}>Delete</button></div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.isError && <div className="notice" role="alert">Couldn't load them.</div>}
+      {remove.isError && <div className="flash" role="alert">{remove.error.message}</div>}
       <Confirm open={!!deleting} title={`Delete rule "${deleting?.label}"?`} body="New devices stop being set up by it. Devices it already set up keep their settings." confirm="Delete" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </>
   )

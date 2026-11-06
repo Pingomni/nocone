@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card, Confirm, usePageTitle } from '../components/ui'
+import { Confirm, usePageTitle } from '../components/ui'
+import { Drawer } from '../components/Drawer'
+import { Plus } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import { deviceName, type Device } from '../lib/types'
@@ -36,6 +38,7 @@ export function SyslogFilters() {
   const [severity, setSeverity] = useState(6)
   const [label, setLabel] = useState('')
   const [notice, setNotice] = useState('')
+  const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<SyslogFilter | null>(null)
   const empty = !text.trim() && !app.trim()
 
@@ -54,6 +57,7 @@ export function SyslogFilters() {
   const add = useMutation({
     mutationFn: () => api.post('/syslog/filters', { label, text_pattern: text, app_pattern: app, device_id: device, action, severity: action === 'severity' ? severity : null }),
     onSuccess: () => {
+      setAdding(false)
       setNotice(action === 'drop' ? 'Filter saved. Matching messages are dropped from within half a minute.' : `Filter saved. Matching messages are stored as ${LEVELS[severity]} from within half a minute.`)
       setText(''); setApp(''); setDevice(''); setLabel(''); setPreview(null)
       queryClient.invalidateQueries({ queryKey: ['syslog-filters'] })
@@ -65,19 +69,21 @@ export function SyslogFilters() {
     onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['syslog-filters'] }) },
     onError: () => setDeleting(null),
   })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setNotice('')
-    add.mutate()
-  }
+
 
   return (
     <>
-      <div className="head"><h1>Syslog filters<span className="sub">Drop noisy messages before they're stored, or give messages a different severity. Filters are tried in order, and the first that matches decides. To keep only some severities, see <Link to="/settings/data">Data and history</Link>.</span></h1></div>
-      <Card title="New filter">
-        <form className="form" onSubmit={submit}>
+      <div className="page-head">
+        <div>
+          <h1>Syslog filters</h1>
+          <p>Drop noisy messages before they're stored, or store them with another severity. The first filter that matches decides. To keep only some severities, see <Link to="/settings/data">Data and history</Link>.</p>
+        </div>
+        <button type="button" className="btn primary" onClick={() => { setNotice(''); add.reset(); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add filter</button>
+      </div>
+      {notice && <div className="discover-saved" role="status" style={{ marginBottom: 12 }}>{notice}</div>}
+      <Drawer wide open={adding} onClose={() => setAdding(false)} title="Add syslog filter" onSubmit={() => { setNotice(''); add.mutate() }}
+        footer={<><button className="btn primary" disabled={empty || add.isPending}>Save filter</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
           {add.isError && <div className="flash" role="alert">{add.error.message}</div>}
-          {notice && <div className="discover-saved" role="status">{notice}</div>}
           <fieldset className="rule-action">
             <legend>What the filter does</legend>
             <label className={action === 'drop' ? 'rule-choice on' : 'rule-choice'}>
@@ -116,37 +122,22 @@ export function SyslogFilters() {
                   <ul className="filter-examples">{preview.examples.map((e, i) => <li key={i} className="mono">{e}</li>)}</ul></>}
             </div>
           )}
-          <div className="form-actions"><button className="btn primary" disabled={empty || add.isPending}>Save filter</button></div>
-        </form>
-      </Card>
-      <Card title="Filters">
-        {list.isError && <p role="alert">Couldn't load the filters.</p>}
-        {list.data?.length === 0 && <p className="dim">No filters yet. Every message from a known device is stored.</p>}
-        {!!list.data?.length && (
-          <div className="tbl">
-            <table>
-              <thead><tr><th>Filter</th><th>Matches</th><th>Does</th><th className="num">Caught</th><th>Last caught</th><th /></tr></thead>
-              <tbody>
-                {list.data.map(f => (
-                  <tr key={f.id}>
-                    <td>{f.label}</td>
-                    <td className="rule-match">
-                      {f.text_pattern && <span>Text <code>{f.text_pattern}</code></span>}
-                      {f.app_pattern && <span>Program <code>{f.app_pattern}</code></span>}
-                      <span>{f.device_name ? `From ${f.device_name}` : 'From every device'}</span>
-                    </td>
-                    <td className="nw">{f.action === 'drop' ? 'Drops it' : `Stores as ${LEVELS[f.severity ?? 6]}`}</td>
-                    <td className="num">{count(f.hits)}</td>
-                    <td className="nw">{f.last_hit_at ? ago(f.last_hit_at) : 'Not yet'}</td>
-                    <td><button className="btn" onClick={() => setDeleting(f)}>Delete</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {remove.isError && <div className="flash" role="alert">{remove.error.message}</div>}
-      </Card>
+      </Drawer>
+      {list.data && (
+        <ul className="slist static" aria-label="Filters">
+          {list.data.length === 0 && <li className="slist-empty">No filters. Every message from a known device is stored as it arrives.</li>}
+          {list.data.map(f => (
+            <li key={f.id} className="slist-row">
+              <div><span className="slist-name">{f.label}</span><span className="slist-sub">{[f.text_pattern && `Text ${f.text_pattern}`, f.app_pattern && `Program ${f.app_pattern}`, f.device_name ? `From ${f.device_name}` : 'From every device'].filter(Boolean).join(', ')}</span></div>
+              <div className="slist-facts">{f.hits === 0 ? 'Caught nothing yet' : `Caught ${count(f.hits)}, last ${f.last_hit_at ? ago(f.last_hit_at) : ''}`}</div>
+              <div className="slist-flags"><span className={f.action === 'drop' ? 'flag warn' : 'flag off'}>{f.action === 'drop' ? 'Drops' : `Stores as ${LEVELS[f.severity ?? 6]}`}</span></div>
+              <div className="slist-side"><button type="button" className="btn small" onClick={() => setDeleting(f)}>Delete</button></div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.isError && <div className="notice" role="alert">Couldn't load them.</div>}
+      {remove.isError && <div className="flash" role="alert">{remove.error.message}</div>}
       <Confirm open={!!deleting} title={`Delete filter "${deleting?.label}"?`} body="Matching messages are stored as they arrive again, from within half a minute." confirm="Delete" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </>
   )

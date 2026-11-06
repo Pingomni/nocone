@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
-import { Card, Confirm, usePageTitle } from '../components/ui'
+import { useEffect, useState } from 'react'
+import { Confirm, usePageTitle } from '../components/ui'
+import { Drawer } from '../components/Drawer'
+import { Plus } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 
@@ -37,6 +39,7 @@ export function PortRules() {
   const [group, setGroup] = useState('')
   const [action, setAction] = useState<'mute' | 'skip'>('mute')
   const [notice, setNotice] = useState('')
+  const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<PortRule | null>(null)
   const types = (list.data?.types ?? []).filter(t => typeNames.includes(t.name)).flatMap(t => t.types)
   const body = { label, name_pattern: name, descr_pattern: descr, types, group_id: group, action }
@@ -60,6 +63,7 @@ export function PortRules() {
   const add = useMutation({
     mutationFn: () => api.post<{ id: string; changed: number }>('/port-rules', body),
     onSuccess: res => {
+      setAdding(false)
       setNotice(`Rule saved. ${action === 'skip' ? `${count(res.changed)} ${res.changed === 1 ? 'port is' : 'ports are'} no longer monitored.` : `Alerts are off for ${count(res.changed)} ${res.changed === 1 ? 'port' : 'ports'}.`} New ports that match are handled the same way.`)
       setLabel(''); setName(''); setDescr(''); setTypeNames([]); setGroup(''); setPreview(null)
       queryClient.invalidateQueries({ queryKey: ['port-rules'] })
@@ -71,20 +75,22 @@ export function PortRules() {
     onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['port-rules'] }) },
     onError: () => setDeleting(null),
   })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setNotice('')
-    add.mutate()
-  }
+
   const typeLabel = (r: PortRule) => (list.data?.types ?? []).filter(t => t.types.some(n => r.types.includes(n))).map(t => t.name).join(', ')
 
   return (
     <>
-      <div className="head"><h1>Port rules<span className="sub">Decide for every device at once which ports NOCOne leaves out or keeps quiet, such as VLANs, tunnels or customer ports.</span></h1></div>
-      <Card title="New rule">
-        <form className="form" onSubmit={submit}>
+      <div className="page-head">
+        <div>
+          <h1>Port rules</h1>
+          <p>Decide for every device at once which ports NOCOne leaves out or keeps quiet, such as VLANs, tunnels or customer ports.</p>
+        </div>
+        <button type="button" className="btn primary" onClick={() => { setNotice(''); add.reset(); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add rule</button>
+      </div>
+      {notice && <div className="discover-saved" role="status" style={{ marginBottom: 12 }}>{notice}</div>}
+      <Drawer wide open={adding} onClose={() => setAdding(false)} title="Add port rule" onSubmit={() => { setNotice(''); add.mutate() }}
+        footer={<><button className="btn primary" disabled={empty || add.isPending}>{action === 'skip' ? 'Save and stop monitoring' : 'Save and turn alerts off'}</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
           {add.isError && <div className="flash" role="alert">{add.error.message}</div>}
-          {notice && <div className="discover-saved" role="status">{notice}</div>}
           <fieldset className="rule-action">
             <legend>What the rule does</legend>
             {(['mute', 'skip'] as const).map(a => (
@@ -118,37 +124,22 @@ export function PortRules() {
                 : <>Matches <b>{count(preview.ports)}</b> {preview.ports === 1 ? 'port' : 'ports'} on {count(preview.devices)} {preview.devices === 1 ? 'device' : 'devices'}, such as <span className="mono">{preview.examples.join(', ')}</span>.</>}
             </p>
           )}
-          <div className="form-actions"><button className="btn primary" disabled={empty || add.isPending}>{action === 'skip' ? 'Save and stop monitoring' : 'Save and turn alerts off'}</button></div>
-        </form>
-      </Card>
-      <Card title="Rules">
-        {list.isError && <p role="alert">Couldn't load the rules.</p>}
-        {list.data?.rules.length === 0 && <p className="dim">No rules yet. Every port is monitored, unless its alerts were turned off on its own page.</p>}
-        {!!list.data?.rules.length && (
-          <div className="tbl">
-            <table>
-              <thead><tr><th>Rule</th><th>Matches</th><th>Does</th><th>Devices</th><th>Added</th><th /></tr></thead>
-              <tbody>
-                {list.data.rules.map(r => (
-                  <tr key={r.id}>
-                    <td>{r.label}</td>
-                    <td className="rule-match">
-                      {r.name_pattern && <span>Name <code>{r.name_pattern}</code></span>}
-                      {r.descr_pattern && <span>Description <code>{r.descr_pattern}</code></span>}
-                      {r.types.length > 0 && <span>Type {typeLabel(r)}</span>}
-                    </td>
-                    <td className="nw">{r.action === 'skip' ? "Doesn't monitor" : `Alerts off (${count(r.ports)})`}</td>
-                    <td className="nw">{r.group_name ? `Group ${r.group_name}` : 'Every device'}</td>
-                    <td className="nw" title={r.created_by ? `By ${r.created_by}` : undefined}>{ago(r.created_at)}</td>
-                    <td><button className="btn" onClick={() => setDeleting(r)}>Delete</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {remove.isError && <div className="flash" role="alert">{remove.error.message}</div>}
-      </Card>
+      </Drawer>
+      {list.data?.rules && (
+        <ul className="slist static" aria-label="Rules">
+          {list.data?.rules.length === 0 && <li className="slist-empty">No rules. Every port is monitored, unless its alerts were turned off on its own page.</li>}
+          {list.data?.rules.map(r => (
+            <li key={r.id} className="slist-row">
+              <div><span className="slist-name">{r.label}</span><span className="slist-sub">{[r.name_pattern && `Name ${r.name_pattern}`, r.descr_pattern && `Description ${r.descr_pattern}`, r.types.length > 0 && `Type ${typeLabel(r)}`].filter(Boolean).join(', ')}</span></div>
+              <div className="slist-facts">{r.group_name ? `Devices in ${r.group_name}` : 'Every device'}</div>
+              <div className="slist-flags"><span className={r.action === 'skip' ? 'flag warn' : 'flag off'}>{r.action === 'skip' ? 'Not monitored' : `Alerts off on ${count(r.ports)}`}</span></div>
+              <div className="slist-side"><span className="slist-when" title={r.created_by ? `Added by ${r.created_by}` : undefined}>{ago(r.created_at)}</span><button type="button" className="btn small" onClick={() => setDeleting(r)}>Delete</button></div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.isError && <div className="notice" role="alert">Couldn't load them.</div>}
+      {remove.isError && <div className="flash" role="alert">{remove.error.message}</div>}
       <Confirm open={!!deleting} title={`Delete rule "${deleting?.label}"?`}
         body={deleting?.action === 'skip' ? 'Ports it left out come back at their device\'s next poll.' : 'Alerts come back on for the ports this rule turned off.'}
         confirm="Delete" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
