@@ -426,9 +426,22 @@ func (s *Syslog) write(ctx context.Context, batch []queued) error {
 		}
 		// COPY isn't allowed on tables with row-level security, so this is a batch of inserts.
 		queries := &pgx.Batch{}
+		changed := map[string]bool{}
 		for _, item := range batch {
 			queries.Queue(`INSERT INTO syslog_messages (tenant_id, device_id, source, facility, severity, app, message, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 				item.ref.tenantID, item.ref.deviceID, item.source, item.msg.Facility, item.msg.Severity, item.msg.App, strings.ReplaceAll(item.msg.Text, "\x00", ""), item.msg.At)
+			// A configuration change goes in the device's event log too, once per user every ten
+			// minutes, as one commit can log many lines.
+			if user, ok := ConfigChangeBy(item.msg.Text); ok {
+				key := item.ref.deviceID + "|" + user
+				if !changed[key] {
+					changed[key] = true
+					queries.Queue(`INSERT INTO device_events (tenant_id, device_id, severity, message, at)
+						SELECT $1, $2, 'warning', $3, $4
+						WHERE NOT EXISTS (SELECT 1 FROM device_events WHERE device_id = $2 AND message = $3 AND at > $4::timestamptz - interval '10 minutes')`,
+						item.ref.tenantID, item.ref.deviceID, "Configuration changed by "+user+" (from the device's log)", item.msg.At)
+				}
+			}
 		}
 		return tx.SendBatch(ctx, queries).Close()
 	})

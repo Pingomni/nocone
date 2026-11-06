@@ -615,6 +615,22 @@ func TestSyslogSettingsApplyWithoutARestart(t *testing.T) {
 	if got := stored(1); len(got) != 1 || got[0].Message == "" {
 		t.Fatalf("stored %+v", got)
 	}
+	// A configuration change, logged twice, is one event in the device's log, naming who made it.
+	send("<13>Nov  3 10:00:00 router app: %SYS-5-CONFIG_I: Configured from console by jsmith on vty0")
+	send("<13>Nov  3 10:00:00 router app: %SYS-5-CONFIG_I: Configured from console by jsmith on vty0")
+	stored(3)
+	var changes int
+	if err := db.AsSystem(ctx, f.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM device_events WHERE device_id = $1 AND message = 'Configuration changed by jsmith (from the device''s log)' AND category = 'config'`, d.ID).Scan(&changes)
+	}); err != nil || changes != 1 {
+		t.Fatalf("config change events: %d %v", changes, err)
+	}
+	if err := db.AsSystem(ctx, f.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM syslog_messages WHERE device_id = $1 AND message LIKE '%CONFIG_I%'`, d.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// A tenant can choose to keep only serious messages. 3 is an error and 6 is informational.
 	if _, err := f.pool.Exec(ctx, `UPDATE tenants SET syslog_keep_severity = 4 WHERE id = $1`, f.user.TenantID); err != nil {

@@ -97,6 +97,9 @@ type Collector struct {
 	// extrasRun and bridges are for the larger port tables, read less often than each poll.
 	extrasRun map[string]time.Time
 	bridges   map[string]map[int]int
+	// subscribers remembers devices that have had PPP sessions, so that losing every one of them
+	// still reports a count of none rather than nothing.
+	subscribers map[string]bool
 }
 
 // NewCollector creates a Collector. Without a library, only system and port data is collected.
@@ -107,7 +110,7 @@ func NewCollector(timeout time.Duration, retries int, lib *profile.Library) *Col
 	if retries == 0 {
 		retries = 1
 	}
-	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, lastRun: map[string]map[string]time.Time{}}
+	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, subscribers: map[string]bool{}, lastRun: map[string]map[string]time.Time{}}
 }
 
 // Collect polls a device. An unreachable device gives a result saying so, which is a normal outcome.
@@ -163,7 +166,29 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 	result.Status = "up"
 	result.Data = &data
 	c.collectSpecs(ctx, client, target, data, &result)
+	if row, ok := c.subscriberSessions(target.ID, data.Ports); ok {
+		result.Specs = append(result.Specs, SpecResult{SpecID: "ppp-sessions", Kind: "sessions", Rows: []profile.Entity{row}})
+	}
 	return finish()
+}
+
+// subscriberSessions counts the PPP sessions (PPPoE, L2TP, PPTP, SSTP) a concentrator has up now.
+// Each is an interface that exists while the session does.
+func (c *Collector) subscriberSessions(deviceID string, ports []PortData) (profile.Entity, bool) {
+	n := 0
+	for _, p := range ports {
+		if p.Type == ifTypePPP && p.OperUp {
+			n++
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n == 0 && !c.subscribers[deviceID] {
+		return profile.Entity{}, false
+	}
+	c.subscribers[deviceID] = true
+	value := float64(n)
+	return profile.Entity{Kind: "sessions", Key: "ppp-sessions", Name: "PPP sessions", Unit: "sessions", Value: &value, Attrs: map[string]string{"role": "subscribers"}}, true
 }
 
 func (c *Collector) classifyFailure(ctx context.Context, target Target, result *Result) {

@@ -122,3 +122,17 @@ Each router's route count (IP-FORWARD-MIB) and default route are read every two 
 - A route or prefix count that moves at least a quarter (and at least 10) from its usual level is logged as an event, marked for 30 minutes, and opens the problem "The routing table changed suddenly". Falling by half or more is critical, so the "Hardware or routing problem" alert fires. A lasting change becomes the new usual within about half an hour.
 - A default route that goes missing is critical, but only on a device that had one, so routers without a default by design stay quiet.
 - A peer falling to no prefixes stays a warning, as its BGP session alert already covers that.
+
+## Syslog checks
+
+Problems reads the last hour of syslog for three things alerts on single lines miss:
+
+- Routing neighbours flapping: six or more BGP, OSPF, IS-IS or LDP up and down messages about one neighbour within an hour (serious).
+- Failed logins: 20 or more within 15 minutes is a warning, 200 or more serious, with the source addresses and user names tried.
+- Hardware faults the device logs: a failed power supply or fan, or overheating, within the last 30 minutes (serious).
+
+A configuration change a device logs (Cisco CONFIG_I, Junos UI_COMMIT, RouterOS "changed by", and similar) becomes "Configuration changed by <user>" in its event log, once per user every ten minutes.
+
+## Subscribers
+
+Network, Subscribers shows each PPPoE (or L2TP, PPTP, SSTP) concentrator: sessions now and usually, sessions started and ended in the last hour, traffic to and from subscribers, the ten busiest subscribers, and graphs. Sessions are counted from the concentrator's session interfaces each poll. MikroTik's DHCP lease count is read too. Either count falling or rising a quarter from usual (and by at least 10) is logged, marked and opens a problem; falling by half is critical and raises the "Hardware or routing problem" alert.

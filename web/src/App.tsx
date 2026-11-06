@@ -17,6 +17,7 @@ import { Fleet, Logs, Reports, Services } from './pages/Operations'
 import { Groups } from './pages/Groups'
 import { Downtime } from './pages/Downtime'
 import { Locate } from './pages/Locate'
+import { Subscribers } from './pages/Subscribers'
 import { Wall } from './pages/Wall'
 import { Discovery, Ports, Profiles, Search } from './pages/Explore'
 import { Users } from './pages/Users'
@@ -96,6 +97,7 @@ export default function App() {
         <Route path="/events" element={<Navigate to="/logs?view=events" replace />} />
         <Route path="/reports/downtime" element={<Downtime />} />
         <Route path="/locate" element={<Locate />} />
+        <Route path="/subscribers" element={<Subscribers />} />
         <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />

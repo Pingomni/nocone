@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,7 +151,7 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 		SELECT e.device_id::text, CASE WHEN e.kind = 'sensor' AND e.unit = 'dBm' AND (e.name ILIKE '%receive%' OR e.name ILIKE '%rx%') THEN 'optical' ELSE e.kind END,
 		       e.name, COALESCE(e.state, ''), COALESCE(e.state_text, ''), COALESCE(e.attrs->>'port', ''), COALESCE(e.attrs->>'admin', ''), COALESCE(e.attrs->>'remote_as', ''), e.value, e.baseline_value
 		FROM entities e JOIN devices d ON d.id = e.device_id
-		WHERE NOT e.ignored AND (e.kind = 'bgp_peer' OR (e.kind = 'sensor' AND e.unit = 'dBm') OR (e.kind IN ('status', 'sensor', 'power') AND e.state = 'critical') OR (e.kind IN ('routing', 'bgp_prefixes') AND e.state IN ('warning', 'critical'))) AND `+scope, deviceID, now)
+		WHERE NOT e.ignored AND (e.kind = 'bgp_peer' OR (e.kind = 'sensor' AND e.unit = 'dBm') OR (e.kind IN ('status', 'sensor', 'power') AND e.state = 'critical') OR (e.kind IN ('routing', 'bgp_prefixes', 'sessions') AND e.state IN ('warning', 'critical'))) AND `+scope, deviceID, now)
 	if err != nil {
 		return snap, fmt.Errorf("read entities: %w", err)
 	}
@@ -180,6 +181,19 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	if snap.Loops, err = loadLoops(ctx, tx, scope, deviceID, now); err != nil {
 		return snap, err
 	}
+	rows, err = tx.Query(ctx, `
+		SELECT m.device_id::text, m.message, m.at FROM syslog_messages m JOIN devices d ON d.id = m.device_id
+		WHERE m.at > $3 AND m.message ~* $4 AND `+scope+` ORDER BY m.at DESC LIMIT $5`, deviceID, now, now.Add(-flapLogWindow), logPrefilter, maxLogRows)
+	if err != nil {
+		return snap, fmt.Errorf("read syslog: %w", err)
+	}
+	if snap.Logs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (logLine, error) {
+		var l logLine
+		return l, r.Scan(&l.DeviceID, &l.Message, &l.At)
+	}); err != nil {
+		return snap, fmt.Errorf("read syslog: %w", err)
+	}
+	slices.Reverse(snap.Logs) // the newest are read, so a flood can't hide them, then put back in order
 	if deviceID != "" {
 		return snap, nil
 	}

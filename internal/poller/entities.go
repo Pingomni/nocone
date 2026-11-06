@@ -232,9 +232,11 @@ const (
 	routeSettle = 0.1
 )
 
-// routeCount is a route count or a BGP peer's prefix count, which is watched for sudden changes.
+// routeCount is a count watched for sudden changes: routes, a BGP peer's prefixes, a concentrator's
+// subscriber sessions, or DHCP leases.
 func routeCount(row profile.Entity) bool {
-	return row.Kind == "bgp_prefixes" || (row.Kind == "routing" && row.Attrs["role"] == "count")
+	return row.Kind == "bgp_prefixes" || (row.Kind == "routing" && row.Attrs["role"] == "count") ||
+		(row.Kind == "sessions" && (row.Attrs["role"] == "subscribers" || row.Name == "DHCP leases"))
 }
 
 // noteRoutes keeps a route or prefix count's usual level, and marks a reading far from it. A default
@@ -263,7 +265,7 @@ func noteRoutes(old map[string]string, row *profile.Entity, at time.Time) string
 	if gap := math.Abs(value - usual); gap >= routeChangeMin && gap >= usual*routeChangeShare && !recent {
 		changedAt, recent = at, true
 		row.Attrs["was"] = strconv.FormatFloat(math.Round(usual), 'f', 0, 64)
-		what := "Routes"
+		what := row.Name
 		if row.Kind == "bgp_prefixes" {
 			what = "BGP prefixes from " + row.Name
 		}

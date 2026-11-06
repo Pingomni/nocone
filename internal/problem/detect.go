@@ -110,6 +110,8 @@ type Snapshot struct {
 	Conflicts   []addressConflict
 	// Signs of switching and routing loops.
 	Loops LoopData
+	// Recent syslog that some check may want.
+	Logs []logLine
 }
 
 // Analyse finds problems in a snapshot. Whole-network checks only make sense when it holds every device.
@@ -142,6 +144,13 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 		out = append(out, shared...)
 	}
 	out = append(out, loopFindings(s, ports, wholeNetwork)...)
+	logs := map[string][]logLine{}
+	for _, l := range s.Logs {
+		logs[l.DeviceID] = append(logs[l.DeviceID], l)
+	}
+	for _, d := range s.Devices {
+		out = append(out, logFindings(d, logs[d.ID], now)...)
+	}
 	for _, d := range s.Devices {
 		if !together[d.ID] {
 			out = append(out, reachability(d)...)
@@ -330,8 +339,8 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			adminDown[p.Name] = true
 		}
 	}
-	var peers, weak, faults, routes []string
-	severity, routeSeverity := "warning", "warning"
+	var peers, weak, faults, routes, subscribers []string
+	severity, routeSeverity, subscriberSeverity := "warning", "warning", "warning"
 	for _, e := range entities {
 		switch e.Kind {
 		case "bgp_peer":
@@ -354,6 +363,14 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			}
 			if drop >= opticalBadDropDB {
 				severity = "serious"
+			}
+		case "sessions":
+			if (e.State != "warning" && e.State != "critical") || e.Value == nil {
+				continue
+			}
+			subscribers = append(subscribers, fmt.Sprintf("%s: %.0f, %s", e.Name, *e.Value, strings.ToLower(e.StateText)))
+			if e.State == "critical" {
+				subscriberSeverity = "critical"
 			}
 		case "routing", "bgp_prefixes":
 			if e.State != "warning" && e.State != "critical" {
@@ -386,6 +403,13 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			Title:  fmt.Sprintf("Fibre signal has weakened on %s", d.Name),
 			Cause:  "Received light has fallen since NOCOne first saw this module. A dirty connector, a bent or damaged fibre or an ageing optic can do this, often before the link fails.",
 			Advice: "Clean the connectors and inspect the fibre path.", Evidence: weak})
+	}
+	if len(subscribers) > 0 {
+		out = append(out, Finding{Key: "subscribers:" + d.ID, Kind: "subscriber_drop", DeviceID: d.ID, Severity: subscriberSeverity, Hold: 2 * time.Minute,
+			Title:    fmt.Sprintf("Subscribers on %s changed suddenly", d.Name),
+			Cause:    "Subscriber sessions or DHCP leases moved far from their usual number. Many falling at once points to a lost uplink or access link, a RADIUS or DHCP server problem, or the concentrator restarting.",
+			Advice:   "Check the access network behind this device, its uplink, and the RADIUS or DHCP servers it uses.",
+			Evidence: subscribers})
 	}
 	if len(routes) > 0 {
 		out = append(out, Finding{Key: "routing:" + d.ID, Kind: "routing_change", DeviceID: d.ID, Severity: routeSeverity, Hold: 2 * time.Minute,

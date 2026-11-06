@@ -185,3 +185,18 @@ func TestRoutingTableChanges(t *testing.T) {
 		t.Fatal("taken as hardware")
 	}
 }
+
+func TestSubscribersDropping(t *testing.T) {
+	s := Snapshot{Devices: []deviceData{up("bras")}, Entities: []entityData{
+		{DeviceID: "bras", Kind: "sessions", Name: "PPP sessions", State: "critical", StateText: "Down from about 640", Value: num(12)},
+		{DeviceID: "bras", Kind: "sessions", Name: "Active sessions", Value: num(5)},
+	}}
+	got := Analyse(s, true, at)
+	f, ok := findingOf(got, "subscriber_drop")
+	if !ok || f.Severity != "critical" || len(f.Evidence) != 1 || f.Evidence[0] != "PPP sessions: 12, down from about 640" {
+		t.Fatalf("%+v", got)
+	}
+	if _, ok := findingOf(got, "hardware"); ok {
+		t.Fatal("taken as hardware")
+	}
+}
