@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Wordmark } from '../components/Brand'
+import { BrandIcon, Wordmark } from '../components/Brand'
 import { ApiError, api, type User } from '../lib/api'
 
 // The Pulse mark at the scale of the room: the ring of One, and a heartbeat line that comes in
@@ -10,11 +10,29 @@ function Trace({ busy }: { busy: boolean }) {
   const [tried, setTried] = useState(false)
   if (busy && !tried) setTried(true)
   return (
-    <svg className="signin-trace" viewBox="0 0 640 320" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">
+    <svg className="signin-trace" viewBox="0 0 628 320" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">
+      <defs>
+        {/* The signal warms from the line's grey into NOCOne blue as it reaches the form. */}
+        <linearGradient id="signin-signal" x1="0" x2="628" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0.3" className="signin-stop-cold" />
+          <stop offset="1" className="signin-stop-warm" />
+        </linearGradient>
+        {/* A faint graticule, as on a scope's screen, fading out away from the ring. */}
+        <pattern id="signin-grid" width="24" height="24" patternUnits="userSpaceOnUse" x="-12" y="-4">
+          <circle cx="12" cy="12" r="1.3" className="signin-dot" />
+        </pattern>
+        <radialGradient id="signin-fade" cx="300" cy="160" r="300" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fff" stopOpacity="1" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <mask id="signin-mask"><rect x="-300" y="-140" width="1000" height="600" fill="url(#signin-fade)" /></mask>
+      </defs>
+      <rect x="-300" y="-140" width="1000" height="600" fill="url(#signin-grid)" mask="url(#signin-mask)" />
       <circle className="signin-ring" cx="300" cy="160" r="118" />
       <path className="signin-lead" d="M-2400 160H0" />
-      <path className="signin-line" pathLength={1} d="M0 160H220L262 76L316 250L352 160H617" />
-      <circle className={busy ? 'signin-node beating' : tried ? 'signin-node settled' : 'signin-node'} cx="628" cy="160" r="11" />
+      <path className="signin-line" pathLength={1} d="M0 160H220L262 76L316 250L352 160H628" stroke="url(#signin-signal)" />
+      <circle className="signin-halo" cx="628" cy="160" r="19" />
+      <circle className={busy ? 'signin-node beating' : tried ? 'signin-node settled' : 'signin-node'} cx="628" cy="160" r="10" />
     </svg>
   )
 }
@@ -23,9 +41,12 @@ function Frame({ busy, children }: { busy: boolean; children: ReactNode }) {
   return (
     <main className="signin">
       <Trace busy={busy} />
-      <div className="signin-panel">
-        <div className="signin-word"><Wordmark /></div>
-        {children}
+      <div className="signin-side">
+        <div className="signin-panel">
+          <div className="signin-word"><BrandIcon /><Wordmark /></div>
+          {children}
+        </div>
+        <p className="signin-host">Signing in to <strong>{window.location.host}</strong></p>
       </div>
     </main>
   )
@@ -105,7 +126,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
     <Frame busy={busy}>
       <form className="signin-form" onSubmit={submit}>
         <h1>Sign in</h1>
-        <p className="signin-hint">Use the account your NOCOne administrator gave you.</p>
+        <p className="signin-hint">Use the account your administrator gave you.</p>
         {error && <div className="flash" id="login-error" role="alert">{error}</div>}
         <label className="field">Username
           <input className="input" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus aria-describedby={described} value={username} onChange={e => setUsername(e.target.value)} />
