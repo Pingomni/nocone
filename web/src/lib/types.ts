@@ -353,7 +353,15 @@ export interface Account {
   last_login_at: string | null
   scoped: boolean
   groups: string[]
+  access: AccessEntry[]
   custom_role_id: string
+}
+
+/** A group or device a user limited to some devices may reach, and whether only to look. */
+export interface AccessEntry {
+  kind: 'group' | 'device'
+  id: string
+  view_only: boolean
 }
 
 export interface CustomRole {

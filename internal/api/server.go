@@ -166,7 +166,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/auth/saml/start", s.handleSAMLStart)
 		r.Post("/auth/saml/acs", s.handleSAMLACS)
 		r.Group(func(r chi.Router) {
-			r.Use(s.requireAuth)
+			r.Use(s.requireAuth, s.guardViewOnly)
 			r.Get("/auth/me", s.handleMe)
 			r.Get("/version", s.handleVersion)
 			r.Post("/auth/logout", s.handleLogout)

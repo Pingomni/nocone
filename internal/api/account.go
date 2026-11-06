@@ -224,19 +224,28 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUserScope(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Scoped bool     `json:"scoped"`
-		Groups []string `json:"groups"`
+		Scoped bool          `json:"scoped"`
+		Groups []string      `json:"groups"` // full access to these groups, as before access had levels
+		Access []auth.Access `json:"access"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	access := req.Access
 	for _, id := range req.Groups {
-		if !uuidPattern.MatchString(id) {
-			writeError(w, http.StatusBadRequest, "Unknown group.")
+		access = append(access, auth.Access{Kind: "group", ID: id})
+	}
+	if len(access) > 500 {
+		writeError(w, http.StatusBadRequest, "That's too many entries; use a device group instead.")
+		return
+	}
+	for _, a := range access {
+		if !uuidPattern.MatchString(a.ID) {
+			writeError(w, http.StatusBadRequest, "Unknown group or device.")
 			return
 		}
 	}
-	if err := s.auth.SetUserScope(r.Context(), userFrom(r.Context()), chi.URLParam(r, "userID"), req.Scoped, req.Groups, clientOf(r).IP); err != nil {
+	if err := s.auth.SetUserScope(r.Context(), userFrom(r.Context()), chi.URLParam(r, "userID"), req.Scoped, access, clientOf(r).IP); err != nil {
 		accountError(w, "set user scope", err)
 		return
 	}

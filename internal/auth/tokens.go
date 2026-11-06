@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,12 +107,12 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 	hash := hashToken(token)
 	err := s.pool.QueryRow(ctx, `
 		SELECT t.id::text, t.read_only, u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.scoped,
-			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id),
+			`+scopeColumns+`,
 			COALESCE(u.custom_role_id::text, '')
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now())
 		  AND u.disabled_at IS NULL AND NOT u.must_change_password AND u.`+db.TenantActive, hash).
-		Scan(&id, &readOnly, &user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.Scoped, &user.Groups, &customRole)
+		Scan(&id, &readOnly, &user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.Scoped, &user.Groups, &user.Devices, &user.ViewOnly, &customRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}
@@ -130,14 +131,36 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 	return user, nil
 }
 
-// DeviceScope returns the groups limiting what a user sees, for db.WithDeviceScope. An
-// unscoped user returns nil. A scoped user with no groups returns a value matching nothing.
+// scopeColumns reads a user u's groups, single devices, and which of either are view only.
+const scopeColumns = `ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id),
+			ARRAY(SELECT a.device_id::text FROM user_device_access a WHERE a.user_id = u.id),
+			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id AND a.view_only
+			      UNION ALL SELECT a.device_id::text FROM user_device_access a WHERE a.user_id = u.id AND a.view_only)`
+
+// DeviceScope returns the groups and devices limiting what a user sees, for db.WithDeviceScope.
+// An unscoped user returns nil. A scoped user with neither returns a value matching nothing.
 func (u User) DeviceScope() []string {
 	if !u.Scoped {
 		return nil
 	}
-	if len(u.Groups) == 0 {
+	scope := append(append([]string{}, u.Groups...), u.Devices...)
+	if len(scope) == 0 {
 		return []string{"00000000-0000-0000-0000-000000000000"}
 	}
-	return u.Groups
+	return scope
+}
+
+// FullAccess returns the groups and devices a scoped user may change, not only look at.
+func (u User) FullAccess() (groups, devices []string) {
+	for _, g := range u.Groups {
+		if !slices.Contains(u.ViewOnly, g) {
+			groups = append(groups, g)
+		}
+	}
+	for _, d := range u.Devices {
+		if !slices.Contains(u.ViewOnly, d) {
+			devices = append(devices, d)
+		}
+	}
+	return groups, devices
 }

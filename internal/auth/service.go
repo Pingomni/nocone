@@ -68,9 +68,12 @@ type User struct {
 	// MustChangePassword is set for an account an administrator created or reset.
 	MustChangePassword bool `json:"must_change_password"`
 	TwoFactorEnabled   bool `json:"two_factor_enabled"`
-	// Scoped users see only the devices in Groups.
-	Scoped bool     `json:"scoped"`
-	Groups []string `json:"groups"`
+	// Scoped users see only the devices in Groups, and the Devices named one by one. Those of
+	// them in ViewOnly they can look at but not change.
+	Scoped   bool     `json:"scoped"`
+	Groups   []string `json:"groups"`
+	Devices  []string `json:"devices"`
+	ViewOnly []string `json:"view_only"`
 	// Permissions are what a custom role grants on top of the viewer role.
 	Permissions []string `json:"permissions"`
 	// PlatformAdmin may create tenants, across the whole installation.
@@ -269,14 +272,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	hash := hashToken(token)
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.must_change_password, u.totp_secret IS NOT NULL, u.scoped,
-			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id), s.last_seen_at,
+			`+scopeColumns+`, s.last_seen_at,
 			COALESCE(u.custom_role_id::text, ''), u.platform_admin, t.organization,
 			t.require_two_factor AND u.totp_secret IS NULL AND u.oidc_subject IS NULL AND NOT u.scim_managed
 		FROM sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
 		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive+`
 		  AND (t.idle_minutes IS NULL OR s.last_seen_at > now() - make_interval(mins => t.idle_minutes))`,
 		hash, time.Now().Add(-s.idle)).
-		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
+		Scan(&user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &user.Devices, &user.ViewOnly, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}

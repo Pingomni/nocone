@@ -255,7 +255,15 @@ type Account struct {
 	CreatedAt        time.Time  `json:"created_at"`
 	Scoped           bool       `json:"scoped"`
 	Groups           []string   `json:"groups"`
+	Access           []Access   `json:"access"`
 	CustomRoleID     string     `json:"custom_role_id"`
+}
+
+// Access is one group or device a scoped user may reach.
+type Access struct {
+	Kind     string `json:"kind"` // "group" or "device"
+	ID       string `json:"id"`
+	ViewOnly bool   `json:"view_only"`
 }
 
 // ListUsers returns the accounts in the admin's tenant. The users table has no row-level
@@ -263,7 +271,10 @@ type Account struct {
 func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]Account, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, username, display_name, role, disabled_at IS NOT NULL, totp_secret IS NOT NULL, must_change_password, last_login_at, created_at, scoped,
-			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = users.id), COALESCE(custom_role_id::text, '')
+			ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = users.id),
+			COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'group', 'id', a.group_id, 'view_only', a.view_only)) FROM user_group_access a WHERE a.user_id = users.id), '[]')
+			  || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'device', 'id', a.device_id, 'view_only', a.view_only)) FROM user_device_access a WHERE a.user_id = users.id), '[]'),
+			COALESCE(custom_role_id::text, '')
 		FROM users WHERE tenant_id = $1 ORDER BY username`, tenantID)
 	if err != nil {
 		return nil, err
@@ -272,7 +283,7 @@ func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]Account, er
 	out := []Account{}
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Role, &a.Disabled, &a.TwoFactorEnabled, &a.MustChange, &a.LastLoginAt, &a.CreatedAt, &a.Scoped, &a.Groups, &a.CustomRoleID); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Role, &a.Disabled, &a.TwoFactorEnabled, &a.MustChange, &a.LastLoginAt, &a.CreatedAt, &a.Scoped, &a.Groups, &a.Access, &a.CustomRoleID); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -368,7 +379,7 @@ func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, r
 
 // SetUserScope limits a user to some device groups, or lifts the limit. Administrators can't be
 // scoped, because they manage the groups themselves.
-func (s *Service) SetUserScope(ctx context.Context, admin User, id string, scoped bool, groups []string, ip string) error {
+func (s *Service) SetUserScope(ctx context.Context, admin User, id string, scoped bool, access []Access, ip string) error {
 	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
 		var username, role string
 		err := tx.QueryRow(ctx, `SELECT username, role FROM users WHERE id = $1 AND tenant_id = $2`, id, admin.TenantID).Scan(&username, &role)
@@ -387,11 +398,35 @@ func (s *Service) SetUserScope(ctx context.Context, admin User, id string, scope
 		if _, err := tx.Exec(ctx, `DELETE FROM user_group_access WHERE user_id = $1`, id); err != nil {
 			return err
 		}
-		// Selecting through device_groups means row-level security rejects another tenant's groups.
-		if _, err := tx.Exec(ctx, `INSERT INTO user_group_access (user_id, group_id) SELECT $1, g.id FROM device_groups g WHERE g.id = ANY($2::uuid[])`, id, groups); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM user_device_access WHERE user_id = $1`, id); err != nil {
 			return err
 		}
-		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.scope", username, ip, map[string]any{"scoped": scoped, "groups": len(groups)})
+		groups, devices, viewOnly := 0, 0, 0
+		for _, a := range access {
+			if !scoped {
+				break
+			}
+			// Selecting through device_groups and devices means row-level security rejects another
+			// tenant's groups and devices.
+			var sql string
+			switch a.Kind {
+			case "group":
+				sql = `INSERT INTO user_group_access (user_id, group_id, view_only) SELECT $1, g.id, $3 FROM device_groups g WHERE g.id = $2::uuid ON CONFLICT DO NOTHING`
+				groups++
+			case "device":
+				sql = `INSERT INTO user_device_access (user_id, device_id, view_only) SELECT $1, d.id, $3 FROM devices d WHERE d.id = $2::uuid ON CONFLICT DO NOTHING`
+				devices++
+			default:
+				return FormError("Each entry must be a group or a device.")
+			}
+			if _, err := tx.Exec(ctx, sql, id, a.ID, a.ViewOnly); err != nil {
+				return err
+			}
+			if a.ViewOnly {
+				viewOnly++
+			}
+		}
+		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.scope", username, ip, map[string]any{"scoped": scoped, "groups": groups, "devices": devices, "view_only": viewOnly})
 	})
 }
 
