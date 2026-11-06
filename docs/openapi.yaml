@@ -50,6 +50,11 @@ paths:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
   /problems:
     get: {summary: "Problems NOCOne has found, worst first. state=resolved lists cleared ones", responses: {'200': {description: Success}}}
+  /port-rules:
+    get: {summary: "Rules that leave ports out (skip) or turn their alerts off (mute) on every device, and the interface types they can pick", responses: {'200': {description: OK}}}
+    post: {summary: "Add a rule and apply it to the ports there are now. Matches name_pattern and descr_pattern (globs, space separated), types, and optionally only group_id's devices", responses: {'201': {description: Added, with how many ports changed}}}
+  /port-rules/preview: {post: {summary: How many ports and devices a rule would match now, with examples, responses: {'200': {description: OK}}}}
+  /port-rules/{ruleID}: {delete: {summary: "Delete a rule: muted ports get alerts back, skipped ports return at their next poll", parameters: [{name: ruleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}}
   /problems/settings:
     get: {summary: "Every automatic check, its limits with defaults and ranges, and which this tenant turned off or changed", responses: {'200': {description: OK}}}
     put: {summary: "Turn checks off and change limits; limits left at their default are dropped. Problems rescan straight away (administrators)", responses: {'200': {description: Saved}, '400': {description: Unknown check or limit, or out of range}}}

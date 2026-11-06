@@ -1576,3 +1576,16 @@ td.actions .btn+.btn{margin-left:6px}
 .check-limit.changed .input{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
 .checks-actions{position:sticky;bottom:0;background:var(--page);padding:10px 0;border-top:1px solid var(--ring)}
 @media (max-width:760px){.check-row{grid-template-columns:minmax(0,1fr)}.check-limits{padding-left:40px}.check-limit{grid-template-columns:minmax(0,1fr) auto;}.check-limit>:last-child{grid-column:1/-1}}
+/* Port rules */
+.rule-action{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.rule-action legend,.rule-types legend{font-size:13px;font-weight:600;margin-bottom:8px;padding:0}
+.rule-choice{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;padding:10px 12px;border:1px solid var(--ring);border-radius:8px;cursor:pointer}
+.rule-choice.on{border-color:var(--accent);background:var(--accent-wash)}
+.rule-choice input{grid-row:span 2;margin:2px 0 0}
+.rule-choice-title{font-weight:600;font-size:14px}
+.rule-choice-text{font-size:12.5px;color:var(--ink2)}
+.rule-types{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px}
+.rule-types legend{width:100%}
+.rule-types .check{font-weight:500}
+.rule-preview{margin:0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.rule-match{display:flex;flex-direction:column;gap:2px;font-size:12.5px}

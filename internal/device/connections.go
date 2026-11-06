@@ -278,7 +278,7 @@ func (s *Store) SearchEvents(ctx context.Context, tenantID string, f EventSearch
 func (s *Store) SetPortIgnored(ctx context.Context, user auth.User, ip, deviceID, portID string, ignored bool) error {
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		var name string
-		err := tx.QueryRow(ctx, `UPDATE ports SET ignored = $3 WHERE id = $1 AND device_id = $2 RETURNING name`, portID, deviceID, ignored).Scan(&name)
+		err := tx.QueryRow(ctx, `UPDATE ports SET ignored = $3, ignored_by_rule = NULL WHERE id = $1 AND device_id = $2 RETURNING name`, portID, deviceID, ignored).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

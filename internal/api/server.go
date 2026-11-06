@@ -179,6 +179,7 @@ func (s *Server) Handler() http.Handler {
 			s.traceRoutes(r)
 			s.customOIDRoutes(r)
 			s.dashboardRoutes(r)
+			s.portRuleRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "Not found.")

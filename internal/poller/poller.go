@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/portrule"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
@@ -244,6 +246,22 @@ func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
 // stored came through an outage buffer or was delivered twice: its samples still fill the graphs,
 // but it must not overwrite newer state.
 func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
+	var rules []portrule.Rule
+	if result.Data != nil {
+		err := db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error {
+			var err error
+			rules, err = portrule.ForDevice(ctx, tx, job.ID)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if len(rules) > 0 {
+			data := *result.Data
+			data.Ports = slices.DeleteFunc(slices.Clone(data.Ports), func(port PortData) bool { return portrule.Skipped(rules, port.Name, port.Alias, port.Type) })
+			result.Data = &data
+		}
+	}
 	stale, err := p.isStale(ctx, job, result.At)
 	if err != nil {
 		return err
@@ -263,6 +281,10 @@ func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
 		return p.markDown(ctx, job, result.Reason, result.At, result.TookMs)
 	}
 	if err := p.store(ctx, job, *result.Data, result.At, result.TookMs); err != nil {
+		return err
+	}
+	err = db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error { return portrule.ApplyToNew(ctx, tx, job.ID, rules) })
+	if err != nil {
 		return err
 	}
 	if len(result.TimingsMs) > 0 {
