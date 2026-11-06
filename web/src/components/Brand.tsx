@@ -1,14 +1,13 @@
-const LINES = 'M9 13L31 32M9 51L31 32M9 32H57'
+// The Pulse mark: a heartbeat running through the O of One, ending in a node. One view of the
+// network, always listening. It's drawn in the app's own blue.
+const PULSE = 'M6 33H19L25 22L33 44L39 33H50'
 
-// The Converge mark: many devices joining into one teal node.
 export function BrandMark() {
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true">
-      <path d={LINES} fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="9" cy="13" r="5" fill="currentColor" />
-      <circle cx="9" cy="32" r="5" fill="currentColor" />
-      <circle cx="9" cy="51" r="5" fill="currentColor" />
-      <circle cx="57" cy="32" r="5.5" fill="var(--accent)" />
+      <circle cx="32" cy="32" r="19" fill="none" stroke="currentColor" strokeOpacity=".3" strokeWidth="5" />
+      <path d={PULSE} fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="55" cy="33" r="4.5" fill="var(--accent)" />
     </svg>
   )
 }
@@ -16,20 +15,10 @@ export function BrandMark() {
 export function BrandIcon() {
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true">
-      <defs>
-        <linearGradient id="brand-g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#0d7f78" />
-          <stop offset="1" stopColor="#155e75" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="15" fill="url(#brand-g)" />
-      <g transform="translate(8.3 8.3) scale(.74)">
-        <path d={LINES} fill="none" stroke="#fff" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="9" cy="13" r="5" fill="#fff" />
-        <circle cx="9" cy="32" r="5" fill="#fff" />
-        <circle cx="9" cy="51" r="5" fill="#fff" />
-        <circle cx="57" cy="32" r="6" fill="#5eead4" />
-      </g>
+      <rect width="64" height="64" rx="14" fill="#0B64DD" />
+      <circle cx="32" cy="32" r="19" fill="none" stroke="#fff" strokeOpacity=".35" strokeWidth="5" />
+      <path d={PULSE} fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="55" cy="33" r="4.5" fill="#9CC8FF" />
     </svg>
   )
 }

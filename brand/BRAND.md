@@ -10,7 +10,7 @@
 |---|---|
 | Spelling | `NOCOne`, one word, with NOC in capitals |
 | Spoken | "N-O-C One" or "knock one" |
-| In logos | NOC in the main color and One in teal, so it can't be read as "no cone" |
+| In logos | NOC in the ink color and One in blue, so it can't be read as "no cone" |
 | Tagline (proposal) | "Many devices, one view." |
 
 ### How it differs from PingOmni Monitor
@@ -30,21 +30,31 @@
 
 | File | Use |
 |---|---|
-| `nocone-icon.svg`, `.png` | Product header, favicon, app icon; the Converge mark on the family's teal tile |
+| `nocone-icon.svg`, `.png` | Product header, favicon, app icon: the Pulse mark on a blue tile |
 | `nocone-logo-light-bg.svg`, `.png` | Website and documents on light backgrounds |
 | `nocone-logo-dark-bg.svg`, `.png` | Dark backgrounds |
-| `nocone-mark.svg` | PingOmni menus; follows the visitor's light or dark setting |
+| `nocone-mark.svg` | Menus; follows the visitor's light or dark setting |
 | `nocone-mark-light-bg.svg`, `nocone-mark-dark-bg.svg` | Fixed versions of the mark |
 | `brand-sheet.html`, `.png` | Overview of all of the above |
 
-The mark uses the PingOmni family's construction: 64-unit grid, stroke width 6, round ends, and a teal
-node at x=57, y=32. This logo is called Converge: three device lines join and run into one teal node, so many devices become one view. Don't use a letter as the logo. Keep clear space of at
-least the node's diameter around it. The wordmark letters are outlined from Liberation Sans Bold,
-so no font is needed to view it.
+**Changed on 2026-11-06 at the owner's request:** the teal Converge logo didn't fit the app, which is
+blue. The new logo is called Pulse: a heartbeat line runs through the O of One and ends in a node, so it
+reads as a network being watched, in one view. It's drawn in the app's own blue.
 
-## Colors
+Construction: 64-unit grid, stroke width 5, round ends. The ring is r=19 at 30–35% opacity, the
+pulse is `M6 33H19L25 22L33 44L39 33H50`, and the node is r=4.5 at x=55, y=33. Don't use a letter
+as the logo. Keep clear space of at least the node's diameter around it. The wordmark letters are
+outlined from Liberation Sans Bold, so no font is needed to view it.
 
-Taken from the RadiusOne live demo and the PingOmni site on 2026-11-02. They match `dnsone-brand-colors.txt`.
+| Logo color | Light | Dark |
+|---|---|---|
+| Tile, node, "One" | `#0B64DD` | `#61A2FF` |
+| Node on the blue tile | `#9CC8FF` | `#9CC8FF` |
+| Mark and "NOC" | `#1D2A3E` | `#E7ECF4` |
+
+## PingOmni family colors
+
+The app itself uses the blue above; these are the family colors, kept for the website and other products. Taken from the RadiusOne live demo and the PingOmni site on 2026-11-02. They match `dnsone-brand-colors.txt`.
 
 | Role | Light | Dark |
 |---|---|---|
