@@ -293,6 +293,13 @@ paths:
     get: {summary: Recent scans, responses: {'200': {description: OK}}}
     post: {summary: Start a scan, responses: {'202': {description: Started}}}
   /discovery/neighbours: {post: {summary: Scan unmonitored neighbours, responses: {'202': {description: Started}}}}
+  /discovery/schedules:
+    get: {summary: "Scans that repeat by themselves, with how the last run went. Credentials are never returned", responses: {'200': {description: OK}}}
+    post: {summary: "Save a scan that repeats every every_minutes (15 to 10080, default 60). target is a range or 'neighbours'", responses: {'201': {description: Saved}}}
+  /discovery/schedules/{scheduleID}:
+    put: {summary: Change how often it repeats, or pause and resume it, parameters: [{name: scheduleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Saved}}}
+    delete: {summary: Stop it repeating; past runs stay listed, parameters: [{name: scheduleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
+  /discovery/schedules/{scheduleID}/run: {post: {summary: Run it now, parameters: [{name: scheduleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'202': {description: Started}}}}
   /checks:
     get: {summary: Service checks, responses: {'200': {description: OK}}}
     post: {summary: Add a service check, responses: {'201': {description: Created}}}

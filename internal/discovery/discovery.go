@@ -18,6 +18,7 @@ import (
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
+	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
 )
 
@@ -38,6 +39,7 @@ type Job struct {
 	Error      string     `json:"error"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
+	Scheduled  bool       `json:"scheduled"`
 }
 
 // Request describes what to scan and which credentials to try.
@@ -56,6 +58,7 @@ type Service struct {
 	pool    *pgxpool.Pool
 	devices *device.Store
 	test    Tester
+	box     *secret.Box
 	base    context.Context
 	wg      sync.WaitGroup
 }
@@ -102,44 +105,57 @@ func (s *Service) Start(ctx context.Context, user auth.User, ip string, req Requ
 	if err != nil {
 		return "", err
 	}
-	return s.begin(ctx, user, ip, strings.TrimSpace(req.Target), hosts, req)
+	return s.begin(ctx, user, ip, strings.TrimSpace(req.Target), hosts, req, "")
 }
 
 // StartNeighbours scans the addresses of neighbours that aren't monitored yet.
 func (s *Service) StartNeighbours(ctx context.Context, user auth.User, ip string, req Request) (string, error) {
-	hosts, err := s.devices.NeighbourAddresses(ctx, user.TenantID)
+	hosts, err := s.neighbours(ctx, user.TenantID)
 	if err != nil {
 		return "", err
 	}
-	if len(hosts) == 0 {
-		return "", auth.FormError("No unmonitored neighbours with a known address were found.")
-	}
-	if len(hosts) > maxHosts {
-		hosts = hosts[:maxHosts]
-	}
-	return s.begin(ctx, user, ip, "Neighbours", hosts, req)
+	return s.begin(ctx, user, ip, "Neighbours", hosts, req, "")
 }
 
-func (s *Service) begin(ctx context.Context, user auth.User, ip, target string, hosts []string, req Request) (string, error) {
+func (s *Service) neighbours(ctx context.Context, tenantID string) ([]string, error) {
+	hosts, err := s.devices.NeighbourAddresses(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if len(hosts) == 0 {
+		return nil, auth.FormError("No unmonitored neighbours with a known address were found.")
+	}
+	return hosts[:min(len(hosts), maxHosts)], nil
+}
+
+// checkRequest validates the credentials and port, filling in the default port.
+func checkRequest(req *Request) error {
 	if len(req.Credentials) == 0 {
-		return "", auth.FormError("Enter at least one set of SNMP credentials.")
+		return auth.FormError("Enter at least one set of SNMP credentials.")
 	}
 	for _, c := range req.Credentials {
 		if err := c.Validate(); err != nil {
-			return "", auth.FormError(err.Error() + ".")
+			return auth.FormError(err.Error() + ".")
 		}
 	}
 	if req.Port == 0 {
 		req.Port = 161
 	}
 	if req.Port < 1 || req.Port > 65535 {
-		return "", auth.FormError("Port must be between 1 and 65535.")
+		return auth.FormError("Port must be between 1 and 65535.")
+	}
+	return nil
+}
+
+func (s *Service) begin(ctx context.Context, user auth.User, ip, target string, hosts []string, req Request, scheduleID string) (string, error) {
+	if err := checkRequest(&req); err != nil {
+		return "", err
 	}
 	var id string
 	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO discovery_jobs (tenant_id, target, status, total) VALUES ($1, $2, 'running', $3) RETURNING id::text`,
-			user.TenantID, target, len(hosts)).Scan(&id)
-		if err != nil {
+		err := tx.QueryRow(ctx, `INSERT INTO discovery_jobs (tenant_id, target, status, total, schedule_id) VALUES ($1, $2, 'running', $3, NULLIF($4, '')::uuid) RETURNING id::text`,
+			user.TenantID, target, len(hosts), scheduleID).Scan(&id)
+		if err != nil || scheduleID != "" { // a repeating scan was audited when it was saved
 			return err
 		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "discovery.start", target, ip, map[string]any{"hosts": len(hosts), "port": req.Port})
@@ -244,7 +260,7 @@ func (s *Service) Jobs(ctx context.Context, tenantID string) ([]Job, error) {
 	out := []Job{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id::text, target, status, total, scanned, found, added, error, started_at, finished_at
+			SELECT id::text, target, status, total, scanned, found, added, error, started_at, finished_at, schedule_id IS NOT NULL
 			FROM discovery_jobs ORDER BY started_at DESC LIMIT 20`)
 		if err != nil {
 			return err

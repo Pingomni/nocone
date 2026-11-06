@@ -68,6 +68,7 @@ func testServerWith(t *testing.T, configure func(*Server, *pgxpool.Pool)) *httpt
 	if err != nil {
 		t.Fatal(err)
 	}
+	disc.UseSecrets(box)
 	server.UseDiscovery(disc, lib)
 	server.UseChecks(checks.NewService(pool))
 	server.ExposeMetrics("", pool)

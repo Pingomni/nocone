@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
-import { Card, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
+import { Card, Confirm, Meter, PortStatus, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
 import { portTypeName } from '../lib/ports'
-import type { DiscoveryJob, Port, ProfileInfo, SearchResult } from '../lib/types'
+import type { DiscoveryJob, DiscoverySchedule, Port, ProfileInfo, SearchResult } from '../lib/types'
 
 const portUse = (p: Port) => (p.speed_bps > 0 ? (Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 100 : 0)
 
@@ -105,6 +105,47 @@ export function Search() {
   )
 }
 
+type Unit = 'minutes' | 'hours' | 'days'
+const UNIT_MINUTES: Record<Unit, number> = { minutes: 1, hours: 60, days: 1440 }
+
+// every says how often a scan repeats, in the largest whole unit.
+function every(minutes: number): string {
+  if (minutes % 1440 === 0) return minutes === 1440 ? 'Every day' : `Every ${minutes / 1440} days`
+  if (minutes % 60 === 0) return minutes === 60 ? 'Every hour' : `Every ${minutes / 60} hours`
+  return `Every ${minutes} min`
+}
+
+function split(minutes: number): [string, Unit] {
+  if (minutes % 1440 === 0) return [String(minutes / 1440), 'days']
+  if (minutes % 60 === 0) return [String(minutes / 60), 'hours']
+  return [String(minutes), 'minutes']
+}
+
+// until says when something is next due.
+function until(iso: string | null, now: number): string {
+  if (!iso) return 'Paused'
+  const minutes = Math.round((new Date(iso).getTime() - now) / 60_000)
+  if (minutes <= 0) return 'Due now'
+  const clock = new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  if (minutes < 60) return `In ${minutes} min, ${clock}`
+  if (minutes < 1440) return `In ${Math.round(minutes / 60)} h, ${clock}`
+  return `In ${Math.round(minutes / 1440)} d, ${new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${clock}`
+}
+
+// Interval is how often a scan repeats: a number and a unit, between 15 minutes and 7 days.
+function Interval({ amount, unit, onAmount, onUnit, label }: { amount: string; unit: Unit; onAmount: (v: string) => void; onUnit: (u: Unit) => void; label: string }) {
+  return (
+    <span className="repeat-every">
+      <input className="input" type="number" min={1} max={unit === 'days' ? 7 : unit === 'hours' ? 168 : 10080} required aria-label={`${label}, amount`} value={amount} onChange={e => onAmount(e.target.value)} />
+      <select className="input" aria-label={`${label}, unit`} value={unit} onChange={e => onUnit(e.target.value as Unit)}>
+        <option value="minutes">minutes</option>
+        <option value="hours">hours</option>
+        <option value="days">days</option>
+      </select>
+    </span>
+  )
+}
+
 export function Discovery() {
   usePageTitle('Discover devices')
   const queryClient = useQueryClient()
@@ -112,32 +153,69 @@ export function Discovery() {
   const [port, setPort] = useState('161')
   const [interval, setIntervalValue] = useState('60')
   const [communities, setCommunities] = useState('')
+  const [repeat, setRepeat] = useState(false)
+  const [amount, setAmount] = useState('1')
+  const [unit, setUnit] = useState<Unit>('hours')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [now] = useState(() => Date.now())
   const jobs = useQuery({ queryKey: ['discovery'], queryFn: () => api.get<DiscoveryJob[]>('/discovery'), refetchInterval: query => (query.state.data?.some(j => j.status === 'running') ? 2000 : 15_000) })
-  const body = () => ({
-    target,
+  const schedules = useQuery({ queryKey: ['discovery-schedules'], queryFn: () => api.get<DiscoverySchedule[]>('/discovery/schedules'), refetchInterval: 15_000 })
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['discovery'] })
+    queryClient.invalidateQueries({ queryKey: ['discovery-schedules'] })
+  }
+  const body = (scanTarget: string) => ({
+    target: scanTarget,
     port: Number(port),
     poll_interval_s: Number(interval),
     credentials: communities.split(/[\s,]+/).filter(Boolean).map(community => ({ version: '2c', community })),
+    every_minutes: Number(amount) * UNIT_MINUTES[unit],
   })
   const onDone = {
-    onSuccess: () => { setError(''); queryClient.invalidateQueries({ queryKey: ['discovery'] }) },
-    onError: (e: Error) => setError(e.message),
+    onSuccess: () => { setError(''); refresh() },
+    onError: (e: Error) => { setNotice(''); setError(e.message) },
   }
-  const scan = useMutation({ mutationFn: () => api.post('/discovery', body()), ...onDone })
-  const neighbours = useMutation({ mutationFn: () => api.post('/discovery/neighbours', body()), ...onDone })
+  const scan = useMutation({ mutationFn: () => api.post('/discovery', body(target)), ...onDone })
+  const neighbours = useMutation({ mutationFn: () => api.post('/discovery/neighbours', body(target)), ...onDone })
+  // A repeating scan is saved, then run at once so its first results don't wait for the scheduler.
+  const save = useMutation({
+    mutationFn: async (scanTarget: string) => {
+      const res = await api.post<{ id: string }>('/discovery/schedules', body(scanTarget))
+      await api.post(`/discovery/schedules/${res.id}/run`, {}).catch(() => undefined)
+      return scanTarget
+    },
+    onSuccess: (scanTarget: string) => {
+      setError('')
+      setNotice(`Saved. ${scanTarget === 'neighbours' ? 'Known neighbours are' : scanTarget + ' is'} being scanned now, then ${every(Number(amount) * UNIT_MINUTES[unit]).toLowerCase()}.`)
+      setTarget('')
+      setCommunities('')
+      refresh()
+    },
+    onError: (e: Error) => { setNotice(''); setError(e.message) },
+  })
   function submit(event: FormEvent) {
     event.preventDefault()
     setError('')
-    scan.mutate()
+    setNotice('')
+    if (repeat) save.mutate(target)
+    else scan.mutate()
   }
+  function scanNeighbours() {
+    setError('')
+    setNotice('')
+    if (repeat) save.mutate('neighbours')
+    else neighbours.mutate()
+  }
+  const busy = scan.isPending || neighbours.isPending || save.isPending
   return (
     <>
-      <div className="head"><h1>Discover devices<span className="sub">Scan a range for devices that answer SNMP, and add them automatically.</span></h1><Link className="btn" to="/devices">Back to devices</Link></div>
+      <div className="head"><h1>Discover devices<span className="sub">Scan a range for devices that answer SNMP, and add them automatically. Repeat a scan to pick up new devices as they appear.</span></h1><Link className="btn" to="/devices">Back to devices</Link></div>
       <div className="grid">
         <Card className="s12" title="New scan">
           <form className="form" onSubmit={submit}>
             {error && <div className="flash" role="alert">{error}</div>}
+            {notice && <div className="discover-saved" role="status">{notice}</div>}
             <div className="row">
               <label className="field">Address or range <span className="hint">Up to 1,024 addresses, such as 10.0.0.0/24.</span><input className="input" required spellCheck={false} placeholder="10.0.0.0/24" value={target} onChange={e => setTarget(e.target.value)} /></label>
               <label className="field">SNMP port<input className="input" required type="number" min={1} max={65535} value={port} onChange={e => setPort(e.target.value)} /></label>
@@ -146,11 +224,33 @@ export function Discovery() {
               <label className="field">SNMP v2c communities <span className="hint">Tried in order. Separate several with spaces.</span><input className="input" type="password" required autoComplete="off" value={communities} onChange={e => setCommunities(e.target.value)} /></label>
               <label className="field">Poll every (s)<input className="input" required type="number" min={5} max={3600} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
             </div>
+            <div className="repeat">
+              <label className="check"><input type="checkbox" checked={repeat} onChange={e => setRepeat(e.target.checked)} /> Repeat this scan</label>
+              {repeat && (
+                <>
+                  <span className="repeat-label">every</span>
+                  <Interval label="Repeat every" amount={amount} unit={unit} onAmount={setAmount} onUnit={setUnit} />
+                  <span className="hint">Between 15 minutes and 7 days. Each run adds only devices that aren't monitored yet.</span>
+                </>
+              )}
+            </div>
             <div className="form-actions">
-              <button className="btn primary" disabled={scan.isPending}>Start scan</button>
-              <button type="button" className="btn" disabled={neighbours.isPending || !communities} onClick={() => { setError(''); neighbours.mutate() }}>Scan known neighbours instead</button>
+              <button className="btn primary" disabled={busy}>{repeat ? 'Save and scan now' : 'Start scan'}</button>
+              <button type="button" className="btn" disabled={busy || !communities} onClick={scanNeighbours}>{repeat ? 'Repeat for known neighbours instead' : 'Scan known neighbours instead'}</button>
             </div>
           </form>
+        </Card>
+        <Card className="s12" title="Repeating scans">
+          {schedules.isError && <p role="alert">Couldn't load repeating scans.</p>}
+          {schedules.data?.length === 0 && <p className="dim">None yet. Tick Repeat this scan above to look for new devices on a schedule.</p>}
+          {!!schedules.data?.length && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>Target</th><th>Repeats</th><th>Last run</th><th>Next run</th><th className="num">Added in all</th><th /></tr></thead>
+                <tbody>{schedules.data.map(sc => <ScheduleRow key={sc.id} schedule={sc} now={now} onChange={refresh} onError={setError} />)}</tbody>
+              </table>
+            </div>
+          )}
         </Card>
         <Card className="s12" title="Recent scans">
           {jobs.data?.length === 0 && <p className="dim">No scans yet.</p>}
@@ -161,7 +261,7 @@ export function Discovery() {
                 <tbody>
                   {jobs.data.map(j => (
                     <tr key={j.id}>
-                      <td className="mono nw">{j.target}</td>
+                      <td className="mono nw">{j.target}{j.scheduled && <span className="chip repeat-chip">Repeating</span>}</td>
                       <td>{j.status === 'running' ? <Status kind="warning">Scanning</Status> : j.status === 'done' ? <Status kind="good">Finished</Status> : <span title={j.error}><Status kind="serious">Stopped</Status></span>}</td>
                       <td><div className="progress" role="img" aria-label={`${j.scanned} of ${j.total} addresses`}><span style={{ width: `${j.total ? ((j.status === 'done' ? j.total : j.scanned) / j.total) * 100 : 0}%` }} /></div></td>
                       <td className="num">{count(j.found)}</td>
@@ -176,6 +276,50 @@ export function Discovery() {
         </Card>
       </div>
     </>
+  )
+}
+
+function ScheduleRow({ schedule: sc, now, onChange, onError }: { schedule: DiscoverySchedule; now: number; onChange: () => void; onError: (m: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [amount, setAmount] = useState(() => split(sc.every_minutes)[0])
+  const [unit, setUnit] = useState<Unit>(() => split(sc.every_minutes)[1])
+  const [deleting, setDeleting] = useState(false)
+  const done = { onSuccess: () => { onError(''); onChange() }, onError: (e: Error) => onError(e.message) }
+  const update = useMutation({
+    mutationFn: (change: { every_minutes: number; enabled: boolean }) => api.put(`/discovery/schedules/${sc.id}`, change),
+    onSuccess: () => { setEditing(false); onError(''); onChange() },
+    onError: (e: Error) => onError(e.message),
+  })
+  const run = useMutation({ mutationFn: () => api.post(`/discovery/schedules/${sc.id}/run`, {}), ...done })
+  const remove = useMutation({ mutationFn: () => api.delete(`/discovery/schedules/${sc.id}`), onSuccess: () => { setDeleting(false); onChange() }, onError: (e: Error) => { setDeleting(false); onError(e.message) } })
+  const name = sc.target === 'neighbours' ? 'Known neighbours' : sc.target
+  const last = sc.last_status === 'running' ? <Status kind="warning">Scanning</Status>
+    : !sc.last_run_at ? <span className="dim">Not yet</span>
+    : <span title={`By ${sc.created_by || 'a deleted user'}'s schedule`}>{ago(sc.last_run_at)}<span className="dim">, {count(sc.last_found)} answered, {count(sc.last_added)} new</span></span>
+  return (
+    <tr>
+      <td className="mono nw">{name}</td>
+      <td className="nw">
+        {editing ? (
+          <form className="repeat-edit" onSubmit={e => { e.preventDefault(); update.mutate({ every_minutes: Number(amount) * UNIT_MINUTES[unit], enabled: sc.enabled }) }}>
+            <Interval label={`Repeat ${name} every`} amount={amount} unit={unit} onAmount={setAmount} onUnit={setUnit} />
+            <button className="btn primary" disabled={update.isPending}>Save</button>
+            <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button>
+          </form>
+        ) : (
+          <>{every(sc.every_minutes)} <button className="btn small" onClick={() => setEditing(true)}>Change</button></>
+        )}
+      </td>
+      <td className="nw">{last}</td>
+      <td className="nw">{sc.enabled ? until(sc.next_run_at, now) : <Status kind="warning">Paused</Status>}</td>
+      <td className="num">{count(sc.added_total)}</td>
+      <td className="nw actions">
+        <button className="btn" disabled={run.isPending || sc.last_status === 'running'} onClick={() => run.mutate()}>Run now</button>
+        <button className="btn" disabled={update.isPending} onClick={() => update.mutate({ every_minutes: sc.every_minutes, enabled: !sc.enabled })}>{sc.enabled ? 'Pause' : 'Resume'}</button>
+        <button className="btn" onClick={() => setDeleting(true)}>Delete</button>
+        <Confirm open={deleting} title={`Stop scanning ${name}?`} body="The scan stops repeating. Devices it added stay monitored, and its past runs stay in Recent scans." confirm="Delete" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setDeleting(false)} />
+      </td>
+    </tr>
   )
 }
 

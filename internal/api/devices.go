@@ -73,6 +73,11 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/discovery", s.handleDiscoveryJobs)
 	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/discovery", s.handleDiscoveryStart)
 	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/discovery/neighbours", s.handleDiscoveryNeighbours)
+	r.Get("/discovery/schedules", s.handleDiscoverySchedules)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/discovery/schedules", s.handleAddDiscoverySchedule)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped, validParam("scheduleID")).Put("/discovery/schedules/{scheduleID}", s.handleUpdateDiscoverySchedule)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped, validParam("scheduleID")).Delete("/discovery/schedules/{scheduleID}", s.handleDeleteDiscoverySchedule)
+	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped, validParam("scheduleID")).Post("/discovery/schedules/{scheduleID}/run", s.handleRunDiscoverySchedule)
 	r.With(requirePermission(auth.PermDevicesManage), requireUnscoped).Post("/devices", s.handleAddDevice)
 	r.Route("/devices/{id}", func(r chi.Router) {
 		r.Use(validDeviceID)
@@ -1311,6 +1316,70 @@ func (s *Server) handleDiscoveryNeighbours(w http.ResponseWriter, r *http.Reques
 	s.startDiscovery(w, r, func() (string, error) {
 		return s.discovery.StartNeighbours(r.Context(), userFrom(r.Context()), clientOf(r).IP, req)
 	})
+}
+
+func (s *Server) handleDiscoverySchedules(w http.ResponseWriter, r *http.Request) {
+	list, err := s.discovery.Schedules(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.fail(w, "list discovery schedules", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleAddDiscoverySchedule(w http.ResponseWriter, r *http.Request) {
+	var req discovery.ScheduleRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	id, err := s.discovery.AddSchedule(r.Context(), userFrom(r.Context()), clientOf(r).IP, req)
+	if !s.scheduleError(w, "add discovery schedule", err) {
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+	}
+}
+
+func (s *Server) handleUpdateDiscoverySchedule(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EveryMinutes int  `json:"every_minutes"`
+		Enabled      bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	err := s.discovery.UpdateSchedule(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "scheduleID"), req.EveryMinutes, req.Enabled)
+	if !s.scheduleError(w, "update discovery schedule", err) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handleDeleteDiscoverySchedule(w http.ResponseWriter, r *http.Request) {
+	err := s.discovery.DeleteSchedule(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "scheduleID"))
+	if !s.scheduleError(w, "delete discovery schedule", err) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handleRunDiscoverySchedule(w http.ResponseWriter, r *http.Request) {
+	id, err := s.discovery.RunNow(r.Context(), userFrom(r.Context()), chi.URLParam(r, "scheduleID"))
+	if !s.scheduleError(w, "run discovery schedule", err) {
+		writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
+	}
+}
+
+// scheduleError writes the answer for a failed schedule call, and reports whether there was one.
+func (s *Server) scheduleError(w http.ResponseWriter, what string, err error) bool {
+	var form auth.FormError
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, discovery.ErrUnknownSchedule):
+		writeError(w, http.StatusNotFound, "Not found.")
+	case errors.As(err, &form):
+		writeError(w, http.StatusBadRequest, form.Error())
+	default:
+		s.fail(w, what, err)
+	}
+	return true
 }
 
 func (s *Server) startDiscovery(w http.ResponseWriter, _ *http.Request, start func() (string, error)) {

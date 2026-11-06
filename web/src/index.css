@@ -1538,3 +1538,16 @@ a.combo-text{color:inherit;text-decoration:none}
 .collector-get p { margin: 0; color: var(--muted); font-size: 13px; max-width: 72ch; }
 .collector-get .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .flash pre.collector-cmd { user-select: all; }
+/* Repeating discovery */
+.discover-saved{padding:9px 12px;border-radius:8px;font-size:13px;border:1px solid color-mix(in srgb,var(--good) 45%,transparent);background:color-mix(in srgb,var(--good) 10%,transparent);color:var(--ink)}
+.repeat{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0}
+.repeat .check{margin:0}
+.repeat-label{font-size:13px;color:var(--ink2)}
+.repeat .hint{flex-basis:100%;font-size:12px;color:var(--muted)}
+.repeat-every{display:inline-flex;gap:6px;align-items:center}
+.repeat-every input.input{width:76px}
+.repeat-every select.input{width:auto}
+.repeat-edit{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.repeat-chip{margin-left:8px;font-family:var(--sans, inherit)}
+td.actions{display:table-cell}
+td.actions .btn+.btn{margin-left:6px}

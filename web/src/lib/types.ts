@@ -531,6 +531,24 @@ export interface DiscoveryJob {
   added: number
   error: string
   started_at: string
+  scheduled: boolean
+}
+
+export interface DiscoverySchedule {
+  id: string
+  target: string
+  port: number
+  poll_interval_s: number
+  every_minutes: number
+  enabled: boolean
+  created_by: string
+  created_at: string
+  last_run_at: string | null
+  last_status: '' | 'running' | 'done' | 'failed'
+  last_found: number
+  last_added: number
+  added_total: number
+  next_run_at: string | null
 }
 
 export interface ProfileInfo {
