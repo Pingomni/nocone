@@ -19,7 +19,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"text/template"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -61,11 +60,8 @@ type ChannelConfig struct {
 // Validate checks the settings for a kind of channel, with messages fit for a form.
 func (c ChannelConfig) Validate(kind string) error {
 	if c.Template != "" {
-		if _, err := template.New("message").Parse(c.Template); err != nil {
-			return errors.New("the message template isn't valid: " + err.Error())
-		}
-		if len(c.Template) > 2000 {
-			return errors.New("the message template must be at most 2000 characters")
+		if err := CheckTemplate(c.Template); err != nil {
+			return err
 		}
 	}
 	switch kind {
@@ -134,16 +130,20 @@ func (c ChannelConfig) Target(kind string) string {
 
 // Message is the content of one notification.
 type Message struct {
-	AlertID    string     `json:"alert_id"`
-	Event      string     `json:"event"`
-	Severity   string     `json:"severity"`
-	Rule       string     `json:"rule"`
-	DeviceID   string     `json:"device_id"`
-	Device     string     `json:"device"`
-	Text       string     `json:"message"`
-	StartedAt  time.Time  `json:"started_at"`
-	FiredAt    *time.Time `json:"fired_at,omitempty"`
-	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	AlertID  string `json:"alert_id"`
+	Event    string `json:"event"`
+	Severity string `json:"severity"`
+	Rule     string `json:"rule"`
+	DeviceID string `json:"device_id"`
+	Device   string `json:"device"`
+	Text     string `json:"message"`
+	// Host, Location and Fields (the tenant's own device fields, by name) are for templates.
+	Host       string            `json:"host,omitempty"`
+	Location   string            `json:"location,omitempty"`
+	Fields     map[string]string `json:"fields,omitempty"`
+	StartedAt  time.Time         `json:"started_at"`
+	FiredAt    *time.Time        `json:"fired_at,omitempty"`
+	ResolvedAt *time.Time        `json:"resolved_at,omitempty"`
 }
 
 func (m Message) subject() string {
@@ -162,7 +162,7 @@ func (m Message) render(cfg ChannelConfig) string {
 	if cfg.Template == "" {
 		return m.subject()
 	}
-	tmpl, err := template.New("message").Parse(cfg.Template)
+	tmpl, err := parseTemplate(cfg.Template)
 	if err != nil {
 		return m.subject()
 	}
@@ -378,6 +378,7 @@ type delivery struct {
 	tenantID, channelID string
 	kind                string
 	sealed              []byte
+	template            *string
 	attempts            int
 	msg                 Message
 }
@@ -396,8 +397,10 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 				UPDATE notifications x SET next_attempt_at = now() + interval '2 minutes', attempts = x.attempts + 1
 				FROM due WHERE x.id = due.id RETURNING x.*
 			)
-			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, c.attempts, c.event, a.id::text,
-			       a.severity, r.name, COALESCE(a.device_id::text, ''), COALESCE(`+deviceLabel+`, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.message, a.started_at, a.fired_at, a.resolved_at
+			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, ch.template, c.attempts, c.event, a.id::text,
+			       a.severity, r.name, COALESCE(a.device_id::text, ''), COALESCE(`+deviceLabel+`, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.message, a.started_at, a.fired_at, a.resolved_at,
+			       COALESCE(d.host, ''), COALESCE(d.sys_location, ''),
+			       COALESCE((SELECT jsonb_object_agg(f.name, d.custom->>f.id::text) FROM device_fields f WHERE f.tenant_id = d.tenant_id AND d.custom ? f.id::text), '{}')
 			FROM claimed c
 			JOIN notification_channels ch ON ch.id = c.channel_id
 			JOIN alerts a ON a.id = c.alert_id
@@ -409,8 +412,9 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 		defer rows.Close()
 		for rows.Next() {
 			var d delivery
-			if err := rows.Scan(&d.id, &d.tenantID, &d.channelID, &d.kind, &d.sealed, &d.attempts, &d.msg.Event, &d.msg.AlertID,
-				&d.msg.Severity, &d.msg.Rule, &d.msg.DeviceID, &d.msg.Device, &d.msg.Text, &d.msg.StartedAt, &d.msg.FiredAt, &d.msg.ResolvedAt); err != nil {
+			if err := rows.Scan(&d.id, &d.tenantID, &d.channelID, &d.kind, &d.sealed, &d.template, &d.attempts, &d.msg.Event, &d.msg.AlertID,
+				&d.msg.Severity, &d.msg.Rule, &d.msg.DeviceID, &d.msg.Device, &d.msg.Text, &d.msg.StartedAt, &d.msg.FiredAt, &d.msg.ResolvedAt,
+				&d.msg.Host, &d.msg.Location, &d.msg.Fields); err != nil {
 				return err
 			}
 			items = append(items, d)
@@ -433,6 +437,9 @@ func (n *Notifier) sendOne(ctx context.Context, d delivery) error {
 	cfg, err := openChannelConfig(n.box, d.sealed, d.channelID)
 	if err != nil {
 		return errors.New("stored channel settings can't be read")
+	}
+	if d.template != nil {
+		cfg.Template = *d.template
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()

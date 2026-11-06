@@ -30,6 +30,7 @@ func (s *Server) alertRoutes(r chi.Router) {
 		r.Use(requireAdmin) // channels hold credentials and make outbound requests
 		r.Get("/channels", s.handleListChannels)
 		r.Post("/channels", s.handleCreateChannel)
+		r.Post("/channels/template-preview", s.handleTemplatePreview)
 		r.With(validParam("channelID")).Patch("/channels/{channelID}", s.handleUpdateChannel)
 		r.With(validParam("channelID")).Delete("/channels/{channelID}", s.handleDeleteChannel)
 		r.With(validParam("channelID")).Post("/channels/{channelID}/test", s.handleTestChannel)
@@ -294,4 +295,24 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleTemplatePreview fills a message template in with a sample alert, or says what's wrong with it.
+func (s *Server) handleTemplatePreview(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Template string `json:"template"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Template) > 2000 {
+		writeError(w, http.StatusBadRequest, "The message template must be at most 2000 characters.")
+		return
+	}
+	text, err := alert.RenderTemplate(req.Template, alert.SampleMessage())
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]string{"error": capitalize(err.Error()) + "."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text})
 }

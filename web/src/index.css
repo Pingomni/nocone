@@ -1635,3 +1635,11 @@ td.actions .btn+.btn{margin-left:6px}
 .duty-zone .input{max-width:220px}
 .on-call-now{margin:0 0 10px;font-size:13px;color:var(--ink2)}
 .on-call-now.none{color:var(--serious);font-weight:600}
+/* Message templates */
+.template-editor{display:grid;gap:8px}
+.template-chips{display:flex;flex-wrap:wrap;gap:6px}
+.template-chips .chip{cursor:pointer;background:none}
+.template-chips .chip:hover{border-color:var(--accent);color:var(--accent)}
+.template-preview{margin:0;font-size:12.5px}
+.template-preview pre{margin:4px 0 0;padding:8px 10px;border-radius:6px;background:var(--raise);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px}
+.template-preview.bad{color:var(--danger)}

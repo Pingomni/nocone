@@ -497,6 +497,8 @@ export interface Channel {
   /** When it's on call; null means always. */
   duty: Duty | null
   on_duty_now: boolean
+  /** The message template; null when it's kept in older settings or there is none. */
+  template: string | null
 }
 
 /** On-call times: windows on days 1 (Monday) to 7 (Sunday), read in tz. */

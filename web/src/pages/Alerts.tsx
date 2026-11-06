@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { ago, agoShort, count } from '../lib/format'
 import type { Alert, AlertRule, Channel, Duty, Problem, RuleKind } from '../lib/types'
 import { DutyEditor } from '../components/DutyEditor'
+import { TemplateEditor } from '../components/TemplateEditor'
 import { describeDuty } from '../lib/duty'
 
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
@@ -392,6 +393,8 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   const [minSeverity, setMinSeverity] = useState(channel.min_severity)
   const [escalationOnly, setEscalationOnly] = useState(channel.escalation_only)
   const [duty, setDuty] = useState<Duty | null>(channel.duty)
+  // Sent only when changed, so a template kept in older settings isn't wiped by an edit.
+  const [template, setTemplate] = useState<string | null>(null)
   const [replace, setReplace] = useState(false)
   const [settings, setSettings] = useState('')
   const [error, setError] = useState('')
@@ -399,7 +402,7 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
   const save = useMutation({
     mutationFn: () => {
       const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' || JSON_SETTINGS[channel.kind] ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
-      return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, duty, config })
+      return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, duty, config, ...(template !== null ? { template } : {}) })
     },
     onSuccess: onClose,
     onError: e => setError(e instanceof SyntaxError ? "Those settings aren't valid JSON." : e.message),
@@ -418,6 +421,7 @@ function ChannelDialog({ channel, onClose }: { channel: Channel; onClose: () => 
         </label>
         <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only</label>
         <DutyEditor value={duty} onChange={setDuty} />
+        {channel.kind !== 'webhook' && <TemplateEditor value={template ?? channel.template ?? ''} onChange={setTemplate} />}
         <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings <span className="hint">Stored ones are kept otherwise, and never shown.</span></label>
         {replace && <label className="field">New settings <span className="hint">{help}</span><input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /></label>}
         <div className="form-actions">
@@ -475,7 +479,7 @@ export function Channels() {
         : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
         : kind === 'pagerduty' ? { routing_key: botToken }
         : { url, secret: kind === 'webhook' ? signing : '' }
-      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, duty, config: { ...config, template } })
+      return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, duty, template, config })
     },
     onSuccess: () => {
       setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setJsonSettings(''); setError('')
@@ -567,7 +571,7 @@ export function Channels() {
                 <label className="field">Chat ID<input className="input" required spellCheck={false} value={chatId} onChange={e => setChatId(e.target.value)} /></label>
               </div>
             )}
-            {kind !== 'webhook' && <label className="field">Message template <span className="hint">Optional. For example: [{'{{'}.Severity{'}}'}] {'{{'}.Device{'}}'}: {'{{'}.Text{'}}'}</span><input className="input" spellCheck={false} maxLength={2000} value={template} onChange={e => setTemplate(e.target.value)} /></label>}
+            {kind !== 'webhook' && <TemplateEditor value={template} onChange={setTemplate} />}
             <label className="field">Send alerts of at least
               <select className="input" value={minSeverity} onChange={e => setMinSeverity(e.target.value as Channel['min_severity'])}>
                 {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}

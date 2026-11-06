@@ -126,6 +126,8 @@ type Channel struct {
 	// Duty is when the channel is on call; nil means always. OnDutyNow says whether it is now.
 	Duty      *Duty `json:"duty"`
 	OnDutyNow bool  `json:"on_duty_now"`
+	// Template is the message template; nil means one kept in the encrypted settings, if any.
+	Template *string `json:"template"`
 }
 
 // Store is the alert data layer for API requests. Every method is scoped to one tenant.
@@ -356,14 +358,14 @@ func (s *Store) Preview(ctx context.Context, tenantID string, r Rule) ([]string,
 func (s *Store) Channels(ctx context.Context, tenantID string) ([]Channel, error) {
 	out := []Channel{}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, name, kind, target, min_severity, enabled, escalation_only, last_error, last_sent_at, duty, channel_on_duty(duty, now()) FROM notification_channels ORDER BY lower(name)`)
+		rows, err := tx.Query(ctx, `SELECT id::text, name, kind, target, min_severity, enabled, escalation_only, last_error, last_sent_at, duty, channel_on_duty(duty, now()), template FROM notification_channels ORDER BY lower(name)`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var c Channel
-			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Target, &c.MinSeverity, &c.Enabled, &c.EscalationOnly, &c.LastError, &c.LastSentAt, &c.Duty, &c.OnDutyNow); err != nil {
+			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Target, &c.MinSeverity, &c.Enabled, &c.EscalationOnly, &c.LastError, &c.LastSentAt, &c.Duty, &c.OnDutyNow, &c.Template); err != nil {
 				return err
 			}
 			out = append(out, c)
@@ -380,8 +382,9 @@ type NewChannel struct {
 	MinSeverity string        `json:"min_severity"`
 	Config      ChannelConfig `json:"config"`
 	// EscalationOnly channels hear only about alerts nobody has acknowledged in time.
-	EscalationOnly bool  `json:"escalation_only"`
-	Duty           *Duty `json:"duty"`
+	EscalationOnly bool   `json:"escalation_only"`
+	Duty           *Duty  `json:"duty"`
+	Template       string `json:"template"`
 }
 
 // ChannelUpdate is the input for editing a channel. A nil Config keeps the stored settings.
@@ -393,6 +396,8 @@ type ChannelUpdate struct {
 	Config         *ChannelConfig `json:"config"`
 	// Duty replaces the channel's hours; nil means always on duty.
 	Duty *Duty `json:"duty"`
+	// Template replaces the message template when given; "" goes back to the standard text.
+	Template *string `json:"template"`
 }
 
 // CreateChannel adds a channel with its settings encrypted.
@@ -413,6 +418,17 @@ func (s *Store) CreateChannel(ctx context.Context, user auth.User, ip string, c 
 	if err := c.Duty.check(); err != nil {
 		return err
 	}
+	// The template is kept apart from the secrets, so it can be changed on its own.
+	if c.Template == "" {
+		c.Template = c.Config.Template
+	}
+	c.Config.Template = ""
+	c.Template = strings.TrimSpace(c.Template)
+	if c.Template != "" {
+		if err := CheckTemplate(c.Template); err != nil {
+			return auth.FormError(capitalize(err.Error()) + ".")
+		}
+	}
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		if err := c.Duty.checkZone(ctx, tx); err != nil {
 			return err
@@ -430,8 +446,8 @@ func (s *Store) CreateChannel(ctx context.Context, user auth.User, ip string, c 
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO notification_channels (id, tenant_id, name, kind, config, target, min_severity, escalation_only, duty) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			id, user.TenantID, c.Name, c.Kind, sealed, c.Config.Target(c.Kind), c.MinSeverity, c.EscalationOnly, c.Duty)
+			INSERT INTO notification_channels (id, tenant_id, name, kind, config, target, min_severity, escalation_only, duty, template) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+			id, user.TenantID, c.Name, c.Kind, sealed, c.Config.Target(c.Kind), c.MinSeverity, c.EscalationOnly, c.Duty, c.Template)
 		if err != nil {
 			return err
 		}
@@ -451,9 +467,23 @@ func (s *Store) UpdateChannel(ctx context.Context, user auth.User, ip, id string
 	if err := u.Duty.check(); err != nil {
 		return err
 	}
+	if u.Template != nil {
+		text := strings.TrimSpace(*u.Template)
+		if text != "" {
+			if err := CheckTemplate(text); err != nil {
+				return auth.FormError(capitalize(err.Error()) + ".")
+			}
+		}
+		u.Template = &text
+	}
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		if err := u.Duty.checkZone(ctx, tx); err != nil {
 			return err
+		}
+		if u.Template != nil {
+			if _, err := tx.Exec(ctx, `UPDATE notification_channels SET template = $2 WHERE id = $1`, id, *u.Template); err != nil {
+				return err
+			}
 		}
 		var kind string
 		err := tx.QueryRow(ctx, `SELECT kind FROM notification_channels WHERE id = $1`, id).Scan(&kind)
@@ -508,8 +538,9 @@ func (s *Store) DeleteChannel(ctx context.Context, user auth.User, ip, id string
 func (s *Store) TestChannel(ctx context.Context, tenantID, id string) error {
 	var kind string
 	var sealed []byte
+	var template *string
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT kind, config FROM notification_channels WHERE id = $1`, id).Scan(&kind, &sealed)
+		return tx.QueryRow(ctx, `SELECT kind, config, template FROM notification_channels WHERE id = $1`, id).Scan(&kind, &sealed, &template)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
@@ -520,6 +551,9 @@ func (s *Store) TestChannel(ctx context.Context, tenantID, id string) error {
 	cfg, err := openChannelConfig(s.box, sealed, id)
 	if err != nil {
 		return err
+	}
+	if template != nil {
+		cfg.Template = *template
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()

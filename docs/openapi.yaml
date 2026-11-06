@@ -63,6 +63,7 @@ paths:
     put: {summary: Change a device field (administrators), parameters: [{name: fieldID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
     delete: {summary: Delete a device field and its values (administrators), parameters: [{name: fieldID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
   /devices/{id}/fields: {put: {summary: "Set some of a device's field values, as {field id: value}; an empty value clears it", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Saved}}}}
+  /channels/template-preview: {post: {summary: "Fill a message template in with a sample alert: the text, or what's wrong with it (administrators)", responses: {'200': {description: OK}}}}
   /setup-rules:
     get: {summary: "Rules that finish setting up a device after its first poll: poll interval, upstream device, notes, maintenance", responses: {'200': {description: OK}}}
     post: {summary: "Add a setup rule, with device-group conditions; existing=true also applies it to the devices there are now", responses: {'201': {description: Added}}}
