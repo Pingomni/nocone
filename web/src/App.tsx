@@ -1,3 +1,4 @@
+import { CheckSettings } from './pages/CheckSettings'
 import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SyslogSettings, SystemSettings } from './pages/Settings'
 import { Shell } from './components/Shell'
 import { Roles, Tenants } from './pages/Administration'
@@ -139,6 +140,7 @@ export default function App() {
           <Route path="general" element={<GeneralSettings />} />
           <Route path="security" element={<SecuritySettings user={me.data} />} />
           <Route path="data" element={<DataSettings />} />
+          <Route path="checks" element={<CheckSettings />} />
           <Route path="syslog" element={<SyslogSettings user={me.data} />} />
           <Route path="users" element={<Users me={me.data} />} />
           <Route path="roles" element={<Roles />} />

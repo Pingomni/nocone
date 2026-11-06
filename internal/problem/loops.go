@@ -19,10 +19,8 @@ import (
 // the same routers repeating.
 const (
 	loopWindow       = 15 * time.Minute
-	stormBcastPps    = 1000.0 // Broadcast packets a second into one port.
 	stormNucastPps   = 5000.0 // Broadcast and multicast together.
 	stormShare       = 0.25   // Of all packets in, so a busy port with normal multicast doesn't count.
-	macMovesMin      = 10     // MAC addresses that moved port on one device within macMoveWindow.
 	macMoveWindow    = 20 * time.Minute
 	topologyPerMin   = 1.0 // Spanning tree topology changes a minute.
 	topologyTraps    = 3   // STP topology change traps within loopWindow.
@@ -95,12 +93,12 @@ type l2Signs struct {
 	cpuHigh   bool
 }
 
-func stormPort(p portData) (bool, string) {
+func stormPort(p portData, lim Limits) (bool, string) {
 	if !p.OperUp {
 		return false, ""
 	}
 	nucast := p.InBcast + p.InMcast
-	if p.InBcast < stormBcastPps && nucast < stormNucastPps {
+	if p.InBcast < lim.v("storm_broadcast_pps") && nucast < stormNucastPps {
 		return false, ""
 	}
 	total := p.InUcast + nucast
@@ -128,10 +126,10 @@ func packets(n float64) string {
 }
 
 // l2Loop works out whether one device shows a switching loop.
-func l2Loop(d deviceData, ports []portData, data deviceLoopData) (Finding, bool) {
+func l2Loop(d deviceData, ports []portData, data deviceLoopData, lim Limits) (Finding, bool) {
 	var s l2Signs
 	for _, p := range ports {
-		if hit, line := stormPort(p); hit {
+		if hit, line := stormPort(p, lim); hit {
 			s.storms = append(s.storms, line)
 		}
 	}
@@ -152,9 +150,9 @@ func l2Loop(d deviceData, ports []portData, data deviceLoopData) (Finding, bool)
 	if s.logs.Topology >= topologyMessages {
 		s.topology = append(s.topology, fmt.Sprintf("%d syslog messages about topology changes in %d minutes", s.logs.Topology, int(loopWindow.Minutes())))
 	}
-	s.cpuHigh = d.CPU != nil && *d.CPU >= highCPUPercent
+	s.cpuHigh = d.CPU != nil && *d.CPU >= lim.v("cpu_percent")
 
-	moving := s.movedMACs >= macMovesMin
+	moving := float64(s.movedMACs) >= lim.v("mac_moves")
 	strongLog := s.logs.Loop > 0
 	if len(s.storms) == 0 && len(s.selfLinks) == 0 && !moving && !strongLog {
 		return Finding{}, false
@@ -319,7 +317,7 @@ func loopFindings(s Snapshot, ports map[string][]portData, wholeNetwork bool) []
 		if dd == nil {
 			dd = empty
 		}
-		if f, ok := l2Loop(d, ports[d.ID], *dd); ok {
+		if f, ok := l2Loop(d, ports[d.ID], *dd, s.Limits); ok {
 			out = append(out, f)
 			if f.Severity != "warning" {
 				l2 = append(l2, d.Name)

@@ -1,18 +1,25 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/problem"
 )
 
 func (s *Server) problemRoutes(r chi.Router) {
 	r.Get("/problems", s.handleListProblems)
+	r.Get("/problems/settings", s.handleProblemSettings)
+	r.With(requireAdmin, requireUnscoped).Put("/problems/settings", s.handleSaveProblemSettings)
 	// Checking everything would close problems on devices a scoped user can't see.
 	r.With(requirePermission(auth.PermDevicesPoll), requireUnscoped).Post("/problems/scan", s.handleScanProblems)
 	r.With(requirePermission(auth.PermAlertsAck), validParam("problemID")).Post("/problems/{problemID}/ack", s.handleAckProblem)
@@ -78,4 +85,50 @@ func (s *Server) handleCloseProblem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProblemSettings lists every automatic check, its limits and what this tenant changed.
+func (s *Server) handleProblemSettings(w http.ResponseWriter, r *http.Request) {
+	var settings problem.Settings
+	err := db.InTenant(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, func(tx pgx.Tx) error {
+		var err error
+		settings, err = problem.LoadSettings(r.Context(), tx)
+		return err
+	})
+	if err != nil {
+		s.fail(w, "load problem settings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"checks": problem.Checks, "settings": settings})
+}
+
+func (s *Server) handleSaveProblemSettings(w http.ResponseWriter, r *http.Request) {
+	var req problem.Settings
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := req.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
+	user := userFrom(r.Context())
+	err := db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
+		if err := problem.SaveSettings(r.Context(), tx, req); err != nil {
+			return err
+		}
+		return auth.Audit(r.Context(), tx, user.TenantID, user.ID, user.Username, "problems.settings", "", clientOf(r).IP, map[string]any{"disabled": req.Disabled, "limits": req.Limits})
+	})
+	if err != nil {
+		s.fail(w, "save problem settings", err)
+		return
+	}
+	// Scan again now, so problems from a check just turned off close, and new limits apply.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if _, err := problem.NewStore(s.dbPool()).Scan(ctx, user.TenantID, "", time.Now()); err != nil {
+			slog.Warn("scan after settings change", "error", err)
+		}
+	}()
+	writeJSON(w, http.StatusOK, req)
 }

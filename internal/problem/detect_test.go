@@ -56,7 +56,7 @@ func TestABGPPeerStoppedOnPurposeIsNotAProblem(t *testing.T) {
 
 func TestOneDeviceChecks(t *testing.T) {
 	flap := []eventData{}
-	for i := range flapTransitions {
+	for i := range 4 {
 		change := "went down"
 		if i%2 == 1 {
 			change = "came up"
@@ -81,7 +81,7 @@ func TestOneDeviceChecks(t *testing.T) {
 		sev  string
 	}{
 		{"flapping link", Snapshot{Devices: []deviceData{up("a")}, Events: flap}, "link_flap", "serious"},
-		{"ports down together", Snapshot{Devices: []deviceData{up("a")}, Events: burst("Port e%d went down", massPortsDown, time.Minute)}, "mass_ports_down", "critical"},
+		{"ports down together", Snapshot{Devices: []deviceData{up("a")}, Events: burst("Port e%d went down", 5, time.Minute)}, "mass_ports_down", "critical"},
 		{"restarts", Snapshot{Devices: []deviceData{up("a")}, Events: []eventData{{"a", "Device restarted", at}, {"a", "Device restarted", at.Add(-5 * time.Hour)}}}, "restarts", "serious"},
 		{"keeps dropping off", Snapshot{Devices: []deviceData{up("a")}, Events: []eventData{{"a", "Device stopped responding", at}, {"a", "SNMP stopped responding", at}, {"a", "Device stopped responding", at}}}, "unstable", "serious"},
 		{"errors", Snapshot{Devices: []deviceData{up("a")}, Ports: []portData{{DeviceID: "a", Name: "e1", AdminUp: true, OperUp: true, InPps: 100, InErrors: 5}}}, "port_errors", "serious"},

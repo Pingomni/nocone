@@ -14,30 +14,18 @@ import (
 
 // A device or port has to be past these before it counts as a problem.
 const (
-	flapTransitions   = 4 // Up and down changes on one port within flapWindow.
 	flapWindow        = time.Hour
-	massPortsDown     = 5 // Ports going down on one device within massWindow.
 	massWindow        = 10 * time.Minute
 	recentChange      = 30 * time.Minute // How long a burst of changes stays a current problem.
 	togetherWindow    = 15 * time.Minute // Devices failing this close together may share a cause.
-	restartsPerDay    = 2
-	outagesIn6Hours   = 3
-	opticalDropDB     = 3.0
-	opticalBadDropDB  = 6.0
 	noLightDBm        = -39.0
 	minErrorsPerSec   = 1.0
-	minErrorShare     = 0.005
 	minDiscardsPerSec = 10.0
-	minDiscardShare   = 0.01
-	saturatedPercent  = 90.0
-	highCPUPercent    = 90.0
 	trafficDropShare  = 0.4
 	networkDropShare  = 0.5
 	minDeviceExpected = 10e6  // Below this, normal traffic is too small to judge a fall.
 	minNetExpected    = 100e6 //
-	pingLossWarn      = 10.0
-	pingLossBad       = 30.0
-	alertFlapCount    = 4 // Times one alert returned within two hours.
+	alertFlapCount    = 4     // Times one alert returned within two hours.
 	maxEvidence       = 10
 )
 
@@ -113,6 +101,8 @@ type Snapshot struct {
 	// Addresses answered by the wrong MAC address, and addresses moving between MAC addresses.
 	Stolen   []stolenAddress
 	ARPFlaps []arpFlap
+	// Limits are this tenant's, with defaults for the rest.
+	Limits Limits
 }
 
 // Analyse finds problems in a snapshot. Whole-network checks only make sense when it holds every device.
@@ -150,7 +140,7 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 		logs[l.DeviceID] = append(logs[l.DeviceID], l)
 	}
 	for _, d := range s.Devices {
-		out = append(out, logFindings(d, logs[d.ID], now)...)
+		out = append(out, logFindings(d, logs[d.ID], now, s.Limits)...)
 		out = append(out, rogueDHCPFinding(d, logs[d.ID], now)...)
 	}
 	out = append(out, arpFindings(s, names)...)
@@ -158,13 +148,13 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 		if !together[d.ID] {
 			out = append(out, reachability(d)...)
 		}
-		out = append(out, stability(d, events[d.ID], now)...)
+		out = append(out, stability(d, events[d.ID], now, s.Limits)...)
 		if d.Status != "up" {
 			continue // Its ports and readings are only what it last said.
 		}
-		if d.PingLoss != nil && *d.PingLoss >= pingLossWarn {
+		if d.PingLoss != nil && *d.PingLoss >= s.Limits.v("ping_loss_warning") {
 			severity := "warning"
-			if *d.PingLoss >= pingLossBad {
+			if *d.PingLoss >= s.Limits.v("ping_loss_serious") {
 				severity = "serious"
 			}
 			out = append(out, Finding{Key: "ping_loss:" + d.ID, Kind: "ping_loss", DeviceID: d.ID, Severity: severity, Hold: 5 * time.Minute,
@@ -172,10 +162,10 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 				Cause:  "It answers, but not every time. A failing link, a congested path or a busy device can do this, often before it fails outright.",
 				Advice: "Trace the path to it under Path monitor to see where the loss starts.", Evidence: []string{fmt.Sprintf("%.0f%% of pings lost lately", *d.PingLoss)}})
 		}
-		out = append(out, portFindings(d, ports[d.ID], events[d.ID], now)...)
-		out = append(out, entityFindings(d, entities[d.ID], ports[d.ID])...)
+		out = append(out, portFindings(d, ports[d.ID], events[d.ID], now, s.Limits)...)
+		out = append(out, entityFindings(d, entities[d.ID], ports[d.ID], s.Limits)...)
 		out = append(out, trafficFinding(d)...)
-		if d.CPU != nil && *d.CPU >= highCPUPercent {
+		if d.CPU != nil && *d.CPU >= s.Limits.v("cpu_percent") {
 			out = append(out, Finding{Key: "cpu:" + d.ID, Kind: "cpu", DeviceID: d.ID, Severity: "warning", Hold: 15 * time.Minute,
 				Title: fmt.Sprintf("%s CPU has stayed very high", d.Name), Cause: "A busy CPU slows routing protocols and management, and can make the device miss polls.",
 				Advice: "Look at its processes and control-plane traffic for what is using the CPU.", Evidence: []string{fmt.Sprintf("CPU %.0f%%", *d.CPU)}})
@@ -205,7 +195,7 @@ func reachability(d deviceData) []Finding {
 	return nil
 }
 
-func stability(d deviceData, events []eventData, now time.Time) []Finding {
+func stability(d deviceData, events []eventData, now time.Time, lim Limits) []Finding {
 	var out []Finding
 	restarts, outages := 0, 0
 	for _, e := range events {
@@ -216,12 +206,12 @@ func stability(d deviceData, events []eventData, now time.Time) []Finding {
 			outages++
 		}
 	}
-	if restarts >= restartsPerDay {
+	if float64(restarts) >= lim.v("restarts_per_day") {
 		out = append(out, Finding{Key: "restarts:" + d.ID, Kind: "restarts", DeviceID: d.ID, Severity: "serious",
 			Title: d.Name + " keeps restarting", Cause: "Repeated restarts usually mean a power, memory or software fault.",
 			Advice: "Check its power supply and its logs from before each restart.", Evidence: []string{fmt.Sprintf("%d restarts in 24 hours", restarts)}})
 	}
-	if outages >= outagesIn6Hours {
+	if float64(outages) >= lim.v("outages_6h") {
 		out = append(out, Finding{Key: "unstable:" + d.ID, Kind: "unstable", DeviceID: d.ID, Severity: "serious",
 			Title: d.Name + " keeps dropping off", Cause: "It repeatedly stops answering, which points to an unstable path to it, or an overloaded device.",
 			Advice: "Check the link towards it for errors, and its CPU.", Evidence: []string{fmt.Sprintf("Stopped answering %d times in 6 hours", outages)}})
@@ -245,7 +235,7 @@ func mostWithin(times []time.Time, window time.Duration) (int, time.Time) {
 	return best, last
 }
 
-func portFindings(d deviceData, ports []portData, events []eventData, now time.Time) []Finding {
+func portFindings(d deviceData, ports []portData, events []eventData, now time.Time, lim Limits) []Finding {
 	var out []Finding
 	transitions := map[string]int{}
 	var downs []time.Time
@@ -268,7 +258,7 @@ func portFindings(d deviceData, ports []portData, events []eventData, now time.T
 	}
 	var flapping []string
 	for name, n := range transitions {
-		if n >= flapTransitions {
+		if float64(n) >= lim.v("flap_changes") {
 			flapping = append(flapping, fmt.Sprintf("%s: %d changes in an hour", name, n))
 		}
 	}
@@ -278,7 +268,7 @@ func portFindings(d deviceData, ports []portData, events []eventData, now time.T
 			Cause:  "A link that keeps flapping usually has a bad cable, optic or connector, or a failing device at the far end.",
 			Advice: "Check the optics and cable, and the far end's logs.", Evidence: flapping})
 	}
-	if n, _ := mostWithin(downs, massWindow); n >= massPortsDown {
+	if n, _ := mostWithin(downs, massWindow); float64(n) >= lim.v("ports_down") {
 		out = append(out, Finding{Key: "mass_ports_down:" + d.ID, Kind: "mass_ports_down", DeviceID: d.ID, Severity: "critical",
 			Title:  fmt.Sprintf("%d ports went down together on %s", n, d.Name),
 			Cause:  "Many ports failing at once points to one shared cause: an uplink, a line card or a parent interface.",
@@ -290,14 +280,14 @@ func portFindings(d deviceData, ports []portData, events []eventData, now time.T
 			continue
 		}
 		packets := p.InPps + p.OutPps
-		if bad := p.InErrors + p.OutErrors; bad >= minErrorsPerSec && bad/(bad+packets) >= minErrorShare {
+		if bad := p.InErrors + p.OutErrors; bad >= minErrorsPerSec && bad/(bad+packets) >= lim.v("error_share")/100 {
 			errors = append(errors, fmt.Sprintf("%s: %.1f errors a second (%.1f%% of packets)", p.Name, bad, bad/(bad+packets)*100))
 		}
-		if bad := p.InDiscard + p.OutDiscard; bad >= minDiscardsPerSec && bad/(bad+packets) >= minDiscardShare {
+		if bad := p.InDiscard + p.OutDiscard; bad >= minDiscardsPerSec && bad/(bad+packets) >= lim.v("discard_share")/100 {
 			discards = append(discards, fmt.Sprintf("%s: %.0f discards a second (%.1f%% of packets)", p.Name, bad, bad/(bad+packets)*100))
 		}
 		if p.Speed > 0 {
-			if use := max(p.In, p.Out) / p.Speed * 100; use >= saturatedPercent {
+			if use := max(p.In, p.Out) / p.Speed * 100; use >= lim.v("saturated_percent") {
 				busy = append(busy, fmt.Sprintf("%s: %.0f%% of its speed", p.Name, use))
 			}
 		}
@@ -323,7 +313,7 @@ func portFindings(d deviceData, ports []portData, events []eventData, now time.T
 	return out
 }
 
-func entityFindings(d deviceData, entities []entityData, ports []portData) []Finding {
+func entityFindings(d deviceData, entities []entityData, ports []portData, lim Limits) []Finding {
 	var out []Finding
 	adminDown := map[string]bool{}
 	for _, p := range ports {
@@ -345,7 +335,7 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 				continue
 			}
 			drop := *e.Baseline - *e.Value
-			if drop < opticalDropDB {
+			if drop < lim.v("optical_drop_db") {
 				continue
 			}
 			if *e.Value <= noLightDBm {
@@ -353,7 +343,7 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			} else {
 				weak = append(weak, fmt.Sprintf("%s: %.1f dBm, was %.1f dBm", e.Name, *e.Value, *e.Baseline))
 			}
-			if drop >= opticalBadDropDB {
+			if drop >= lim.v("optical_bad_db") {
 				severity = "serious"
 			}
 		case "sessions":

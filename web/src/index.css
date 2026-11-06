@@ -1551,3 +1551,28 @@ a.combo-text{color:inherit;text-decoration:none}
 .repeat-chip{margin-left:8px;font-family:var(--sans, inherit)}
 td.actions{display:table-cell}
 td.actions .btn+.btn{margin-left:6px}
+/* Automatic checks */
+.checks-form{display:grid;gap:14px;max-width:980px}
+.checks-summary{margin:0;font-size:13px;color:var(--ink2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.check-list{list-style:none;margin:0;padding:0;display:block}
+.check-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;align-items:start;padding:12px 0;border-top:1px solid var(--ring)}
+.check-row:first-child{border-top:0;padding-top:2px}
+.check-switch{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:baseline;cursor:pointer;min-width:0}
+.check-switch input{grid-row:span 2;align-self:center;width:30px;height:17px;appearance:none;border-radius:99px;background:var(--neutral);position:relative;cursor:pointer;transition:background .15s;flex:none;margin:0}
+.check-switch input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:transform .15s}
+.check-switch input:checked{background:var(--accent-solid)}
+.check-switch input:checked::after{transform:translateX(13px)}
+.check-switch input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.check-name{font-weight:600;font-size:14px;color:var(--ink)}
+.check-desc{font-size:12.5px;color:var(--muted);grid-column:2}
+.check-row.off .check-name,.check-row.off .check-desc{color:var(--muted)}
+.check-row.off .check-name{text-decoration:line-through;text-decoration-color:var(--base)}
+.check-limits{display:flex;flex-direction:column;gap:6px;min-width:0}
+.check-limit{display:grid;grid-template-columns:minmax(120px,auto) auto minmax(110px,auto);align-items:center;gap:10px;font-size:12.5px;color:var(--ink2)}
+.check-input{display:inline-flex;align-items:center;gap:6px}
+.check-input .input{width:96px;text-align:right;font-variant-numeric:tabular-nums}
+.check-unit{font-size:12px;color:var(--muted);width:60px}
+.check-default{font-size:12px;color:var(--muted)}
+.check-limit.changed .input{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.checks-actions{position:sticky;bottom:0;background:var(--page);padding:10px 0;border-top:1px solid var(--ring)}
+@media (max-width:760px){.check-row{grid-template-columns:minmax(0,1fr)}.check-limits{padding-left:40px}.check-limit{grid-template-columns:minmax(0,1fr) auto;}.check-limit>:last-child{grid-column:1/-1}}

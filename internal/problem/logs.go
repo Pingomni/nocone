@@ -12,13 +12,10 @@ import (
 // over, and hardware the device says has failed. Messages are sorted here, in Go, so the patterns
 // can be tested; the database only narrows them down first with logPrefilter.
 const (
-	flapLogWindow    = time.Hour
-	flapLogChanges   = 6 // Up and down messages about one neighbour within flapLogWindow.
-	loginWindow      = 15 * time.Minute
-	loginFailures    = 20
-	loginFailuresBad = 200
-	hardwareWindow   = 30 * time.Minute
-	maxLogRows       = 5000
+	flapLogWindow  = time.Hour
+	loginWindow    = 15 * time.Minute
+	hardwareWindow = 30 * time.Minute
+	maxLogRows     = 5000
 )
 
 // logPrefilter is a PostgreSQL pattern (~*) that every message any of these checks wants matches.
@@ -69,7 +66,7 @@ func shorten(text string) string {
 }
 
 // logFindings looks through one device's recent syslog.
-func logFindings(d deviceData, lines []logLine, now time.Time) []Finding {
+func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Finding {
 	var out []Finding
 	changes := map[string][]string{} // neighbour -> messages
 	var failures, sources, users, faults []string
@@ -102,7 +99,7 @@ func logFindings(d deviceData, lines []logLine, now time.Time) []Finding {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		if len(changes[n]) >= flapLogChanges {
+		if float64(len(changes[n])) >= lim.v("routing_flap_changes") {
 			flapping = append(flapping, fmt.Sprintf("%s: %d changes in the last hour, latest: %s", n, len(changes[n]), shorten(changes[n][len(changes[n])-1])))
 		}
 	}
@@ -114,9 +111,9 @@ func logFindings(d deviceData, lines []logLine, now time.Time) []Finding {
 			Evidence: flapping})
 	}
 
-	if len(failures) >= loginFailures {
+	if float64(len(failures)) >= lim.v("login_failures") {
 		severity := "warning"
-		if len(failures) >= loginFailuresBad {
+		if float64(len(failures)) >= lim.v("login_failures_serious") {
 			severity = "serious"
 		}
 		evidence := []string{fmt.Sprintf("%d failed logins in %d minutes", len(failures), int(loginWindow.Minutes()))}

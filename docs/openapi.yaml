@@ -50,6 +50,9 @@ paths:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
   /problems:
     get: {summary: "Problems NOCOne has found, worst first. state=resolved lists cleared ones", responses: {'200': {description: Success}}}
+  /problems/settings:
+    get: {summary: "Every automatic check, its limits with defaults and ranges, and which this tenant turned off or changed", responses: {'200': {description: OK}}}
+    put: {summary: "Turn checks off and change limits; limits left at their default are dropped. Problems rescan straight away (administrators)", responses: {'200': {description: Saved}, '400': {description: Unknown check or limit, or out of range}}}
   /problems/scan:
     post: {summary: "Check every device now", responses: {'200': {description: What the check found}}}
   /problems/{problemID}/ack:

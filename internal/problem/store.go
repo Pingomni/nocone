@@ -88,7 +88,12 @@ func (s *Store) Scan(ctx context.Context, tenantID, deviceID string, now time.Ti
 				return ErrNotFound
 			}
 		}
-		result, err = reconcile(ctx, tx, tenantID, deviceID, Analyse(snap, deviceID == "", now), now)
+		settings, err := LoadSettings(ctx, tx)
+		if err != nil {
+			return err
+		}
+		snap.Limits = settings.Limits
+		result, err = reconcile(ctx, tx, tenantID, deviceID, settings.apply(Analyse(snap, deviceID == "", now)), now)
 		result.Devices = len(snap.Devices)
 		return err
 	})
