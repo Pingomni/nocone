@@ -297,7 +297,8 @@ func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
 		}
 	}
 	p.storeSpecs(ctx, job, result)
-	return nil
+	// After the specs, so rules can see the vendor and type the first poll found.
+	return db.InTenant(ctx, p.pool, job.TenantID, func(tx pgx.Tx) error { return device.SetUpNewDevice(ctx, tx, job.TenantID, job.ID) })
 }
 
 func (p *Poller) isStale(ctx context.Context, job Job, at time.Time) (bool, error) {

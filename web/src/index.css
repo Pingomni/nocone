@@ -1591,3 +1591,6 @@ td.actions .btn+.btn{margin-left:6px}
 .rule-match{display:flex;flex-direction:column;gap:2px;font-size:12.5px}
 .filter-examples{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--ink2)}
 .filter-examples li{overflow-wrap:anywhere}
+.side-version{display:block;padding:6px 12px 2px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setup-sets{border:0;margin:0;padding:0;display:grid;gap:10px}
+.setup-sets legend{font-size:13px;font-weight:600;margin-bottom:8px;padding:0}

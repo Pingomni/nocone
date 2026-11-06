@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
 
@@ -62,6 +63,12 @@ func CheckRules(rules []GroupRule) ([]GroupRule, error) {
 			if _, err := regexp.Compile("(?i)" + r.Value); err != nil {
 				return nil, auth.FormError(fmt.Sprintf("%q isn't a pattern NOCOne understands.", r.Value))
 			}
+		case "in_subnet":
+			prefix, err := netip.ParsePrefix(r.Value)
+			if err != nil || r.Field != "host" {
+				return nil, auth.FormError("\"In subnet\" works on the address, with a subnet such as 10.0.0.0/24.")
+			}
+			r.Value = prefix.Masked().String()
 		default:
 			return nil, auth.FormError("Choose how each rule compares.")
 		}
@@ -100,6 +107,9 @@ func rulesWhere(rules []GroupRule, matchAny bool, first int) (string, []any) {
 			cond = `lower(` + col + `) <> lower(` + n + `)`
 		case "regex":
 			cond = col + ` ~* ` + n
+		case "in_subnet":
+			// A host name isn't in any subnet; the CASE keeps it from being cast.
+			cond = `CASE WHEN d.host ~ '^[0-9.]+$' OR d.host ~ '^[0-9a-fA-F:]+$' THEN d.host::inet <<= ` + n + `::cidr ELSE false END`
 		}
 		parts = append(parts, "("+cond+")")
 		args = append(args, value)

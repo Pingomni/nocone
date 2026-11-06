@@ -1,6 +1,6 @@
 import { SystemServices } from './SystemConfig'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Building2, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, ListChecks, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
+import { Boxes, Building2, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Card, Status, usePageTitle } from '../components/ui'
@@ -21,7 +21,7 @@ interface TenantSettings {
 const SECTIONS: { title: string; platform?: boolean; items: { to: string; label: string; icon: LucideIcon }[] }[] = [
   { title: 'Organization', items: [{ to: '/settings/general', label: 'General', icon: SlidersHorizontal }, { to: '/settings/security', label: 'Security', icon: Shield }, { to: '/settings/data', label: 'Data and history', icon: Database }] },
   { title: 'People', items: [{ to: '/settings/users', label: 'Users', icon: Users }, { to: '/settings/roles', label: 'Roles', icon: KeyRound }, { to: '/settings/groups', label: 'Device groups', icon: Boxes }] },
-  { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter }, { to: '/settings/notifications', label: 'Notifications', icon: Send }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
+  { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/setup-rules', label: 'Setup rules', icon: ListPlus }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter }, { to: '/settings/notifications', label: 'Notifications', icon: Send }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
   { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log', icon: ClipboardList }] },
   { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants', icon: Building2 }, { to: '/settings/system', label: 'System', icon: HardDrive }] },
 ]

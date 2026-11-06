@@ -1,22 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ListFilter, Plus, Trash2, X } from 'lucide-react'
+import { ListFilter, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Card, Confirm, usePageTitle } from '../components/ui'
+import { RuleEditor } from '../components/RuleEditor'
+import { NEW_RULE, RULE_FIELDS, RULE_OPS, rulesReady } from '../lib/rules'
 import { api } from '../lib/api'
 import { count } from '../lib/format'
 import { deviceName, type Device, type DeviceGroup, type GroupRule } from '../lib/types'
 
-const FIELDS: [string, string][] = [
-  ['name', 'Name'], ['host', 'Address'], ['location', 'Location'], ['vendor', 'Vendor'], ['type', 'Type'],
-  ['system', 'System description'], ['profile', 'Profile'], ['site', 'Collector site'], ['status', 'Status'], ['notes', 'Notes'],
-]
-const OPS: [string, string][] = [
-  ['contains', 'contains'], ['not_contains', "doesn't contain"], ['starts', 'starts with'], ['ends', 'ends with'],
-  ['equals', 'is'], ['not_equals', "isn't"], ['regex', 'matches pattern'],
-]
-const FIELD_LABEL = Object.fromEntries(FIELDS)
-const OP_LABEL = Object.fromEntries(OPS)
-const NEW_RULE: GroupRule = { field: 'name', op: 'starts', value: '' }
+const FIELD_LABEL = Object.fromEntries(RULE_FIELDS)
+const OP_LABEL = Object.fromEntries(RULE_OPS)
 
 /** "Name starts with igw-, and Location contains Kukes", for the list of groups. */
 export function describeRules(rules: GroupRule[], matchAny: boolean) {
@@ -31,7 +24,7 @@ function usePreview(rules: GroupRule[], matchAny: boolean, enabled: boolean) {
     const timer = window.setTimeout(() => setSettled(body), 350)
     return () => window.clearTimeout(timer)
   }, [body])
-  const ready = enabled && rules.length > 0 && rules.every(r => r.value.trim() || r.op === 'equals' || r.op === 'not_equals')
+  const ready = enabled && rulesReady(rules)
   return useQuery({
     queryKey: ['group-preview', settled],
     queryFn: () => api.post<{ devices: string[] }>('/groups/preview', JSON.parse(settled)),
@@ -56,7 +49,6 @@ function GroupForm({ start, devices, onDone }: { start: DeviceGroup | null; devi
     },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['groups'] }); onDone() },
   })
-  const setRule = (i: number, patch: Partial<GroupRule>) => setRules(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   const names = new Map(devices.map(d => [d.id, deviceName(d)]))
   const matched = preview.data?.devices ?? []
   const shown = devices.filter(d => !filter || deviceName(d).toLowerCase().includes(filter.toLowerCase()) || d.host.includes(filter))
@@ -73,24 +65,7 @@ function GroupForm({ start, devices, onDone }: { start: DeviceGroup | null; devi
         {byRules ? (
           <div className="group-rules">
             <p className="dim">Devices that match join by themselves, within a minute, as they're added, renamed or moved, and leave when they stop matching.</p>
-            <label className="group-match">Devices must match
-              <select className="input compact" value={matchAny ? 'any' : 'all'} onChange={e => setMatchAny(e.target.value === 'any')}>
-                <option value="all">every rule</option><option value="any">any rule</option>
-              </select>
-            </label>
-            {rules.map((r, i) => (
-              <div className="group-rule" key={i}>
-                <select className="input" aria-label={`Rule ${i + 1}: what it looks at`} value={r.field} onChange={e => setRule(i, { field: e.target.value })}>
-                  {FIELDS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-                <select className="input" aria-label={`Rule ${i + 1}: how it compares`} value={r.op} onChange={e => setRule(i, { op: e.target.value })}>
-                  {OPS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-                <input className="input" aria-label={`Rule ${i + 1}: value`} maxLength={200} value={r.value} placeholder={r.op === 'regex' ? '^igw-(anix|morin)' : r.field === 'vendor' ? 'MikroTik' : 'igw-'} onChange={e => setRule(i, { value: e.target.value })} />
-                <button type="button" className="btn small" aria-label={`Remove rule ${i + 1}`} disabled={rules.length === 1} onClick={() => setRules(rules.filter((_, j) => j !== i))}><X size={14} aria-hidden="true" /></button>
-              </div>
-            ))}
-            <button type="button" className="btn small" disabled={rules.length >= 20} onClick={() => setRules([...rules, NEW_RULE])}><Plus size={14} aria-hidden="true" /> Add rule</button>
+            <RuleEditor rules={rules} matchAny={matchAny} onRules={setRules} onMatchAny={setMatchAny} />
             <div className="group-preview" role="status">
               {preview.isError && <span className="text-critical">{preview.error.message}</span>}
               {preview.isFetching && <span className="dim">Checking…</span>}

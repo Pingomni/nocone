@@ -1,3 +1,4 @@
+import { SetupRules } from './pages/SetupRules'
 import { SyslogFilters } from './pages/SyslogFilters'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
@@ -144,6 +145,7 @@ export default function App() {
           <Route path="data" element={<DataSettings />} />
           <Route path="checks" element={<CheckSettings />} />
           <Route path="port-rules" element={<PortRules />} />
+          <Route path="setup-rules" element={<SetupRules />} />
           <Route path="syslog-filters" element={<SyslogFilters />} />
           <Route path="syslog" element={<SyslogSettings user={me.data} />} />
           <Route path="users" element={<Users me={me.data} />} />

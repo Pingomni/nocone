@@ -50,6 +50,11 @@ paths:
     get: {summary: "A period's traffic for a graph", responses: {'200': {description: Success}}}
   /problems:
     get: {summary: "Problems NOCOne has found, worst first. state=resolved lists cleared ones", responses: {'200': {description: Success}}}
+  /setup-rules:
+    get: {summary: "Rules that finish setting up a device after its first poll: poll interval, upstream device, notes, maintenance", responses: {'200': {description: OK}}}
+    post: {summary: "Add a setup rule, with device-group conditions; existing=true also applies it to the devices there are now", responses: {'201': {description: Added}}}
+  /setup-rules/preview: {post: {summary: The devices a rule's conditions match now, responses: {'200': {description: OK}}}}
+  /setup-rules/{ruleID}: {delete: {summary: "Delete a setup rule; devices keep what it set", parameters: [{name: ruleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}}
   /syslog/filters:
     get: {summary: "Filters applied to syslog as it arrives, with how many messages each caught", responses: {'200': {description: OK}}}
     post: {summary: "Add a filter that drops matching messages, or gives them another severity. text_pattern and app_pattern are plain text to find, or patterns with * and ? (administrators)", responses: {'201': {description: Added}}}

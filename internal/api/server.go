@@ -181,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 			s.dashboardRoutes(r)
 			s.portRuleRoutes(r)
 			s.syslogFilterRoutes(r)
+			s.setupRuleRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "Not found.")

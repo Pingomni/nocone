@@ -98,7 +98,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 }
 
 const CRUMB_NAMES: Record<string, string> = {
-  dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', 'port-rules': 'Port rules', 'syslog-filters': 'Syslog filters', checks: 'Automatic checks', downtime: 'Downtime calendar',
+  dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', 'port-rules': 'Port rules', 'setup-rules': 'Setup rules', 'syslog-filters': 'Syslog filters', checks: 'Automatic checks', downtime: 'Downtime calendar',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
   paths: 'Path monitor', locate: 'Find a host', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
 }
@@ -201,7 +201,6 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
       <header className="top">
         <button type="button" className="top-toggle" aria-label={tight ? 'Expand the menu' : 'Collapse the menu'} aria-expanded={drawer || !tight} onClick={toggleSide}><MenuIcon size={18} aria-hidden="true" /></button>
         <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
-        {version.data && <span className="brand-version" title="NOCOne version">{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
         <SearchBox />
         <Menu align="right" label={<><CircleUser size={18} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
           <div className="menu-note">
@@ -235,7 +234,10 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           {!user.scoped && <SideLink to="/paths" label="Path monitor" icon={Route} tight={tight} />}
           {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}
           <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />
-          {isAdmin && <div className="side-foot"><SideLink to="/settings" label="Settings" icon={Settings} tight={tight} /></div>}
+          <div className="side-foot">
+            {isAdmin && <SideLink to="/settings" label="Settings" icon={Settings} tight={tight} />}
+            {version.data && <span className="side-version" title={`NOCOne version ${version.data.version}`}>{tight ? '' : 'NOCOne '}{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
+          </div>
         </nav>
         {drawer && <button type="button" className="side-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
         <div className="app-main">
