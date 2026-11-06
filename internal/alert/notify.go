@@ -138,22 +138,36 @@ type Message struct {
 	Device   string `json:"device"`
 	Text     string `json:"message"`
 	// Host, Location and Fields (the tenant's own device fields, by name) are for templates.
-	Host       string            `json:"host,omitempty"`
-	Location   string            `json:"location,omitempty"`
-	Fields     map[string]string `json:"fields,omitempty"`
-	StartedAt  time.Time         `json:"started_at"`
-	FiredAt    *time.Time        `json:"fired_at,omitempty"`
-	ResolvedAt *time.Time        `json:"resolved_at,omitempty"`
+	Host     string            `json:"host,omitempty"`
+	Location string            `json:"location,omitempty"`
+	Fields   map[string]string `json:"fields,omitempty"`
+	// Affected names the customers or projects the device, or the port, belongs to.
+	Affected   []string   `json:"affected,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	FiredAt    *time.Time `json:"fired_at,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
 func (m Message) subject() string {
+	text := m.Text
+	if len(m.Affected) > 0 {
+		text += " (affects " + affectedList(m.Affected) + ")"
+	}
 	if m.Event == "resolved" {
-		return "Resolved: " + m.Text
+		return "Resolved: " + text
 	}
 	if m.Event == "escalated" {
-		return "Unacknowledged " + m.Severity + ": " + m.Text
+		return "Unacknowledged " + m.Severity + ": " + text
 	}
-	return strings.ToUpper(m.Severity[:1]) + m.Severity[1:] + ": " + m.Text
+	return strings.ToUpper(m.Severity[:1]) + m.Severity[1:] + ": " + text
+}
+
+// affectedList names up to three, then says how many more.
+func affectedList(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:3], ", ") + " and " + strconv.Itoa(len(names)-3) + " more"
 }
 
 // render uses a channel's template if it has one. A template failing at send time falls back to
@@ -400,7 +414,9 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 			SELECT c.id, c.tenant_id::text, c.channel_id::text, ch.kind, ch.config, ch.template, c.attempts, c.event, a.id::text,
 			       a.severity, r.name, COALESCE(a.device_id::text, ''), COALESCE(`+deviceLabel+`, CASE r.kind WHEN 'collector_offline' THEN 'Collector' ELSE 'Service check' END), a.message, a.started_at, a.fired_at, a.resolved_at,
 			       COALESCE(d.host, ''), COALESCE(d.sys_location, ''),
-			       COALESCE((SELECT jsonb_object_agg(f.name, d.custom->>f.id::text) FROM device_fields f WHERE f.tenant_id = d.tenant_id AND d.custom ? f.id::text), '{}')
+			       COALESCE((SELECT jsonb_object_agg(f.name, d.custom->>f.id::text) FROM device_fields f WHERE f.tenant_id = d.tenant_id AND d.custom ? f.id::text), '{}'),
+			       COALESCE((SELECT array_agg(x.name) FROM clients_affected(a.device_id,
+			           (SELECT p.id FROM ports p WHERE p.id = CASE WHEN a.entity_key ~ '^[0-9a-f-]{36}$' THEN a.entity_key::uuid END)) x), '{}')
 			FROM claimed c
 			JOIN notification_channels ch ON ch.id = c.channel_id
 			JOIN alerts a ON a.id = c.alert_id
@@ -414,7 +430,7 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 			var d delivery
 			if err := rows.Scan(&d.id, &d.tenantID, &d.channelID, &d.kind, &d.sealed, &d.template, &d.attempts, &d.msg.Event, &d.msg.AlertID,
 				&d.msg.Severity, &d.msg.Rule, &d.msg.DeviceID, &d.msg.Device, &d.msg.Text, &d.msg.StartedAt, &d.msg.FiredAt, &d.msg.ResolvedAt,
-				&d.msg.Host, &d.msg.Location, &d.msg.Fields); err != nil {
+				&d.msg.Host, &d.msg.Location, &d.msg.Fields, &d.msg.Affected); err != nil {
 				return err
 			}
 			items = append(items, d)

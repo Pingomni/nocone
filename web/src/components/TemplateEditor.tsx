@@ -8,6 +8,7 @@ const DETAILS: [string, string][] = [
   ['{{.Device}}', 'Device'],
   ['{{.Host}}', 'Address'],
   ['{{.Location}}', 'Location'],
+  ['{{join .Affected ", "}}', 'Customers or projects affected'],
   ['{{upper .Severity}}', 'Severity'],
   ['{{.Rule}}', 'Rule'],
   ['{{.Event}}', 'firing, escalated or resolved'],

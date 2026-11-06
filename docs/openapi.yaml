@@ -154,6 +154,11 @@ paths:
     delete: {summary: Delete a client. What's linked stays, responses: {'204': {description: Success}, '404': {description: Not found}}}
   /ipam/clients/{itemID}/workspace:
     get: {summary: "The customer's or project's workspace: its IPs followed to the switch ports they plug into, its devices, ports and VLANs, and open problems on them", responses: {'200': {description: Success}, '404': {description: Not found}}}
+  /ipam/clients/{itemID}/rules:
+    get: {summary: "The workspace's rules: device groups it includes, and port description patterns", responses: {'200': {description: Success}, '404': {description: Not found}}}
+    put: {summary: Replace the workspace's rules, responses: {'204': {description: Success}, '400': {description: Not valid}, '404': {description: Not found}}}
+  /ipam/affected:
+    get: {summary: "Which customers or projects a device belongs to, or one of its ports when port is given, and why", responses: {'200': {description: Success}, '400': {description: Not valid}}}
   /ipam/clients/{itemID}/devices/{memberID}:
     put: {summary: Add a device to the workspace by hand, responses: {'204': {description: Success}, '404': {description: Not found}}}
     delete: {summary: Take a hand-added device out of the workspace, responses: {'204': {description: Success}, '404': {description: Not found}}}

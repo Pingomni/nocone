@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -48,7 +50,7 @@ func TestWorkspaceFollowsTheChain(t *testing.T) {
 		return d.ID
 	}
 	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `DELETE FROM ipam_subnets WHERE cidr = '198.51.100.0/24'; DELETE FROM ipam_vlans WHERE number = 310; DELETE FROM ipam_clients WHERE name = 'Bank of Tests'; DELETE FROM ipam_sections WHERE name = 'Workspace test'`)
+		_, err := tx.Exec(ctx, `DELETE FROM ipam_subnets WHERE cidr = '198.51.100.0/24'; DELETE FROM ipam_vlans WHERE number = 310; DELETE FROM ipam_clients WHERE name = 'Bank of Tests'; DELETE FROM ipam_sections WHERE name = 'Workspace test'; DELETE FROM device_groups WHERE name = 'Workspace test spares'`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -127,5 +129,60 @@ func TestWorkspaceFollowsTheChain(t *testing.T) {
 	}
 	if status, _ := call(t, http.MethodPut, base+"/ipam/clients/"+client+"/devices/00000000-0000-0000-0000-000000000000", "", admin); status != http.StatusNotFound {
 		t.Errorf("a missing device gave %d", status)
+	}
+
+	// Rules: a device group brings the spare device in, and a pattern brings its port.
+	group := set(`INSERT INTO device_groups (tenant_id, name) VALUES ($1, 'Workspace test spares')`, tenant)
+	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO device_group_members (group_id, device_id, tenant_id) VALUES ($1, $2, $3)`, group, spare, tenant); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE ports SET alias = 'BANK-uplink 9' WHERE id = $1`, unrelated)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`{"group_ids":[],"port_patterns":["**"]}`, `{"group_ids":["00000000-0000-0000-0000-000000000000"],"port_patterns":[]}`, `{"group_ids":["x"],"port_patterns":[]}`} {
+		if status, body := call(t, http.MethodPut, base+"/ipam/clients/"+client+"/rules", bad, admin); status != http.StatusBadRequest {
+			t.Errorf("%s gave %d %s", bad, status, body)
+		}
+	}
+	if status, body := call(t, http.MethodPut, base+"/ipam/clients/"+client+"/rules", `{"group_ids":["`+group+`"],"port_patterns":["bank-uplink*", " "]}`, admin); status != http.StatusNoContent {
+		t.Fatalf("rules %d %s", status, body)
+	}
+	if _, body := call(t, http.MethodGet, base+"/ipam/clients/"+client+"/rules", "", admin); !strings.Contains(body, group) || !strings.Contains(body, `"port_patterns":["bank-uplink*"]`) {
+		t.Errorf("rules read back as %s", body)
+	}
+	w = read()
+	if len(w.Devices) != 3 || !has(w.Ports, unrelated) {
+		t.Fatalf("rules didn't add them: %+v", w.Devices)
+	}
+
+	// Who is affected: the access switch through its hosts and VLAN, one port of it, and a port of nobody's.
+	affected := func(query string) []workspace.Affected {
+		t.Helper()
+		status, body := call(t, http.MethodGet, base+"/ipam/affected?"+query, "", admin)
+		if status != http.StatusOK {
+			t.Fatalf("affected %d %s", status, body)
+		}
+		var out []workspace.Affected
+		_ = json.Unmarshal([]byte(body), &out)
+		return out
+	}
+	if a := affected("device=" + access); len(a) != 1 || a[0].Name != "Bank of Tests" || !slices.Contains(a[0].Why, "host") || !slices.Contains(a[0].Why, "vlan") {
+		t.Errorf("access switch: %+v", a)
+	}
+	if a := affected("device=" + access + "&port=" + edge); len(a) != 1 {
+		t.Errorf("edge port: %+v", a)
+	}
+	if a := affected("device=" + spare + "&port=" + unrelated); len(a) != 1 || !slices.Contains(a[0].Why, "pattern") {
+		t.Errorf("pattern port: %+v", a)
+	}
+	other := set(`INSERT INTO ports (tenant_id, device_id, if_index, name, admin_up, oper_up, pvid) VALUES ($1, $2, 10, 'ge-0/0/10', true, true, 99)`, tenant, core)
+	if a := affected("device=" + core + "&port=" + other); len(a) != 0 {
+		t.Errorf("nobody's port: %+v", a)
+	}
+	if status, _ := call(t, http.MethodGet, base+"/ipam/affected?device=nope", "", admin); status != http.StatusBadRequest {
+		t.Errorf("a bad device gave %d", status)
 	}
 }

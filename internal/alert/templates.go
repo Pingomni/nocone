@@ -20,6 +20,8 @@ var unknownField = regexp.MustCompile(`can't evaluate field (\w+)`)
 var templateFuncs = template.FuncMap{
 	"upper": strings.ToUpper,
 	"lower": strings.ToLower,
+	// join lists names, such as {{join .Affected ", "}}.
+	"join": strings.Join,
 	// time writes a time in the given timezone, such as {{time .StartedAt "Europe/Tirane"}}.
 	"time": func(t time.Time, zone string) string {
 		if loc, err := time.LoadLocation(zone); err == nil {
@@ -51,6 +53,7 @@ func SampleMessage() Message {
 		AlertID: "00000000-0000-0000-0000-000000000000", Event: "firing", Severity: "critical", Rule: "Device down",
 		DeviceID: "00000000-0000-0000-0000-000000000000", Device: "core-router-1", Text: "core-router-1 is not responding",
 		Host: "10.0.0.1", Location: "Tirana DC, rack 4", Fields: map[string]string{"Owner": "Network team", "Circuit": "ALB-4471"},
+		Affected:  []string{"Acme Bank", "Hosting project 7"},
 		StartedAt: fired.Add(-2 * time.Minute), FiredAt: &fired,
 	}
 }

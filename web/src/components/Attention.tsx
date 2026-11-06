@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Network } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Affects } from './Affects'
 import { api } from '../lib/api'
 import { agoShort, count } from '../lib/format'
 import type { Alert, Problem } from '../lib/types'
@@ -61,6 +62,7 @@ function GroupRow({ group, canAck, nested }: { group: AlertGroup; canAck: boolea
         <span className="attention-title"><strong>{title}</strong>
           <small>
             {!nested && (group.deviceId ? <Link to={`/devices/${group.deviceId}`}>{group.device}</Link> : group.device)}
+            {!nested && group.deviceId && <Affects deviceId={group.deviceId} portId={one && group.alerts[0].entity_type === 'port' ? group.alerts[0].entity_key : undefined} />}
             <span title={new Date(group.since).toLocaleString()}>For {agoShort(group.since)}</span>
             <span>{group.fresh === 0 ? 'All handled' : group.fresh === group.alerts.length ? (one ? 'New' : 'All new') : `${count(group.fresh)} new`}</span>
           </small>
@@ -89,6 +91,7 @@ function ProblemRow({ problem, related, canAck }: { problem: Problem; related: A
         <span className="attention-title"><strong>{problem.title}</strong>
           <small>
             {problem.device_id ? <Link to={`/devices/${problem.device_id}`}>{problem.device_name}</Link> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>}
+            {problem.device_id && <Affects deviceId={problem.device_id} />}
             {problem.opened_at && <span title={new Date(problem.opened_at).toLocaleString()}>For {agoShort(problem.opened_at)}</span>}
             {alertCount > 0 && <span>{count(alertCount)} more {alertCount === 1 ? 'alert' : 'alerts'} on this device</span>}
             {problem.acked_at && <span>Acknowledged by {problem.acked_by}</span>}

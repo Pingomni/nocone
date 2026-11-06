@@ -35,6 +35,8 @@ const (
 	WhyVLAN        = "vlan"        // it carries one of the VLANs
 	WhyAddress     = "address"     // the device has one of the IPs itself
 	WhyPort        = "port"        // someone put one of its ports here
+	WhyGroup       = "group"       // it's in a device group the workspace includes
+	WhyPattern     = "pattern"     // its description matches one of the workspace's patterns
 )
 
 // Host is one IP followed through the network: its MAC address, then the switch port it's plugged into.
@@ -271,6 +273,31 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (Workspace, 
 		}
 		for _, id := range assignedPorts {
 			addPort(id, WhyAssigned)
+		}
+
+		// Rules: whole device groups, and ports whose description matches a pattern.
+		rows, err = tx.Query(ctx, `SELECT DISTINCT m.device_id::text FROM ipam_client_groups g JOIN device_group_members m ON m.group_id = g.group_id WHERE g.client_id = $1`, clientID)
+		if err != nil {
+			return err
+		}
+		grouped, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range grouped {
+			addDevice(id, WhyGroup)
+		}
+		rows, err = tx.Query(ctx, `SELECT DISTINCT p.id::text FROM ipam_clients c CROSS JOIN LATERAL unnest(c.port_patterns) pat
+			JOIN ports p ON text_matches(pat, p.alias) WHERE c.id = $1 LIMIT $2`, clientID, maxPorts)
+		if err != nil {
+			return err
+		}
+		matched, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range matched {
+			addPort(id, WhyPattern)
 		}
 
 		// Ports whose description names it.
@@ -520,4 +547,137 @@ func (s *Store) change(ctx context.Context, a Actor, clientID, kind, id string, 
 		}
 		return auth.Audit(ctx, tx, a.User.TenantID, a.User.ID, a.User.Username, action, client, a.IP, map[string]any{kind: target})
 	})
+}
+
+// Rules put devices and ports in a workspace without anyone picking them one by one.
+type Rules struct {
+	GroupIDs     []string `json:"group_ids"`
+	PortPatterns []string `json:"port_patterns"`
+}
+
+// maxPatterns keeps the list to something a person reads.
+const maxPatterns = 50
+
+// GetRules reads a workspace's rules.
+func (s *Store) GetRules(ctx context.Context, tenantID, clientID string) (Rules, error) {
+	out := Rules{GroupIDs: []string{}, PortPatterns: []string{}}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT port_patterns FROM ipam_clients WHERE id = $1`, clientID).Scan(&out.PortPatterns); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT group_id::text FROM ipam_client_groups WHERE client_id = $1 ORDER BY group_id`, clientID)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if ids != nil {
+			out.GroupIDs = ids
+		}
+		return err
+	})
+	return out, err
+}
+
+// SaveRules replaces a workspace's rules.
+func (s *Store) SaveRules(ctx context.Context, a Actor, clientID string, in Rules) error {
+	patterns := []string{}
+	for _, p := range in.PortPatterns {
+		p = strings.TrimSpace(p)
+		if p == "" || slices.Contains(patterns, p) {
+			continue
+		}
+		if len(p) > 120 {
+			return auth.FormError("A pattern can be at most 120 characters.")
+		}
+		if strings.Trim(p, "*?") == "" {
+			return auth.FormError("A pattern of only * or ? would take every port. Write some of the description too.")
+		}
+		patterns = append(patterns, p)
+	}
+	if len(patterns) > maxPatterns {
+		return auth.FormError("At most 50 patterns.")
+	}
+	groups := []string{}
+	for _, g := range in.GroupIDs {
+		if !uuidLike(g) {
+			return auth.FormError("Choose groups from the list.")
+		}
+		if !slices.Contains(groups, g) {
+			groups = append(groups, g)
+		}
+	}
+	return db.InTenant(ctx, s.pool, a.User.TenantID, func(tx pgx.Tx) error {
+		var name string
+		if err := tx.QueryRow(ctx, `UPDATE ipam_clients SET port_patterns = $2 WHERE id = $1 RETURNING name`, clientID, patterns).Scan(&name); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		var known int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_groups WHERE id = ANY($1::uuid[])`, groups).Scan(&known); err != nil {
+			return err
+		}
+		if known != len(groups) {
+			return auth.FormError("One of those groups no longer exists.")
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM ipam_client_groups WHERE client_id = $1 AND NOT group_id = ANY($2::uuid[])`, clientID, groups); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ipam_client_groups (tenant_id, client_id, group_id) SELECT $1, $2, g FROM unnest($3::uuid[]) g ON CONFLICT DO NOTHING`, a.User.TenantID, clientID, groups); err != nil {
+			return err
+		}
+		return auth.Audit(ctx, tx, a.User.TenantID, a.User.ID, a.User.Username, "workspace.rules", name, a.IP, map[string]any{"groups": len(groups), "patterns": patterns})
+	})
+}
+
+func uuidLike(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, r := range s {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if r != '-' {
+				return false
+			}
+		case (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F'):
+			return false
+		}
+	}
+	return true
+}
+
+// Affected is a customer or project that a device or port belongs to.
+type Affected struct {
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Why  []string `json:"why"`
+}
+
+// AffectedBy says which customers or projects a device, or one port on it, belongs to.
+func (s *Store) AffectedBy(ctx context.Context, tenantID, deviceID, portID string) ([]Affected, error) {
+	out := []Affected{}
+	var port *string
+	if portID != "" {
+		port = &portID
+	}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT client_id::text, name, why FROM clients_affected($1::uuid, $2::uuid)`, deviceID, port)
+		if err != nil {
+			return err
+		}
+		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Affected, error) {
+			var a Affected
+			return a, r.Scan(&a.ID, &a.Name, &a.Why)
+		})
+		if list != nil {
+			out = list
+		}
+		return err
+	})
+	return out, err
 }

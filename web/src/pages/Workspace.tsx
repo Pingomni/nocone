@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Plus } from 'lucide-react'
+import { ArrowRight, Download, ListFilter, Plus } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Drawer } from '../components/Drawer'
@@ -7,7 +7,7 @@ import { Status } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
 import { terms } from '../lib/profile'
-import { deviceName, type Device, type Port } from '../lib/types'
+import { deviceName, type Device, type DeviceGroup, type Port } from '../lib/types'
 
 interface WsHost { address: string; name: string; mac: string; device_id: string; device_name: string; port: string; port_id: string; port_up: boolean | null; vlan: string; last_seen: string | null }
 interface WsDevice { id: string; name: string; host: string; status: string; why: string[]; assigned: boolean; problems: number }
@@ -23,6 +23,8 @@ const WHY: Record<string, string> = {
   vlan: 'Carries its VLAN',
   address: 'Has one of its IPs',
   port: 'A port was added',
+  group: 'In an included group',
+  pattern: 'Matches a pattern',
 }
 
 type Tab = 'overview' | 'devices' | 'ports' | 'vlans' | 'addresses'
@@ -35,6 +37,7 @@ const portDown = (p: WsPort) => p.admin_up && !p.oper_up
 export function ClientWorkspace({ id, name, canWrite, addresses }: { id: string; name: string; canWrite: boolean; addresses: ReactNode }) {
   const [tab, setTab] = useState<Tab>('overview')
   const [adding, setAdding] = useState(false)
+  const [ruling, setRuling] = useState(false)
   const ws = useQuery({ queryKey: ['ipam', 'workspace', id], queryFn: () => api.get<Workspace>(`/ipam/clients/${id}/workspace`), refetchInterval: 60_000 })
   const queryClient = useQueryClient()
   const take = useMutation({
@@ -57,7 +60,11 @@ export function ClientWorkspace({ id, name, canWrite, addresses }: { id: string;
         <div className="subtabs" role="group" aria-label={`${terms().one} sections`}>
           {TABS.map(([key, label, n]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{label}{n !== null && <span className="ws-n">{count(n)}</span>}</button>)}
         </div>
-        {canWrite && <button type="button" className="btn" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" /> Add devices or ports</button>}
+        <div className="ws-actions">
+          {tab !== 'addresses' && <button type="button" className="btn" onClick={() => exportTab(tab, w, name)}><Download size={14} aria-hidden="true" /> CSV</button>}
+          {canWrite && <button type="button" className="btn" onClick={() => setRuling(true)}><ListFilter size={14} aria-hidden="true" /> Rules</button>}
+          {canWrite && <button type="button" className="btn" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" /> Add devices or ports</button>}
+        </div>
       </div>
       {take.isError && <div className="flash" role="alert">{take.error.message}</div>}
       {tab === 'overview' && <Overview w={w} name={name} onTab={setTab} />}
@@ -66,6 +73,7 @@ export function ClientWorkspace({ id, name, canWrite, addresses }: { id: string;
       {tab === 'vlans' && <VLANs w={w} />}
       {tab === 'addresses' && addresses}
       {adding && <AddMembers id={id} name={name} w={w} onClose={() => setAdding(false)} />}
+      {ruling && <RulesDrawer id={id} name={name} onClose={() => setRuling(false)} />}
     </>
   )
 }
@@ -267,6 +275,64 @@ function AddMembers({ id, name, w, onClose }: { id: string; name: string; w: Wor
           </fieldset>
         </>
       )}
+    </Drawer>
+  )
+}
+
+// One CSV per tab: the chain, the devices, the ports or the VLANs, as shown.
+function exportTab(tab: Tab, w: Workspace, name: string) {
+  const why = (list: string[]) => list.map(y => WHY[y] ?? y).join('; ')
+  const tables: Record<Exclude<Tab, 'addresses'>, [string, (string | number)[][]]> = {
+    overview: ['where-ips-plug-in', [['IP', 'Name', 'MAC address', 'Device', 'Port', 'Port state', 'VLAN', 'Last seen'],
+      ...w.hosts.map(h => [h.address, h.name, h.mac, h.device_name, h.port, h.port ? (h.port_up === false ? 'down' : h.port_up ? 'up' : '') : '', h.vlan, h.last_seen ?? ''])]],
+    devices: ['devices', [['Device', 'Address', 'Status', 'Open problems', 'Why'], ...w.devices.map(d => [d.name, d.host, d.status, d.problems, why(d.why)])]],
+    ports: ['ports', [['Device', 'Port', 'Description', 'State', 'Mode', 'In (bit/s)', 'Out (bit/s)', 'Why'],
+      ...w.ports.map(p => [p.device_name, p.name, p.alias, !p.admin_up ? 'disabled' : p.oper_up ? 'up' : 'down', mode(p), Math.round(p.in_bps), Math.round(p.out_bps), why(p.why)])]],
+    vlans: ['vlans', [['VLAN', 'Name', 'Access ports', 'Trunks', 'Devices'], ...w.vlans.map(v => [v.number, v.name, v.access, v.trunks, v.devices])]],
+  }
+  if (tab === 'addresses') return
+  const [part, rows] = tables[tab]
+  const text = rows.map(r => r.map(c => `"${String(c).replaceAll('"', '""')}"`).join(',')).join('\n') + '\n'
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${name.replace(/[^\w.-]+/g, '-')}-${part}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+interface Rules { group_ids: string[]; port_patterns: string[] }
+
+function RulesDrawer({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const rules = useQuery({ queryKey: ['ipam', 'workspace-rules', id], queryFn: () => api.get<Rules>(`/ipam/clients/${id}/rules`) })
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<DeviceGroup[]>('/groups') })
+  const [picked, setPicked] = useState<string[] | null>(null)
+  const [patterns, setPatterns] = useState<string | null>(null)
+  const chosen = picked ?? rules.data?.group_ids ?? []
+  const text = patterns ?? rules.data?.port_patterns.join('\n') ?? ''
+  const save = useMutation({
+    mutationFn: () => api.put(`/ipam/clients/${id}/rules`, { group_ids: chosen, port_patterns: text.split('\n') }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ipam'] }); queryClient.invalidateQueries({ queryKey: ['affected'] }); onClose() },
+  })
+  return (
+    <Drawer wide open onClose={onClose} onSubmit={() => save.mutate()} title={`Rules for ${name}`}
+      sub="Devices and ports that match join on their own, now and when they're added later."
+      footer={<><button className="btn primary" disabled={!rules.data || save.isPending}>{save.isPending ? 'Saving…' : 'Save rules'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
+      {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
+      {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
+      <fieldset className="drawer-checks">
+        <legend>Device groups</legend>
+        {groups.data?.length === 0 && <p className="dim">No device groups yet. <Link to="/settings/groups">Make one</Link> with rules such as location or name, then choose it here.</p>}
+        {groups.data?.map(g => (
+          <label key={g.id} className="check"><input type="checkbox" checked={chosen.includes(g.id)} onChange={e => setPicked(e.target.checked ? [...chosen, g.id] : chosen.filter(x => x !== g.id))} /> {g.name}</label>
+        ))}
+        <span className="hint">Every device in a ticked group is part of {name}.</span>
+      </fieldset>
+      <label className="field">Port descriptions
+        <textarea className="input mono" rows={5} spellCheck={false} value={text} onChange={e => setPatterns(e.target.value)} placeholder={'ACME-*\ncust:acme'} />
+        <span className="hint">One per line. Plain text is found anywhere in a port's description. With * or ? the whole description must match. Ports that already name {name} are included without a rule.</span>
+      </label>
     </Drawer>
   )
 }

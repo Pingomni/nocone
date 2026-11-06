@@ -3,6 +3,7 @@ import { Check, Network, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
+import { Affects } from '../components/Affects'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import { deviceName, type Device, type Problem, type ProblemScan } from '../lib/types'
@@ -33,6 +34,7 @@ export function ProblemList({ problems, canAck, hideDevice, brief }: { problems:
           </div>
           <p className="problem-meta">
             {!hideDevice && (p.device_id ? <Link to={`/devices/${p.device_id}`}>{p.device_name}</Link> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>)}
+            {p.device_id && p.state !== 'resolved' && <Affects deviceId={p.device_id} />}
             {p.opened_at && <span>Found {ago(p.opened_at)}</span>}
             {p.resolved_at && <span>{p.closed_at ? `Closed by ${p.closed_by} ${ago(p.closed_at)}` : `Cleared ${ago(p.resolved_at)}`}</span>}
             {p.occurrences > 1 && <span>Has happened {count(p.occurrences)} times</span>}

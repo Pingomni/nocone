@@ -1865,3 +1865,7 @@ button.ws-fact:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ws-problems a:hover{text-decoration:underline}
 .tbl{position:relative}
 a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-decoration:underline}
+.ws-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.ws-bar > .ws-actions .btn{margin:0}
+.affects{display:inline-flex;align-items:center;gap:5px;color:var(--ink2)}
+.affects svg{color:var(--accent);flex:none}
