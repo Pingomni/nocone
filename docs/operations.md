@@ -89,3 +89,22 @@ needs its local status interface turned on; the device's Apps tab says what each
 passwords and keys go in `/etc/snmp/nocone-apps.conf` (`KEY=value`), readable only by root and the
 Debian-snmp group. Processor, memory and threads for every application come from systemd and need
 nothing.
+
+## Loop detection
+
+Problems looks for switching (layer 2) and routing (layer 3) loops by reading several signs together, as no single one proves a loop.
+
+Layer 2, per device, from what is already collected:
+
+- Broadcast storm: a port taking at least 1,000 broadcast or 5,000 broadcast and multicast packets a second, at least a quarter of all its packets in.
+- MAC flapping: at least 10 MAC addresses learned on a different port than at the last MAC table read (every 15 minutes) within 20 minutes. The ports they move between are where the loop most likely runs.
+- A port whose LLDP neighbour is the device itself (its chassis ID is one of the device's own MAC addresses).
+- Syslog that says so: loop detected or loop protect, MAC flap or MAC move, or MikroTik's "own address as source address, probably loop". BPDU guard and storm control messages count as support.
+- Spanning tree reconverging: one or more topology changes a minute (dot1dStpTopChanges), three STP topology change or new root traps, or five topology messages in syslog within 15 minutes. This only supports another sign and never raises a problem by itself.
+
+One strong sign is serious; two or more, or a storm on two ports, is critical. When two or more devices show a loop at once, a single network problem lists them, as one loop floods its whole broadcast domain. For syslog and traps to count, devices must send them to NOCOne.
+
+Layer 3:
+
+- A router dropping at least 50 packets a second as IP header errors (where expired time to live is counted), at least 0.5% of its packets in, while also sending ICMP Time Exceeded, or at least 50 Time Exceeded messages a second. 1,000 a second, or 5% of packets in, is critical.
+- A monitored path (Path monitor) that doesn't reach its destination and repeats the same routers in order, A B A B, shows state Routing loop and opens a critical problem naming those routers.

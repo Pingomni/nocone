@@ -2,6 +2,7 @@ package trace
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -66,6 +67,15 @@ func Diagnose(hops []HopStat, reached bool, lossWarn, latencyWarn float64) Diagn
 		return Diagnosis{State: "waiting", Summary: "Waiting for the first trace.", Ignored: []int{}}
 	}
 	last := hops[len(hops)-1]
+	if cycle := RoutingLoop(hops); !reached && len(cycle) > 0 {
+		names := make([]string, len(cycle))
+		for i, h := range cycle {
+			names[i] = hopLabel(h)
+		}
+		d.State, d.Hop = "loop", cycle[0].Hop
+		d.Summary = fmt.Sprintf("Routing loop: packets go round between %s and never reach the destination. Each router sends this destination back to the other, so check their routes to it, often a static or default route pointing the wrong way.", strings.Join(names, " and "))
+		return d
+	}
 	if !reached {
 		d.State = "unreachable"
 		if len(seen) == 0 {
@@ -146,6 +156,39 @@ func Diagnose(hops []HopStat, reached bool, lossWarn, latencyWarn float64) Diagn
 		d.Summary += fmt.Sprintf(" Loss at %s %s can be ignored, because later hops don't lose anything: those routers just give probes low priority.", plural(len(list), "hop", "hops"), strings.Join(list, ", "))
 	}
 	return d
+}
+
+// RoutingLoop finds routers that a path goes round and round, as a trace shows a routing loop: the
+// same addresses repeat in the same order, A B A B, until the probes run out of hops. It returns one
+// turn of the loop, or nothing. An address answering twice in a row isn't a loop, as some routers do
+// that, so a turn must take at least two hops and be seen in full twice.
+func RoutingLoop(hops []HopStat) []HopStat {
+	for i := range hops {
+		if hops[i].IP == "" {
+			continue
+		}
+		for j := i + 2; j < len(hops); j++ {
+			if hops[j].IP != hops[i].IP {
+				continue
+			}
+			turn := j - i
+			same := 0
+			for k := i; k+turn < len(hops) && hops[k].IP != "" && hops[k].IP == hops[k+turn].IP; k++ {
+				same++
+			}
+			if same < turn {
+				continue
+			}
+			distinct := map[string]bool{}
+			for _, h := range hops[i:j] {
+				distinct[h.IP] = true
+			}
+			if len(distinct) >= 2 {
+				return slices.Clone(hops[i:j])
+			}
+		}
+	}
+	return nil
 }
 
 func plural(n int, one, many string) string {

@@ -32,6 +32,14 @@ func TestDiagnosis(t *testing.T) {
 		{"nothing answers", []HopStat{{Hop: 1, Sent: 5, Lost: 5, Loss: 100}}, false, "unreachable", 0, "not even the first hop"},
 		{"too early", []HopStat{{Hop: 1, IP: "a", Sent: 3, Avg: num(1)}}, true, "waiting", 0, "3 of 10"},
 		{"nothing yet", nil, false, "waiting", 0, "first trace"},
+		{"routing loop", []HopStat{hop(1, "a", 0, 1), hop(2, "b", 0, 5), hop(3, "c", 0, 9), hop(4, "b", 0, 12), hop(5, "c", 0, 15), hop(6, "b", 0, 18), hop(7, "c", 0, 21)}, false, "loop", 2, "hop 2 (b) and hop 3 (c)"},
+		{"loop with silent hops after", []HopStat{hop(1, "a", 0, 1), hop(2, "b", 0, 5), hop(3, "c", 0, 9), hop(4, "b", 0, 12), hop(5, "c", 0, 15), {Hop: 6, Sent: 60, Lost: 60, Loss: 100}}, false, "loop", 2, "Routing loop"},
+		// Seen once each way isn't a full turn twice.
+		{"an address once more", []HopStat{hop(1, "a", 0, 1), hop(2, "b", 0, 5), hop(3, "c", 0, 9), hop(4, "b", 0, 12), {Hop: 5, Sent: 60, Lost: 60, Loss: 100}}, false, "unreachable", 4, "hop 4"},
+		// Some routers answer twice in a row, which isn't a loop.
+		{"the same router twice", []HopStat{hop(1, "a", 0, 1), hop(2, "b", 0, 5), hop(3, "b", 0, 6), hop(4, "b", 0, 7), {Hop: 5, Sent: 60, Lost: 60, Loss: 100}}, false, "unreachable", 4, "hop 4"},
+		// Reaching the destination means no loop, whatever repeats on the way.
+		{"reached anyway", []HopStat{hop(1, "a", 0, 1), hop(2, "b", 0, 5), hop(3, "c", 0, 9), hop(4, "b", 0, 12), hop(5, "c", 0, 15), hop(6, "d", 0, 20)}, true, "ok", 0, "healthy"},
 	} {
 		got := Diagnose(c.hops, c.reached, 5, 0)
 		if got.State != c.state || got.Hop != c.at || !strings.Contains(got.Summary, c.says) {

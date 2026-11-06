@@ -254,7 +254,7 @@ export interface TraceTarget {
   final_ms: number | null
   final_avg_ms: number | null
   final_loss: number
-  state: 'waiting' | 'ok' | 'latency' | 'loss' | 'unreachable' | 'error'
+  state: 'waiting' | 'ok' | 'latency' | 'loss' | 'unreachable' | 'loop' | 'error'
   diagnosis: string
   hops: number
 }

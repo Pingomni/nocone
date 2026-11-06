@@ -18,6 +18,7 @@ const STATE = {
   latency: { kind: 'warning', label: 'High latency' },
   loss: { kind: 'serious', label: 'Packet loss' },
   unreachable: { kind: 'critical', label: 'Unreachable' },
+  loop: { kind: 'critical', label: 'Routing loop' },
   error: { kind: 'critical', label: 'Can\'t trace' },
 } as const
 
@@ -149,7 +150,7 @@ export function Paths({ canWrite }: { canWrite: boolean }) {
     const start = Math.max(0, values.findIndex(v => v != null))
     return { times: (list.data?.times ?? []).slice(start), series: [{ name: 'Latency', values: values.slice(start) }] }
   }
-  const worst = targets.filter(t => t.state === 'loss' || t.state === 'unreachable' || t.state === 'error' || t.state === 'latency').length
+  const worst = targets.filter(t => t.state === 'loss' || t.state === 'unreachable' || t.state === 'loop' || t.state === 'error' || t.state === 'latency').length
   return (
     <>
       <div className="head">

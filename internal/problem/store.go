@@ -118,14 +118,15 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	}
 	rows, err = tx.Query(ctx, `
 		SELECT p.device_id::text, p.name, p.alias, p.admin_up, p.oper_up, p.speed_bps, p.in_bps, p.out_bps, COALESCE(p.in_pps, 0), COALESCE(p.out_pps, 0),
-		       COALESCE(p.in_errors_rate, 0), COALESCE(p.out_errors_rate, 0), COALESCE(p.in_discards_rate, 0), COALESCE(p.out_discards_rate, 0)
+		       COALESCE(p.in_errors_rate, 0), COALESCE(p.out_errors_rate, 0), COALESCE(p.in_discards_rate, 0), COALESCE(p.out_discards_rate, 0),
+		       COALESCE(p.in_ucast_rate, 0), COALESCE(p.in_mcast_rate, 0), COALESCE(p.in_bcast_rate, 0)
 		FROM ports p JOIN devices d ON d.id = p.device_id WHERE NOT p.ignored AND `+scope, deviceID, now)
 	if err != nil {
 		return snap, fmt.Errorf("read ports: %w", err)
 	}
 	snap.Ports, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (portData, error) {
 		var p portData
-		err := r.Scan(&p.DeviceID, &p.Name, &p.Alias, &p.AdminUp, &p.OperUp, &p.Speed, &p.In, &p.Out, &p.InPps, &p.OutPps, &p.InErrors, &p.OutErrors, &p.InDiscard, &p.OutDiscard)
+		err := r.Scan(&p.DeviceID, &p.Name, &p.Alias, &p.AdminUp, &p.OperUp, &p.Speed, &p.In, &p.Out, &p.InPps, &p.OutPps, &p.InErrors, &p.OutErrors, &p.InDiscard, &p.OutDiscard, &p.InUcast, &p.InMcast, &p.InBcast)
 		return p, err
 	})
 	if err != nil {
@@ -176,10 +177,13 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	if err != nil {
 		return snap, fmt.Errorf("read alerts: %w", err)
 	}
+	if snap.Loops, err = loadLoops(ctx, tx, scope, deviceID, now); err != nil {
+		return snap, err
+	}
 	if deviceID != "" {
 		return snap, nil
 	}
-	rows, err = tx.Query(ctx, `SELECT id::text, name, host, state, diagnosis, final_loss FROM trace_targets WHERE enabled AND state IN ('loss', 'latency', 'unreachable') ORDER BY name`)
+	rows, err = tx.Query(ctx, `SELECT id::text, name, host, state, diagnosis, final_loss FROM trace_targets WHERE enabled AND state IN ('loss', 'latency', 'unreachable', 'loop') ORDER BY name`)
 	if err != nil {
 		return snap, fmt.Errorf("read paths: %w", err)
 	}

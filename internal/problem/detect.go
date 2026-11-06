@@ -63,6 +63,7 @@ type portData struct {
 	AdminUp, OperUp                            bool
 	Speed, In, Out, InPps, OutPps              float64
 	InErrors, OutErrors, InDiscard, OutDiscard float64
+	InUcast, InMcast, InBcast                  float64
 }
 
 type eventData struct {
@@ -107,6 +108,8 @@ type Snapshot struct {
 	Paths       []pathState
 	FullSubnets []fullSubnet
 	Conflicts   []addressConflict
+	// Signs of switching and routing loops.
+	Loops LoopData
 }
 
 // Analyse finds problems in a snapshot. Whole-network checks only make sense when it holds every device.
@@ -138,6 +141,7 @@ func Analyse(s Snapshot, wholeNetwork bool, now time.Time) []Finding {
 		shared, together = networkFindings(s, events, now)
 		out = append(out, shared...)
 	}
+	out = append(out, loopFindings(s, ports, wholeNetwork)...)
 	for _, d := range s.Devices {
 		if !together[d.ID] {
 			out = append(out, reachability(d)...)
@@ -475,6 +479,8 @@ func networkFindings(s Snapshot, events map[string][]eventData, now time.Time) (
 			}
 		case "unreachable":
 			severity, title = "serious", "Path to "+p.Name+" doesn't reach it"
+		case "loop":
+			severity, title = "critical", "Routing loop on the path to "+p.Name
 		}
 		out = append(out, Finding{Key: "path:" + p.ID, Kind: "path_" + p.State, Severity: severity, Hold: 5 * time.Minute, Title: title,
 			Cause: p.Diagnosis, Advice: "Open it under Path monitor to see each hop over time.", Evidence: []string{"Traced to " + p.Host}})

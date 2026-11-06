@@ -235,6 +235,17 @@ entities:
       path_cost: {col: 5}
       forward_transitions: {col: 10}
 
+  - id: stp-topology
+    kind: stp
+    name: "Topology changes"
+    unit: "/min"
+    rate: true
+    scale: 60
+    interval: 120
+    scalar:
+      # dot1dStpTopChanges. Many changes a minute means spanning tree keeps reconverging, as around a loop.
+      value: 1.3.6.1.2.1.17.2.4.0
+
   - id: lldp-neighbour
     kind: neighbour
     table: 1.0.8802.1.1.2.1.4.1.1
@@ -507,6 +518,23 @@ entities:
     interval: 120
     scalar:
       value: 1.3.6.1.2.1.5.14.0
+  - id: netstat-ip-header-errors
+    kind: netstat
+    name: "IP header errors"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      # Includes packets dropped because their time to live ran out, which a routing loop makes many of.
+      value: 1.3.6.1.2.1.4.4.0
+  - id: netstat-icmp-time-exceeded
+    kind: netstat
+    name: "ICMP time exceeded sent"
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar:
+      value: 1.3.6.1.2.1.5.22.0
   - id: netstat-snmp-in
     kind: netstat
     name: "SNMP packets in"

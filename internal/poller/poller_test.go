@@ -1781,3 +1781,47 @@ func TestServerAgentsUseTheHostsUptime(t *testing.T) {
 		}
 	}
 }
+
+func TestMACAddressesMovingPortAreMarked(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.96", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	spec := profile.Spec{ID: "fdb-qbridge", Kind: "fdb"}
+	start := time.Now()
+	save := func(port string, after time.Duration) map[string]string {
+		t.Helper()
+		rows := []profile.Entity{{Kind: "fdb", Key: "fdb-qbridge:1.0.17.34.51.68.85", Name: "1.0.17.34.51.68.85", Attrs: map[string]string{"mac": "00:11:22:33:44:55", "port": port}}}
+		if _, err := p.storeEntities(ctx, job, spec, rows, start.Add(after)); err != nil {
+			t.Fatal(err)
+		}
+		var attrs map[string]string
+		if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT attrs FROM entities WHERE device_id = $1 AND kind = 'fdb'`, d.ID).Scan(&attrs)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return attrs
+	}
+	if got := save("ether1", 0); got["moved_at"] != "" {
+		t.Fatalf("first sight: %v", got)
+	}
+	if got := save("ether1", 15*time.Minute); got["moved_at"] != "" {
+		t.Fatalf("same port: %v", got)
+	}
+	got := save("ether5", 30*time.Minute)
+	if got["moved_from"] != "ether1" || got["moved_at"] != start.Add(30*time.Minute).UTC().Format(time.RFC3339) {
+		t.Fatalf("moved: %v", got)
+	}
+	// Remembered for a while, then forgotten.
+	if got := save("ether5", 45*time.Minute); got["moved_from"] != "ether1" {
+		t.Fatalf("kept: %v", got)
+	}
+	if got := save("ether5", 100*time.Minute); got["moved_at"] != "" {
+		t.Fatalf("forgotten: %v", got)
+	}
+}

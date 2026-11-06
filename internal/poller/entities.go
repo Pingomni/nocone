@@ -132,6 +132,9 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 					row.Attrs["restarted_at"] = was // the restart alert waits a while before clearing
 				}
 			}
+			if row.Kind == "fdb" {
+				noteMACMove(existing[row.Key].attrs, row.Attrs, at)
+			}
 			keys = append(keys, row.Key)
 			var counterRaw *float64
 			var counterAt *time.Time
@@ -207,6 +210,25 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 		return nil
 	})
 	return ids, err
+}
+
+// macMoveMemory is how long a MAC address moving between ports is remembered. A switching loop makes
+// many addresses jump between the ports the loop runs through.
+const macMoveMemory = time.Hour
+
+// noteMACMove marks a MAC address table row whose address is now learned on a different port than at
+// the last reading, and keeps a recent mark from before.
+func noteMACMove(old, now map[string]string, at time.Time) {
+	if now == nil {
+		return
+	}
+	if old["port"] != "" && now["port"] != "" && old["port"] != now["port"] {
+		now["moved_at"], now["moved_from"] = at.UTC().Format(time.RFC3339), old["port"]
+		return
+	}
+	if was, err := time.Parse(time.RFC3339, old["moved_at"]); err == nil && at.Sub(was) < macMoveMemory {
+		now["moved_at"], now["moved_from"] = old["moved_at"], old["moved_from"]
+	}
 }
 
 func severityFor(state string) string {
