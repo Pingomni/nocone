@@ -589,10 +589,9 @@ func TestSyslogSettingsApplyWithoutARestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if total != len(got) {
-				t.Fatalf("total %d, got %d", total, len(got))
-			}
-			if len(got) >= want {
+			// The count and the page are separate queries, so a message arriving between them can make
+			// them differ for a moment. They must agree once it has settled.
+			if len(got) >= want && total == len(got) {
 				break
 			}
 			time.Sleep(100 * time.Millisecond)

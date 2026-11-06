@@ -150,7 +150,7 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 		SELECT e.device_id::text, CASE WHEN e.kind = 'sensor' AND e.unit = 'dBm' AND (e.name ILIKE '%receive%' OR e.name ILIKE '%rx%') THEN 'optical' ELSE e.kind END,
 		       e.name, COALESCE(e.state, ''), COALESCE(e.state_text, ''), COALESCE(e.attrs->>'port', ''), COALESCE(e.attrs->>'admin', ''), COALESCE(e.attrs->>'remote_as', ''), e.value, e.baseline_value
 		FROM entities e JOIN devices d ON d.id = e.device_id
-		WHERE NOT e.ignored AND (e.kind = 'bgp_peer' OR (e.kind = 'sensor' AND e.unit = 'dBm') OR (e.kind IN ('status', 'sensor', 'power') AND e.state = 'critical')) AND `+scope, deviceID, now)
+		WHERE NOT e.ignored AND (e.kind = 'bgp_peer' OR (e.kind = 'sensor' AND e.unit = 'dBm') OR (e.kind IN ('status', 'sensor', 'power') AND e.state = 'critical') OR (e.kind IN ('routing', 'bgp_prefixes') AND e.state IN ('warning', 'critical'))) AND `+scope, deviceID, now)
 	if err != nil {
 		return snap, fmt.Errorf("read entities: %w", err)
 	}

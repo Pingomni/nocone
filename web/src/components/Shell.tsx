@@ -100,7 +100,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 const CRUMB_NAMES: Record<string, string> = {
   dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', downtime: 'Downtime calendar',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
-  paths: 'Path monitor', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
+  paths: 'Path monitor', locate: 'Find a host', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
 }
 const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
 
@@ -218,7 +218,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
         ...deviceItems.map(i => ({ label: i.label, to: i.to, group: 'Devices' })),
         ...(canAddDevice ? [{ label: 'Add a device', to: '/devices/new', group: 'Devices', keywords: 'new create' }, { label: 'Discover devices', to: '/devices/discover', group: 'Devices', keywords: 'scan find' }, { label: 'Custom OIDs', to: '/devices/custom-oids', group: 'Devices', keywords: 'snmp oid graph custom' }, { label: 'Downtime calendar', to: '/reports/downtime', group: 'Reports', keywords: 'sla availability outage month' }, { label: 'Wall screen', to: '/wall', group: 'Overview', keywords: 'tv noc screen display kiosk' }] : []),
         { label: 'What needs attention', to: '/alerts', group: 'Alerts', keywords: 'alerts active problems' }, { label: 'Problems and resolved ones', to: '/problems', group: 'Alerts' }, { label: 'Alert rules', to: '/alerts/rules', group: 'Alerts', keywords: 'checkers' }, { label: 'Maintenance', to: '/maintenance', group: 'Alerts' }, { label: 'Logs', to: '/logs', group: 'Alerts', keywords: 'events syslog traps' },
-        { label: 'Map', to: '/map', group: 'Network', keywords: 'topology' }, { label: 'Reports', to: '/reports', group: 'Network' },
+        { label: 'Map', to: '/map', group: 'Network', keywords: 'topology' }, { label: 'Find a host', to: '/locate', group: 'Network', keywords: 'where plugged mac ip port switch locate' }, { label: 'Reports', to: '/reports', group: 'Network' },
         ...(user.scoped ? [] : [{ label: 'Path monitor', to: '/paths', group: 'Network', keywords: 'traceroute ping' }, ...ipamItems.map(i => ({ label: i.label, to: i.to, group: 'IPAM', keywords: 'ip address' }))]),
         ...(isAdmin ? [{ label: 'Settings', to: '/settings', group: 'Settings' }] : []),
         { label: 'Your account', to: '/account', group: 'Settings', keywords: 'password profile' },
@@ -231,6 +231,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <SideGroup label="Alerts" icon={Bell} tight={tight} onOpenMenu={openSide} badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
             items={[{ to: '/alerts', label: 'What needs attention', icon: BellRing, end: true }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]} />
           <SideLink to="/map" label="Map" icon={Network} tight={tight} />
+          <SideLink to="/locate" label="Find a host" icon={Cable} tight={tight} />
           {!user.scoped && <SideLink to="/paths" label="Path monitor" icon={Route} tight={tight} />}
           {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}
           <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />

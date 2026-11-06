@@ -117,7 +117,7 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 		}
 
 		keys := make([]string, 0, len(rows))
-		var restarted []string
+		var restarted, routeEvents []string
 		for i := range rows {
 			row := &rows[i]
 			if row.Kind == "service" {
@@ -134,6 +134,9 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			}
 			if row.Kind == "fdb" {
 				noteMACMove(existing[row.Key].attrs, row.Attrs, at)
+			}
+			if message := noteRoutes(existing[row.Key].attrs, row, at); message != "" {
+				routeEvents = append(routeEvents, message)
 			}
 			keys = append(keys, row.Key)
 			var counterRaw *float64
@@ -176,10 +179,15 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 				if err := addEvent(ctx, tx, job, "warning", message); err != nil {
 					return err
 				}
-			case seen && old.state != row.State && row.State != "":
+			case seen && old.state != row.State && row.State != "" && !routeCount(*row):
 				if err := addEvent(ctx, tx, job, severityFor(row.State), cleanText(row.Name)+" is now "+strings.ToLower(cleanText(row.StateText))); err != nil {
 					return err
 				}
+			}
+		}
+		for _, message := range routeEvents {
+			if err := addEvent(ctx, tx, job, "warning", message); err != nil {
+				return err
 			}
 		}
 		for _, name := range restarted {
@@ -210,6 +218,78 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 		return nil
 	})
 	return ids, err
+}
+
+const (
+	// routeChangeShare and routeChangeMin are how far a route or prefix count must move from its
+	// usual level to count as a change worth telling: a quarter, and at least ten.
+	routeChangeShare = 0.25
+	routeChangeMin   = 10.0
+	// routeChangeShown is how long a change keeps its count marked, and stops it being logged twice.
+	routeChangeShown = 30 * time.Minute
+	// routeSettle is how much of the gap to the new count the usual level closes each reading, so that
+	// a lasting change becomes the new usual within about half an hour of readings.
+	routeSettle = 0.1
+)
+
+// routeCount is a route count or a BGP peer's prefix count, which is watched for sudden changes.
+func routeCount(row profile.Entity) bool {
+	return row.Kind == "bgp_prefixes" || (row.Kind == "routing" && row.Attrs["role"] == "count")
+}
+
+// noteRoutes keeps a route or prefix count's usual level, and marks a reading far from it. A default
+// route that goes missing is only a fault if the device had one. It returns an event to log, or "".
+func noteRoutes(old map[string]string, row *profile.Entity, at time.Time) string {
+	if row.Kind == "routing" && row.Attrs["role"] == "default" {
+		if row.State == "ok" || old["had_default"] == "yes" {
+			row.Attrs["had_default"] = "yes"
+		}
+		if row.State == "critical" && row.Attrs["had_default"] != "yes" {
+			row.State, row.StateText = "", "None"
+		}
+		return ""
+	}
+	if !routeCount(*row) || row.Value == nil {
+		return ""
+	}
+	value := *row.Value
+	usual, err := strconv.ParseFloat(old["usual"], 64)
+	if err != nil {
+		usual = value
+	}
+	changedAt, _ := time.Parse(time.RFC3339, old["changed_at"])
+	recent := !changedAt.IsZero() && at.Sub(changedAt) < routeChangeShown
+	message := ""
+	if gap := math.Abs(value - usual); gap >= routeChangeMin && gap >= usual*routeChangeShare && !recent {
+		changedAt, recent = at, true
+		row.Attrs["was"] = strconv.FormatFloat(math.Round(usual), 'f', 0, 64)
+		what := "Routes"
+		if row.Kind == "bgp_prefixes" {
+			what = "BGP prefixes from " + row.Name
+		}
+		verb := "rose"
+		if value < usual {
+			verb = "fell"
+		}
+		message = fmt.Sprintf("%s %s from about %.0f to %.0f", what, verb, usual, value)
+	} else if recent {
+		row.Attrs["was"] = old["was"]
+	}
+	if recent {
+		row.Attrs["changed_at"] = changedAt.UTC().Format(time.RFC3339)
+		was, _ := strconv.ParseFloat(row.Attrs["was"], 64)
+		direction := "Up"
+		if value < was {
+			direction = "Down"
+		}
+		row.State, row.StateText = "warning", fmt.Sprintf("%s from about %.0f", direction, was)
+		// A peer with no prefixes at all is a session that's down, which its own alert covers.
+		if value <= was*0.5 && !(row.Kind == "bgp_prefixes" && value == 0) {
+			row.State = "critical"
+		}
+	}
+	row.Attrs["usual"] = strconv.FormatFloat(usual+routeSettle*(value-usual), 'f', 2, 64)
+	return message
 }
 
 // macMoveMemory is how long a MAC address moving between ports is remembered. A switching loop makes

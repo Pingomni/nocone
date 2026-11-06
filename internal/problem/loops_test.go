@@ -168,3 +168,20 @@ func TestRoutingLoop(t *testing.T) {
 		t.Fatalf("path: %+v", f)
 	}
 }
+
+func TestRoutingTableChanges(t *testing.T) {
+	s := Snapshot{Devices: []deviceData{up("r")}, Entities: []entityData{
+		{DeviceID: "r", Kind: "routing", Name: "Routes", State: "critical", StateText: "Down from about 900000", Value: num(180000)},
+		{DeviceID: "r", Kind: "bgp_prefixes", Name: "10.0.0.2 IPv4 unicast", State: "warning", StateText: "Up from about 20", Value: num(800)},
+		{DeviceID: "r", Kind: "routing", Name: "Default route", State: "ok", StateText: "Via 10.0.0.1", Value: num(1)},
+	}}
+	f, ok := findingOf(Analyse(s, true, at), "routing_change")
+	evidence := strings.Join(f.Evidence, "|")
+	if !ok || f.Severity != "serious" || !strings.Contains(evidence, "Routes: 180000, down from about 900000") || !strings.Contains(evidence, "BGP prefixes from 10.0.0.2 IPv4 unicast: 800, up from about 20") || strings.Contains(evidence, "Default") {
+		t.Fatalf("%+v", f)
+	}
+	// A routing problem isn't a hardware fault.
+	if _, ok := findingOf(Analyse(s, true, at), "hardware"); ok {
+		t.Fatal("taken as hardware")
+	}
+}

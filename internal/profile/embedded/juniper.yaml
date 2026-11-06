@@ -8,6 +8,11 @@ provenance: [JUNIPER-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.2636]
 entities:
+  - id: juniper-bgp-prefixes
+    kind: bgp_prefixes
+    name: "BGP prefixes"
+    builtin: juniper-bgp-prefixes
+    interval: 300
   - id: junos-operating
     kind: sensor
     subtype: temperature

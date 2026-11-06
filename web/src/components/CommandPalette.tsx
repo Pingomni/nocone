@@ -68,7 +68,8 @@ export function CommandPalette({ pages }: { pages: PaletteEntry[] }) {
       groups.set(name, list)
     }
   }
-  const sections = [...(matching.length ? [{ name: 'Pages', rows: matching.map(p => ({ label: p.label, detail: p.group, to: p.to })) }] : []), ...[...groups].map(([name, rows]) => ({ name, rows }))]
+  const looksLikeHost = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+|[0-9a-f]{2}([-:.]?[0-9a-f]{2}){5}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})$/i.test(text.trim())
+  const sections = [...(looksLikeHost ? [{ name: 'Find a host', rows: [{ label: `Where is ${text.trim()} plugged in?`, detail: 'Switch port', to: `/locate?q=${encodeURIComponent(text.trim())}` }] }] : []), ...(matching.length ? [{ name: 'Pages', rows: matching.map(p => ({ label: p.label, detail: p.group, to: p.to })) }] : []), ...[...groups].map(([name, rows]) => ({ name, rows }))]
   const flat = sections.flatMap(s => s.rows)
   const close = () => { setOpen(false); setText(''); setWanted(''); setActive(0) }
   const go = (to: string) => { close(); navigate(to) }

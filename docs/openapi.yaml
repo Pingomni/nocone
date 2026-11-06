@@ -284,6 +284,7 @@ paths:
   /logs: {get: {summary: Search syslog, responses: {'200': {description: OK}}}}
   /traps: {get: {summary: Recent SNMP traps, responses: {'200': {description: OK}}}}
   /search: {get: {summary: Global search, responses: {'200': {description: OK}}}}
+  /locate: {get: {summary: Find the switch port an IP address, MAC address or name is plugged into, parameters: [{name: q, in: query, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
   /topology: {get: {summary: Network map, responses: {'200': {description: OK}}}}
   /profiles: {get: {summary: Supported device families, responses: {'200': {description: OK}}}}
   /discovery:

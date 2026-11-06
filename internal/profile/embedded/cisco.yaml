@@ -19,6 +19,11 @@ provenance:
 match:
   sys_object_id: [1.3.6.1.4.1.9]
 entities:
+  - id: cisco-bgp-prefixes
+    kind: bgp_prefixes
+    name: "BGP prefixes"
+    builtin: cisco-bgp-prefixes
+    interval: 300
   - id: cisco-cpu
     kind: processor
     table: 1.3.6.1.4.1.9.9.109.1.1.1.1

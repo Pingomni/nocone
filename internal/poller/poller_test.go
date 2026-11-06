@@ -1825,3 +1825,66 @@ func TestMACAddressesMovingPortAreMarked(t *testing.T) {
 		t.Fatalf("forgotten: %v", got)
 	}
 }
+
+func TestRouteCountChanges(t *testing.T) {
+	start := time.Now()
+	attrs := map[string]string{}
+	read := func(value float64, after time.Duration) (profile.Entity, string) {
+		row := profile.Entity{Kind: "routing", Key: "routes:count", Name: "Routes", Value: &value, Attrs: map[string]string{"role": "count"}}
+		message := noteRoutes(attrs, &row, start.Add(after))
+		attrs = row.Attrs
+		return row, message
+	}
+	for i := range 5 {
+		if row, message := read(900000+float64(i*100), time.Duration(i)*2*time.Minute); message != "" || row.State != "" {
+			t.Fatalf("steady: %q %+v", message, row)
+		}
+	}
+	// An upstream lost: the table falls to a fifth.
+	row, message := read(180000, 12*time.Minute)
+	if !strings.HasPrefix(message, "Routes fell from about 9000") || !strings.HasSuffix(message, " to 180000") || row.State != "critical" || row.StateText != "Down from about "+row.Attrs["was"] {
+		t.Fatalf("drop: %q %+v", message, row)
+	}
+	// Logged once, and marked for a while.
+	if row, message := read(180000, 14*time.Minute); message != "" || row.State != "critical" {
+		t.Fatalf("after: %q %+v", message, row)
+	}
+	// Once it has lasted, it's the new usual.
+	for i := range 30 {
+		row, _ = read(180000, 16*time.Minute+time.Duration(i)*2*time.Minute)
+	}
+	if row.State != "" {
+		t.Fatalf("settled: %+v", row)
+	}
+	// Small tables move by a few routes all the time.
+	attrs = map[string]string{}
+	read(11, 0)
+	if _, message := read(6, 2*time.Minute); message != "" {
+		t.Fatalf("small change: %q", message)
+	}
+
+	// A default route only matters on a device that had one.
+	def := profile.Entity{Kind: "routing", Key: "routes:default", Name: "Default route", State: "critical", StateText: "Missing", Attrs: map[string]string{"role": "default"}}
+	noteRoutes(map[string]string{}, &def, start)
+	if def.State != "" {
+		t.Fatalf("never had one: %+v", def)
+	}
+	def = profile.Entity{Kind: "routing", State: "critical", StateText: "Missing", Attrs: map[string]string{"role": "default"}}
+	noteRoutes(map[string]string{"had_default": "yes"}, &def, start)
+	if def.State != "critical" || def.Attrs["had_default"] != "yes" {
+		t.Fatalf("lost it: %+v", def)
+	}
+
+	// A peer down to no prefixes is its session's alert, so this stays a warning.
+	attrs = map[string]string{}
+	p := func(v float64, after time.Duration) profile.Entity {
+		row := profile.Entity{Kind: "bgp_prefixes", Name: "10.0.0.2 IPv4 unicast", Value: &v, Attrs: map[string]string{}}
+		noteRoutes(attrs, &row, start.Add(after))
+		attrs = row.Attrs
+		return row
+	}
+	p(800, 0)
+	if row := p(0, 5*time.Minute); row.State != "warning" {
+		t.Fatalf("peer down: %+v", row)
+	}
+}

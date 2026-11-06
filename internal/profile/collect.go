@@ -53,6 +53,9 @@ func Run(w Walker, s Spec, portNames map[int]string) ([]Entity, error) {
 	if s.Extend != "" {
 		return runExtend(w, s)
 	}
+	if s.Builtin != "" {
+		return runBuiltin(w, s)
+	}
 	if len(s.Scalar) > 0 {
 		return runScalar(w, s)
 	}

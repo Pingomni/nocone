@@ -110,3 +110,15 @@ Layer 3:
 - A monitored path (Path monitor) that doesn't reach its destination and repeats the same routers in order, A B A B, shows state Routing loop and opens a critical problem naming those routers.
 
 Every loop problem also raises an alert from the rule "Network loop" (critical, kind `loop_detected`), so it reaches the alert's notification channels. It fires as soon as the problem opens, since Problems has already waited for the signs to last, and clears with the problem. A loop across several devices raises one alert under "Network". Every tenant gets the rule; turn it off under Alerts, Rules, or choose its channels there.
+
+## Find a host
+
+Network, Find a host (or Ctrl+K and type an IP or MAC address) shows the switch port a host is plugged into. An IP address becomes a MAC address through routers' ARP tables or the address plan; the MAC address tables of monitored switches give every port it's seen on. The host's own port is the one with no LLDP neighbour and the fewest addresses (eight or fewer counts as the host's port). A port with more may have an unmonitored switch or access point behind it. MAC address tables are read every 15 minutes, so a host that just moved can take that long to show.
+
+## Routing tables
+
+Each router's route count (IP-FORWARD-MIB) and default route are read every two minutes, without walking the whole table, so a full BGP table costs nothing extra. Juniper (BGP4-V2-MIB-JUNIPER) and Cisco (CISCO-BGP4-MIB) also give received, accepted and advertised prefixes per BGP peer and address family.
+
+- A route or prefix count that moves at least a quarter (and at least 10) from its usual level is logged as an event, marked for 30 minutes, and opens the problem "The routing table changed suddenly". Falling by half or more is critical, so the "Hardware or routing problem" alert fires. A lasting change becomes the new usual within about half an hour.
+- A default route that goes missing is critical, but only on a device that had one, so routers without a default by design stay quiet.
+- A peer falling to no prefixes stays a warning, as its BGP session alert already covers that.

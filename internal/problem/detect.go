@@ -330,8 +330,8 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			adminDown[p.Name] = true
 		}
 	}
-	var peers, weak, faults []string
-	severity := "warning"
+	var peers, weak, faults, routes []string
+	severity, routeSeverity := "warning", "warning"
 	for _, e := range entities {
 		switch e.Kind {
 		case "bgp_peer":
@@ -355,6 +355,20 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			if drop >= opticalBadDropDB {
 				severity = "serious"
 			}
+		case "routing", "bgp_prefixes":
+			if e.State != "warning" && e.State != "critical" {
+				continue
+			}
+			if e.Value != nil && e.Kind == "bgp_prefixes" {
+				routes = append(routes, fmt.Sprintf("BGP prefixes from %s: %.0f, %s", e.Name, *e.Value, strings.ToLower(e.StateText)))
+			} else if e.Value != nil && e.Name == "Routes" {
+				routes = append(routes, fmt.Sprintf("Routes: %.0f, %s", *e.Value, strings.ToLower(e.StateText)))
+			} else {
+				routes = append(routes, e.Name+": "+strings.ToLower(e.StateText))
+			}
+			if e.State == "critical" {
+				routeSeverity = "serious"
+			}
 		default:
 			if e.State == "critical" {
 				faults = append(faults, e.Name+": "+e.StateText)
@@ -372,6 +386,13 @@ func entityFindings(d deviceData, entities []entityData, ports []portData) []Fin
 			Title:  fmt.Sprintf("Fibre signal has weakened on %s", d.Name),
 			Cause:  "Received light has fallen since NOCOne first saw this module. A dirty connector, a bent or damaged fibre or an ageing optic can do this, often before the link fails.",
 			Advice: "Clean the connectors and inspect the fibre path.", Evidence: weak})
+	}
+	if len(routes) > 0 {
+		out = append(out, Finding{Key: "routing:" + d.ID, Kind: "routing_change", DeviceID: d.ID, Severity: routeSeverity, Hold: 2 * time.Minute,
+			Title:    fmt.Sprintf("The routing table on %s changed suddenly", d.Name),
+			Cause:    "Routes or BGP prefixes moved far from their usual number, or the default route went missing. A lost upstream, a peer sending a full table by mistake, or a filter change can do this.",
+			Advice:   "Check the BGP sessions and upstream links on this router, and any recent change to its routing policy.",
+			Evidence: routes})
 	}
 	if len(faults) > 0 {
 		out = append(out, Finding{Key: "hardware:" + d.ID, Kind: "hardware", DeviceID: d.ID, Severity: "serious", Hold: 2 * time.Minute,

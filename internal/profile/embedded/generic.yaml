@@ -246,6 +246,12 @@ entities:
       # dot1dStpTopChanges. Many changes a minute means spanning tree keeps reconverging, as around a loop.
       value: 1.3.6.1.2.1.17.2.4.0
 
+  - id: routes
+    kind: routing
+    name: "Routing"
+    builtin: routes
+    interval: 120
+
   - id: lldp-neighbour
     kind: neighbour
     table: 1.0.8802.1.1.2.1.4.1.1

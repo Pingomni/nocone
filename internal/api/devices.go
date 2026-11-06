@@ -44,6 +44,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/ports", s.handleAllPorts)
 	r.Get("/events", s.handleAllEvents)
 	r.Get("/search", s.handleSearch)
+	r.Get("/locate", s.handleLocate)
 	r.Get("/collector-sites", s.handleCollectorSites)
 	r.Get("/flows", s.handleFleetFlows)
 	r.Get("/connections", s.handleConnections)
@@ -1244,6 +1245,15 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, results)
+}
+
+func (s *Server) handleLocate(w http.ResponseWriter, r *http.Request) {
+	result, err := s.devices.Locate(r.Context(), userFrom(r.Context()).TenantID, r.URL.Query().Get("q"))
+	if err != nil {
+		s.fail(w, "locate", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
