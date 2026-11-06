@@ -1532,3 +1532,9 @@ a.combo-text{color:inherit;text-decoration:none}
 .summary-section dd{margin:0;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 @media (max-width:560px){.summary-section dl > div{grid-template-columns:1fr;gap:2px}.summary-section dd{color:var(--ink2)}}
 @media print{.summary{max-width:none}.summary *{color:#000!important}.summary-section{break-inside:avoid}.summary-section dl,.summary-section dl > div{border-color:#bbb}}
+.card.collector-get { display: flex; flex-direction: row; text-align: left; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+.collector-get > div { flex: 1 1 0; min-width: min(100%, 320px); }
+.collector-get h2 { margin: 0 0 4px; font-size: 15px; }
+.collector-get p { margin: 0; color: var(--muted); font-size: 13px; max-width: 72ch; }
+.collector-get .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.flash pre.collector-cmd { user-select: all; }

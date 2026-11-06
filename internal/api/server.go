@@ -158,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 			r.Use(s.requireCollector)
 			r.Post("/collector/claim", s.handleCollectorClaim)
 			r.Post("/collector/results", s.handleCollectorResults)
+			r.Get("/collector/download", s.handleCollectorDownload)
 		})
 		r.Get("/auth/oidc/start", s.handleOIDCStart)
 		r.Get("/auth/oidc/callback", s.handleOIDCCallback)

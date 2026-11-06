@@ -312,8 +312,10 @@ paths:
   /collectors:
     get: {summary: List remote collectors (administrators), responses: {'200': {description: OK}}}
     post: {summary: Add a collector and get its one-time token (administrators), responses: {'201': {description: Created}}}
+  /collectors/download: {get: {summary: "The collector for Linux, with a service file and an installer, as a .tar.gz (administrators)", responses: {'200': {description: The package}}}}
   /collectors/{collectorID}: {delete: {summary: Delete a collector and revoke its token (administrators), parameters: [{name: collectorID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}}
   /collector/claim: {post: {summary: "Collector token: take due devices, with their SNMP credentials", responses: {'200': {description: OK}}}}
+  /collector/download: {get: {summary: "Collector token: the collector package, for installing from the command line", responses: {'200': {description: The package}}}}
   /collector/results: {post: {summary: "Collector token: report poll results. Late and repeated results are safe", responses: {'200': {description: OK}}}}
   /auth/saml/metadata: {get: {summary: This server's SAML metadata, responses: {'200': {description: OK}}}}
   /auth/saml/start: {get: {summary: Start SAML sign-in, responses: {'302': {description: Sent to the provider}}}}

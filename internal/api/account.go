@@ -53,6 +53,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validUserID).Put("/users/{userID}/custom-role", s.handleSetUserRole)
 		r.Get("/collectors", s.handleListCollectors)
 		r.Post("/collectors", s.handleCreateCollector)
+		r.Get("/collectors/download", s.handleCollectorDownload)
 		r.With(validParam("collectorID")).Delete("/collectors/{collectorID}", s.handleDeleteCollector)
 		r.Get("/groups", s.handleListGroups)
 		r.Post("/groups", s.handleSaveGroup)

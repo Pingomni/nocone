@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { Download } from 'lucide-react'
 import { Confirm, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago } from '../lib/format'
@@ -38,11 +39,19 @@ export function Collectors() {
       {error && <div className="flash" role="alert">{error}</div>}
       {token && (
         <div className="flash" role="status">
-          Copy this token now. It won't be shown again. Run the collector with it in <code>NOCONE_COLLECTOR_TOKEN</code>:
+          Copy this token now. It won't be shown again.
           <pre><code>{token}</code></pre>
-          <pre><code>nocone collector --server {window.location.origin}</code></pre>
+          To install the collector, paste this on a Linux machine at the site. It downloads the collector, installs it and starts it as a service:
+          <pre className="collector-cmd"><code>{installCommand(token)}</code></pre>
         </div>
       )}
+      <section className="card collector-get">
+        <div>
+          <h2>Install a collector</h2>
+          <p>Put it on a Linux machine at the remote site that can reach its devices over SNMP and this server over HTTPS. Add the collector below first to get its token, then unpack the download and run <code>sudo ./nocone-collector/install.sh</code>.</p>
+        </div>
+        <a className="btn primary" href="/api/v1/collectors/download" download><Download size={15} aria-hidden="true" /> Download collector</a>
+      </section>
       <section className="card">
         <form className="form" onSubmit={submit}>
           <div className="row even">
@@ -77,4 +86,10 @@ export function Collectors() {
       <Confirm open={!!deleting} title={`Delete collector ${deleting?.name}?`} body="Its token stops working straight away. Devices at this site stop being polled unless another collector serves it." confirm="Delete" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </>
   )
+}
+
+// installCommand fetches the package with the collector's own token and installs it in one go.
+function installCommand(token: string) {
+  const origin = window.location.origin
+  return `curl -fsSL -H "Authorization: Bearer ${token}" ${origin}/api/v1/collector/download | tar xz && sudo env NOCONE_COLLECTOR_TOKEN=${token} ./nocone-collector/install.sh`
 }
