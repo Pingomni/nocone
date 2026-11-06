@@ -2,8 +2,10 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 
 /** A panel from the right for adding or editing one thing, so a list page keeps its list in view. */
-export function Drawer({ open, title, sub, onClose, onSubmit, footer, wide = false, children }: {
+export function Drawer({ open, title, sub, onClose, onSubmit, footer, wide = false, size, children }: {
   open: boolean
+  /** 'large' for editors with tables, such as a checker. */
+  size?: 'large'
   /** Room for rows of conditions. */
   wide?: boolean
   title: string
@@ -35,7 +37,7 @@ export function Drawer({ open, title, sub, onClose, onSubmit, footer, wide = fal
     </>
   )
   return (
-    <dialog ref={ref} className={wide ? 'drawer wide' : 'drawer'} onCancel={e => { e.preventDefault(); onClose() }} onClick={e => { if (e.target === ref.current) onClose() }}>
+    <dialog ref={ref} className={['drawer', wide && 'wide', size].filter(Boolean).join(' ')} onCancel={e => { e.preventDefault(); onClose() }} onClick={e => { if (e.target === ref.current) onClose() }}>
       {onSubmit ? <form className="drawer-form" onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit() }}>{body}</form> : <div className="drawer-form">{body}</div>}
     </dialog>
   )

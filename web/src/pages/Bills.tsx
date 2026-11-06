@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Trash2 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { UPlotChart } from '../charts/UPlotChart'
+import { Drawer } from '../components/Drawer'
 import { Confirm, Meter, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
@@ -127,20 +128,20 @@ export function BillForm() {
     },
     onError: e => setError(e.message),
   })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    save.mutate()
-  }
-  if (id && existing.isPending) return <p role="status" className="loading">Loading…</p>
-  if (id && existing.isError) return <div className="notice" role="alert">{existing.error.message}</div>
+  const close = () => navigate(id ? `/bills/${id}` : '/bills')
+  const loading = !!id && existing.isPending
   return (
-    <>
-      <div className="head"><h1>{id ? 'Edit bill' : 'Add bill'}<span className="sub">{id ? "Changes apply to the current period. Finished periods keep what they were billed on." : 'Measure ports against a committed rate or a transfer quota'}</span></h1><Link className="btn" to={id ? `/bills/${id}` : '/bills'}>Cancel</Link></div>
-      <form className="bill-form" onSubmit={submit}>
+    <Drawer wide open onClose={close} onSubmit={loading ? undefined : () => { setError(''); save.mutate() }}
+      title={id ? (bill?.name ?? 'Edit bill') : 'Add bill'}
+      sub={id ? 'Changes apply to the current period. Finished periods keep what they were billed on.' : 'Measure ports against a committed rate or a transfer quota.'}
+      footer={<>
+        {!loading && !existing.isError && <button className="btn primary" disabled={save.isPending}>{id ? 'Save bill' : 'Add bill'}</button>}
+        <button type="button" className="btn" onClick={close}>Cancel</button>
+      </>}>
+      {loading ? <p role="status" className="loading">Loading…</p> : existing.isError ? <div className="notice" role="alert">{existing.error.message}</div> : <>
         {error && <div className="flash" role="alert">{error}</div>}
-        <section className="panel">
-          <h2 className="panel-title">Details</h2>
+        <section className="drawer-group">
+          <h3>Details</h3>
           <label className="field">Description<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
           <div className="row even">
             <label className="field">Type
@@ -156,22 +157,24 @@ export function BillForm() {
             </label>
           </div>
           {kind === 'cdr' ? (
-            <div className="row even">
+            <>
+            <div className="drawer-pair">
               <label className="field">CDR / 95th threshold<input className="input" required type="number" min={0} step="any" value={rate} onChange={e => setRate(e.target.value)} /></label>
               <label className="field">Unit
                 <select className="input" value={rateUnit} onChange={e => setRateUnit(e.target.value as keyof typeof RATE_UNITS)}>
                   <option value="Kbps">Kilobits/sec</option><option value="Mbps">Megabits/sec</option><option value="Gbps">Gigabits/sec</option>
                 </select>
               </label>
+            </div>
               <label className="field">Measured on
                 <select className="input" value={basis} onChange={e => setBasis(e.target.value as 'max' | 'sum')}>
                   <option value="max">The higher of in and out</option>
                   <option value="sum">In and out added together</option>
                 </select>
               </label>
-            </div>
+            </>
           ) : (
-            <div className="row even">
+            <div className="drawer-pair">
               <label className="field">Usage quota<input className="input" required type="number" min={0} step="any" value={size} onChange={e => setSize(e.target.value)} /></label>
               <label className="field">Unit
                 <select className="input" value={sizeUnit} onChange={e => setSizeUnit(e.target.value as keyof typeof SIZE_UNITS)}>
@@ -180,23 +183,22 @@ export function BillForm() {
               </label>
             </div>
           )}
-          <div className="row even">
+          <div className="drawer-pair">
             <label className="field">Customer ID<input className="input" maxLength={128} value={customer} onChange={e => setCustomer(e.target.value)} /></label>
             <label className="field">Reference<input className="input" maxLength={128} value={reference} onChange={e => setReference(e.target.value)} /></label>
           </div>
           <label className="field">Notes<textarea className="input" rows={3} maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)} /></label>
         </section>
-        <section className="panel">
-          <h2 className="panel-title">Ports</h2>
+        <section className="drawer-group">
+          <h3>Ports</h3>
           <p className="dim">Traffic on these ports is added together. {!id && 'Measuring starts when the bill is added, and traffic from before then isn\'t counted.'}</p>
           <div className="bill-ports">
             {ports.map((p, i) => <PortPicker key={i} devices={devices.data ?? []} value={p} onChange={next => setPorts(ports.map((old, k) => (k === i ? next : old)))} onRemove={() => setPorts(ports.filter((_, k) => k !== i))} />)}
             <div><button type="button" className="btn small" onClick={() => setPorts([...ports, { device: '', port: '' }])}>Add port</button></div>
           </div>
         </section>
-        <div className="form-actions"><button className="btn primary" disabled={save.isPending}>{id ? 'Save bill' : 'Add bill'}</button></div>
-      </form>
-    </>
+      </>}
+    </Drawer>
   )
 }
 

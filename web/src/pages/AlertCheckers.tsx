@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, BatteryCharging, CircleCheck, Copy, Cpu, Database, Gauge, GitBranch, HardDrive, Layers, Link2, MemoryStick, Plus, Printer, Radio, RadioTower, Route, Server, Shuffle, ShieldCheck, Thermometer, Timer, Trash2, Waypoints, Zap, type LucideIcon, EthernetPort, Network } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { agoShort, count } from '../lib/format'
 import type { AlertRule, Channel, CheckerCatalog, CheckerCondition, CheckerEntry, CheckerMetric, CheckerRuleset, CheckerTest } from '../lib/types'
 import { AlertTabs } from './Alerts'
+import { Drawer } from '../components/Drawer'
 
 // What each comparison is called in rule rows.
 const OPS: { key: string; label: string; noValue?: boolean }[] = [
@@ -222,7 +223,7 @@ function EntityPicker({ catalog, rules }: { catalog: CheckerCatalog; rules: Aler
   )
 }
 
-export function CheckerEditor({ isAdmin }: { isAdmin: boolean }) {
+export function CheckerEditor() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const navigate = useNavigate()
@@ -275,21 +276,30 @@ export function CheckerEditor({ isAdmin }: { isAdmin: boolean }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['alert-rules'] }); navigate('/alerts/rules') },
     onError: e => setError(e.message),
   })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    save.mutate()
-  }
   function pick(metric: CheckerMetric) {
     setConditionText(text => `${text.trim() ? `${text.trimEnd()}\n` : ''}${metric.key} ${metric.text ? 'eq' : 'gt'} `)
   }
-  const tabs = (children: React.ReactNode) => <AlertTabs title={id ? 'Edit checker' : 'Add checker'} sub="Choose what to watch and what counts as a problem." isAdmin={isAdmin}>{children}</AlertTabs>
-  if (catalog.isPending || (sourceId && rulesQuery.isPending)) return tabs(<p role="status" className="loading">Loading…</p>)
-  if (id && rulesQuery.data && !source) return tabs(<div className="card empty"><h2>That checker no longer exists</h2><Link className="btn" to="/alerts/rules">Back to checkers</Link></div>)
-  if (!id && !entityType && catalog.data) return tabs(<EntityPicker catalog={catalog.data} rules={rulesQuery.data ?? []} />)
+  const close = () => navigate('/alerts/rules')
+  const picking = !id && !entityType
+  const ready = !(catalog.isPending || (sourceId && rulesQuery.isPending)) && !(id && rulesQuery.data && !source) && !picking
+  const drawer = (children: React.ReactNode) => (
+    <Drawer open size="large" onClose={close} onSubmit={ready ? () => { setError(''); save.mutate() } : undefined}
+      title={id ? (source?.name ?? 'Edit checker') : 'Add checker'}
+      sub={picking ? 'First, what should it watch?' : 'Choose what to watch and what counts as a problem.'}
+      footer={ready ? <>
+        <button className="btn primary" disabled={save.isPending}>{id ? 'Save checker' : 'Add checker'}</button>
+        <button type="button" className="btn" disabled={test.isPending} onClick={() => { setError(''); test.mutate() }}>{test.isPending ? 'Testing…' : 'Test it'}</button>
+        <button type="button" className="btn" onClick={close}>Cancel</button>
+      </> : <button type="button" className="btn" onClick={close}>Cancel</button>}>
+      {children}
+    </Drawer>
+  )
+  if (catalog.isPending || (sourceId && rulesQuery.isPending)) return drawer(<p role="status" className="loading">Loading…</p>)
+  if (id && rulesQuery.data && !source) return drawer(<div className="notice" role="alert">That checker no longer exists.</div>)
+  if (picking && catalog.data) return drawer(<EntityPicker catalog={catalog.data} rules={rulesQuery.data ?? []} />)
   const Icon = entityIcon(entityType)
-  return tabs(
-    <form className="checker-form" onSubmit={submit}>
+  return drawer(
+    <div className="checker-form">
       {error && <div className="flash" role="alert">{error}</div>}
       <div className="checker-columns">
         <section className="panel">
@@ -349,12 +359,7 @@ export function CheckerEditor({ isAdmin }: { isAdmin: boolean }) {
           {result.entries.length > 50 && <p className="dim">Showing the first 50.</p>}
         </section>
       )}
-      <div className="form-actions">
-        <button className="btn primary" disabled={save.isPending}>{id ? 'Save checker' : 'Add checker'}</button>
-        <button type="button" className="btn" disabled={test.isPending} onClick={() => { setError(''); test.mutate() }}>{test.isPending ? 'Testing…' : 'Test it'}</button>
-        <button type="button" className="btn" onClick={() => navigate('/alerts/rules')}>Cancel</button>
-      </div>
-    </form>,
+    </div>,
   )
 }
 

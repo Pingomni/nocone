@@ -84,10 +84,10 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Overview canWrite={canManage} canAck={can('alerts.ack')} />} />
         <Route path="/devices" element={<Devices canWrite={canManage} />} />
-        <Route path="/devices/new" element={canManage ? <AddDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/new" element={canManage ? <><Devices canWrite={canManage} /><AddDevice /></> : <Navigate to="/devices" replace />} />
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} />} />
 <Route path="/devices/:id/ports/:portId" element={<PortDetail canAck={can('alerts.ack')} canWrite={canManage} />} />
-        <Route path="/devices/:id/edit" element={canManage ? <EditDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/:id/edit" element={canManage ? <><DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} /><EditDevice /></> : <Navigate to="/devices" replace />} />
         <Route path="/devices/custom-oids" element={<CustomOids canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
@@ -107,8 +107,8 @@ export default function App() {
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
         <Route path="/bills" element={<Bills canWrite={canManage} />} />
-        <Route path="/bills/new" element={canManage ? <BillForm /> : <Navigate to="/bills" replace />} />
-        <Route path="/bills/:id/edit" element={canManage ? <BillForm /> : <Navigate to="/bills" replace />} />
+        <Route path="/bills/new" element={canManage ? <><Bills canWrite={canManage} /><BillForm /></> : <Navigate to="/bills" replace />} />
+        <Route path="/bills/:id/edit" element={canManage ? <><BillDetail canWrite={canManage} /><BillForm /></> : <Navigate to="/bills" replace />} />
         <Route path="/bills/:id" element={<BillDetail canWrite={canManage} />} />
         <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
@@ -132,8 +132,8 @@ export default function App() {
         <Route path="/paths/:id" element={<PathDetail canWrite={can('traces.manage')} />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
-        <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <CheckerEditor isAdmin={isAdmin} /> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
         <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />

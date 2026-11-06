@@ -1,14 +1,15 @@
 import { ReadingLimits } from '../device/ReadingLimits'
 import { CollectionSettings } from '../device/CollectionSettings'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
+import { Drawer } from '../components/Drawer'
+import { useNavigate, useParams } from 'react-router-dom'
 import { usePageTitle } from '../components/ui'
 import { ApiError, api } from '../lib/api'
 import { deviceName, type Device } from '../lib/types'
 
 // Shared by adding and editing. When editing, credentials stay as they are unless replaced.
-function DeviceForm({ existing }: { existing?: Device }) {
+function DeviceForm({ existing, children }: { existing?: Device; children?: ReactNode }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [host, setHost] = useState(existing?.host ?? '')
@@ -58,16 +59,22 @@ function DeviceForm({ existing }: { existing?: Device }) {
     },
   })
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
+  const close = () => navigate(existing ? `/devices/${existing.id}` : '/devices')
+  function submit() {
     setError('')
     setCanForce(false)
     save.mutate(false)
   }
 
   return (
-    <section className="card">
-      <form className="form" onSubmit={submit}>
+    <Drawer wide open size={existing ? 'large' : undefined} onClose={close} onSubmit={submit}
+      title={existing ? deviceName(existing) : 'Add device'}
+      sub={existing ? 'Credentials stay as they are unless you replace them.' : 'NOCOne tests the connection before saving. Credentials are stored encrypted.'}
+      footer={<>
+        <button className="btn primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : existing ? 'Save changes' : 'Test and add'}</button>
+        {canForce && <button type="button" className="btn" disabled={save.isPending} onClick={() => save.mutate(true)}>Save without testing</button>}
+        <button type="button" className="btn" onClick={close}>Cancel</button>
+      </>}>
         {error && <div className="flash" role="alert">{error}</div>}
         <div className="row">
           <label className="field">IP address or hostname<input className="input" required autoFocus spellCheck={false} autoCapitalize="none" placeholder="10.0.0.1" value={host} onChange={e => setHost(e.target.value)} /></label>
@@ -131,38 +138,25 @@ function DeviceForm({ existing }: { existing?: Device }) {
             )}
           </>
         )}
-        <div className="form-actions">
-          <button className="btn primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : existing ? 'Save changes' : 'Test and add'}</button>
-          {canForce && <button type="button" className="btn" disabled={save.isPending} onClick={() => save.mutate(true)}>Save without testing</button>}
-          <Link className="btn" to={existing ? `/devices/${existing.id}` : '/devices'}>Cancel</Link>
-        </div>
-      </form>
-    </section>
+      {children}
+    </Drawer>
   )
 }
 
+// Adding and editing open beside the page they came from: the device list, or the device itself.
 export function AddDevice() {
   usePageTitle('Add device')
-  return (
-    <>
-      <div className="head"><h1>Add device<span className="sub">NOCOne tests the connection before saving. Credentials are stored encrypted.</span></h1></div>
-      <DeviceForm />
-    </>
-  )
+  return <DeviceForm />
 }
 
 export function EditDevice() {
   const { id = '' } = useParams()
   const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(`/devices/${id}`), refetchOnWindowFocus: false })
-  usePageTitle(device.data ? `Edit ${deviceName(device.data)}` : 'Edit device')
-  if (device.isPending) return <p role="status" className="loading">Loading…</p>
-  if (device.isError) return <div className="notice" role="alert">{device.error.message}</div>
+  if (!device.data) return null
   return (
-    <>
-      <div className="head"><h1>Edit device<span className="sub">{deviceName(device.data)}</span></h1></div>
-      <DeviceForm key={device.data.id} existing={device.data} />
-      {device.data.snmp_version !== 'none' && <div style={{ marginTop: 14 }}><CollectionSettings key={`collection-${device.data.id}`} device={device.data} /></div>}
-      <ReadingLimits deviceId={device.data.id} />
-    </>
+    <DeviceForm key={device.data.id} existing={device.data}>
+      {device.data.snmp_version !== 'none' && <section className="drawer-section"><CollectionSettings key={`collection-${device.data.id}`} device={device.data} /></section>}
+      <section className="drawer-section"><ReadingLimits deviceId={device.data.id} /></section>
+    </DeviceForm>
   )
 }
