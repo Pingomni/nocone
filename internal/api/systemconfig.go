@@ -92,7 +92,7 @@ func (s *Server) handleSaveSystemService(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var in sysconfig.Input
-	if !decodeLargeJSON(w, r, &in) {
+	if !decodeLargeJSON(w, r, &in, 4<<20) {
 		return
 	}
 	if err := s.system.Save(r.Context(), kind, in); err != nil {
@@ -111,7 +111,7 @@ func (s *Server) handleTestSystemService(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var in sysconfig.Input
-	if !decodeLargeJSON(w, r, &in) {
+	if !decodeLargeJSON(w, r, &in, 4<<20) {
 		return
 	}
 	message, err := s.system.Test(r.Context(), kind, in)

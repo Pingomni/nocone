@@ -187,7 +187,7 @@ function OxidizedForm({ view, onClose }: { view?: ServiceView; onClose: () => vo
   return (
     <form onSubmit={e => { e.preventDefault(); save.mutate(body) }}>
       <Enable value={enabled} onChange={setEnabled} label="Keep device configuration backups from Oxidized" />
-      <p className="dim config-note">Needs an Oxidized server of your own with its web interface turned on. NOCOne reads backups from it, and shows versions and changes on each device.</p>
+      <p className="dim config-note">Needs an Oxidized server of your own with its web interface turned on. NOCOne reads backups from it, and shows versions and changes on each device. With more than one tenant, each tenant's devices must be in an Oxidized group named exactly like the tenant, so no tenant can read another's.</p>
       <div className="ipam-fields"><Text label="Oxidized address" value={url} onChange={setUrl} required={enabled} mono placeholder="http://127.0.0.1:8888" /></div>
       <FormFoot save={save} test={test} body={body} onClose={onClose} />
     </form>

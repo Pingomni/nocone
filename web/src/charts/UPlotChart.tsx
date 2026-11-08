@@ -8,6 +8,7 @@ import { ThemeContext, token } from '../theme'
 import { hideTip, showTip } from '../tip'
 import { historyPath, type ChartHistory } from './history'
 import { zoned } from '../lib/prefs'
+import { csvRow } from '../lib/csv'
 
 interface Props {
   /** Replaces the "collecting data" message. */
@@ -174,8 +175,8 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
 
   function exportCsv() {
     if (!data) return
-    const rows = [['Time', ...data.series.map(s => s.name)].join(',')]
-    data.times.forEach((t, i) => rows.push([new Date(t * 1000).toISOString(), ...data.series.map(s => s.values[i] ?? '')].join(',')))
+    const rows = [csvRow(['Time', ...data.series.map(s => s.name)])]
+    data.times.forEach((t, i) => rows.push(csvRow([new Date(t * 1000).toISOString(), ...data.series.map(s => s.values[i] ?? null)])))
     const url = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }))
     const link = document.createElement('a')
     link.href = url

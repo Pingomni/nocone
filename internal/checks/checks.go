@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net"
 	"net/http"
@@ -62,9 +63,16 @@ func (c *Check) Validate() error {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return auth.FormError("Enter a full address starting with https://.")
 		}
+		if netguard.CheckHost(u.Hostname()) != nil {
+			return auth.FormError("That address belongs to this server's own network and can't be checked.")
+		}
 	case "tcp", "tls":
-		if _, _, err := net.SplitHostPort(c.Target); err != nil {
+		host, _, err := net.SplitHostPort(c.Target)
+		if err != nil {
 			return auth.FormError("Enter a host and port, such as example.com:443.")
+		}
+		if netguard.CheckHost(host) != nil {
+			return auth.FormError("That address belongs to this server's own network and can't be checked.")
 		}
 	case "dns":
 		if c.Target == "" || strings.ContainsAny(c.Target, " /") {
@@ -95,8 +103,7 @@ func Run(ctx context.Context, c Check) Result {
 	case "http":
 		r = runHTTP(ctx, c)
 	case "tcp":
-		var d net.Dialer
-		conn, err := d.DialContext(ctx, "tcp", c.Target)
+		conn, err := netguard.Dialer(timeout).DialContext(ctx, "tcp", c.Target)
 		if err != nil {
 			r = Result{Detail: shortError(err)}
 			break
@@ -137,7 +144,7 @@ func runHTTP(ctx context.Context, c Check) Result {
 		return Result{Detail: "Invalid address"}
 	}
 	req.Header.Set("User-Agent", "NOCOne service check")
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := netguard.HTTPClient(0, false)
 	res, err := client.Do(req)
 	if err != nil {
 		return Result{Detail: shortError(err)}
@@ -165,7 +172,7 @@ func runTLS(ctx context.Context, c Check, now time.Time) Result {
 	if err != nil {
 		return Result{Detail: "Invalid address"}
 	}
-	dialer := tls.Dialer{Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
+	dialer := netguard.TLSDialer(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	conn, err := dialer.DialContext(ctx, "tcp", c.Target)
 	if err != nil {
 		var unknown x509.UnknownAuthorityError

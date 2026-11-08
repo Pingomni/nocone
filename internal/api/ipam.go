@@ -279,7 +279,7 @@ func (s *Server) handleIPAMImport(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CSV string `json:"csv"`
 	}
-	if !decodeLargeJSON(w, r, &in) {
+	if !decodeLargeJSON(w, r, &in, 32<<20) {
 		return
 	}
 	result, err := s.ipamStore().Import(r.Context(), ipamActor(r), in.CSV)
@@ -293,7 +293,7 @@ func (s *Server) handleIPAMDiscover(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleIPAMBulk(w http.ResponseWriter, r *http.Request) {
 	var in ipam.BulkChange
-	if !decodeLargeJSON(w, r, &in) {
+	if !decodeLargeJSON(w, r, &in, 32<<20) {
 		return
 	}
 	for _, id := range in.IDs {

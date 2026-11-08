@@ -2,15 +2,17 @@ package api
 
 import (
 	"net/http"
-	"strings"
+	"net/netip"
 	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
 )
 
-// rateLimiter gives each API token or client address its own allowance, so one busy
-// integration can't slow everyone else down.
+// rateLimiter gives each client address its own allowance, so one busy integration can't slow
+// everyone else down. It runs before sign-in, so it keys on the address, which a client can't
+// choose freely, rather than on a token it hasn't proved. IPv6 clients are keyed by their /64,
+// which one machine usually holds whole.
 type rateLimiter struct {
 	perSecond rate.Limit
 	burst     int
@@ -51,13 +53,22 @@ func (l *rateLimiter) allow(key string) bool {
 	return c.limiter.Allow()
 }
 
+// limitKey groups IPv6 addresses by /64.
+func limitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Unmap().Is4() {
+		return ip
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
+}
+
 func (l *rateLimiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := clientOf(r).IP
-		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-			key = "token:" + bearer
-		}
-		if !l.allow(key) {
+		if !l.allow(limitKey(clientOf(r).IP)) {
 			w.Header().Set("Retry-After", "1")
 			writeError(w, http.StatusTooManyRequests, "Too many requests. Slow down and try again.")
 			return

@@ -167,6 +167,9 @@ func (s *Service) DeleteRole(ctx context.Context, admin User, ip, id string) err
 // SetUserCustomRole gives a user a custom role, or takes it away with an empty roleID. A user with
 // a custom role has the viewer role underneath, so the two can't add up to more than was meant.
 func (s *Service) SetUserCustomRole(ctx context.Context, admin User, ip, userID, roleID string) error {
+	if err := guardTarget(ctx, s.pool, admin, userID); err != nil {
+		return err
+	}
 	if roleID == "" {
 		return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
 			var username string

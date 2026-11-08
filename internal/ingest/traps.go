@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -188,10 +189,13 @@ func (t *Traps) senderAllowed(ctx context.Context, ref deviceRef, packet *gosnmp
 	if packet.Version == gosnmp.Version3 {
 		usm, ok := packet.SecurityParameters.(*gosnmp.UsmSecurityParameters)
 		return ok && packet.MsgFlags&gosnmp.AuthNoPriv != 0 && creds.Version == "3" && creds.Username != "" &&
-			usm.UserName == creds.Username && usm.AuthenticationPassphrase == creds.AuthPass, nil
+			usm.UserName == creds.Username && same(usm.AuthenticationPassphrase, creds.AuthPass), nil
 	}
-	return creds.Community != "" && creds.Community == packet.Community, nil
+	return creds.Community != "" && same(creds.Community, packet.Community), nil
 }
+
+// same compares secrets in constant time.
+func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 // replayWindow is how far behind the newest signed time a trap may be, from RFC 3414 section 3.2.
 const replayWindow = 150

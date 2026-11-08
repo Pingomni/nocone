@@ -43,7 +43,7 @@ func (s *Server) handleListDashboards(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateDashboard(w http.ResponseWriter, r *http.Request) {
 	var input dashboard.Input
-	if !decodeLargeJSON(w, r, &input) {
+	if !decodeLargeJSON(w, r, &input, 2<<20) {
 		return
 	}
 	if err := input.Validate(); err != nil {
@@ -60,7 +60,7 @@ func (s *Server) handleCreateDashboard(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateDashboard(w http.ResponseWriter, r *http.Request) {
 	var input dashboard.Input
-	if !decodeLargeJSON(w, r, &input) {
+	if !decodeLargeJSON(w, r, &input, 2<<20) {
 		return
 	}
 	if err := input.Validate(); err != nil {
@@ -95,7 +95,7 @@ func (s *Server) handleSaveOverviewLayout(w http.ResponseWriter, r *http.Request
 	var input struct {
 		Layout []dashboard.Widget `json:"layout"`
 	}
-	if !decodeLargeJSON(w, r, &input) {
+	if !decodeLargeJSON(w, r, &input, 2<<20) {
 		return
 	}
 	if err := dashboard.NewStore(s.dbPool()).SaveOverviewLayout(r.Context(), userFrom(r.Context()), input.Layout); err != nil {

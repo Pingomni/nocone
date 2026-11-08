@@ -99,10 +99,16 @@ func (o *OIDC) Finish(ctx context.Context, code, nonce string, client Client) (U
 	var claims struct {
 		Username string `json:"preferred_username"`
 		Email    string `json:"email"`
+		Verified *bool  `json:"email_verified"`
 		Name     string `json:"name"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return User{}, "", fmt.Errorf("read claims: %w", err)
+	}
+	// An address the provider hasn't verified may belong to someone else, and can link an account
+	// prepared for them, so it's only used when the provider says it checked it.
+	if claims.Verified == nil || !*claims.Verified {
+		claims.Email = ""
 	}
 	subject := o.cfg.Issuer + "|" + idToken.Subject
 	user, err := o.findOrCreate(ctx, subject, claims.Username, claims.Email, claims.Name, client)

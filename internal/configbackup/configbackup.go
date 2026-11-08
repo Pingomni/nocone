@@ -50,13 +50,23 @@ func NewStore(pool *pgxpool.Pool, box *secret.Box, address string) *Store {
 	return &Store{pool: pool, box: box, address: strings.TrimRight(address, "/"), client: &http.Client{Timeout: fetchTimeout}}
 }
 
-// Fetch asks for a device by each of its names in turn, as Oxidized knows it by the name in its own list.
-func (s *Store) Fetch(ctx context.Context, names ...string) ([]byte, error) {
+// Fetch asks for a tenant's device by each of its names in turn, as Oxidized knows it by the name
+// in its own list.
+//
+// One Oxidized serves the whole installation, and device names and addresses are chosen by each
+// tenant. Once there is more than one tenant, a device is therefore looked up only in the Oxidized
+// group named after its tenant, which the platform administrator chose, so one tenant can't name a
+// device after another tenant's router and read its configuration.
+func (s *Store) Fetch(ctx context.Context, tenantID string, names ...string) ([]byte, error) {
+	group, err := s.groupOf(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	for _, name := range names {
 		if name == "" {
 			continue
 		}
-		config, err := s.fetchOne(ctx, name)
+		config, err := s.fetchOne(ctx, group, name)
 		if err == nil {
 			return config, nil
 		}
@@ -67,8 +77,28 @@ func (s *Store) Fetch(ctx context.Context, names ...string) ([]byte, error) {
 	return nil, ErrNotFound
 }
 
-func (s *Store) fetchOne(ctx context.Context, name string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.address+"/node/fetch/"+url.PathEscape(name), nil)
+// groupOf returns the Oxidized group of a tenant, or "" on an installation with a single tenant.
+func (s *Store) groupOf(ctx context.Context, tenantID string) (string, error) {
+	var name string
+	var tenants int
+	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT name, (SELECT count(*) FROM tenants) FROM tenants WHERE id = $1`, tenantID).Scan(&name, &tenants)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil || tenants <= 1 {
+		return "", err
+	}
+	return name, nil
+}
+
+func (s *Store) fetchOne(ctx context.Context, group, name string) ([]byte, error) {
+	path := "/node/fetch/" + url.PathEscape(name)
+	if group != "" {
+		path = "/node/fetch/" + url.PathEscape(group) + "/" + url.PathEscape(name)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.address+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +283,7 @@ func (s *Store) CheckAll(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		config, err := s.Fetch(ctx, t.display, t.name, t.host)
+		config, err := s.Fetch(ctx, t.tenant, t.display, t.name, t.host)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}

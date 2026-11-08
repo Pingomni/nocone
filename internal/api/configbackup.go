@@ -69,7 +69,7 @@ func (s *Server) handleDeviceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	config, err := s.configs.Load().Fetch(ctx, d.DisplayName, d.SysName, d.Host)
+	config, err := s.configs.Load().Fetch(ctx, userFrom(r.Context()).TenantID, d.DisplayName, d.SysName, d.Host)
 	if errors.Is(err, configbackup.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "The backup server has no configuration for this device.")
 		return

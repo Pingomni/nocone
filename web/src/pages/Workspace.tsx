@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Drawer } from '../components/Drawer'
 import { Status } from '../components/ui'
+import { csvRow } from '../lib/csv'
 import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
 import { terms } from '../lib/profile'
@@ -292,7 +293,7 @@ function exportTab(tab: Tab, w: Workspace, name: string) {
   }
   if (tab === 'addresses') return
   const [part, rows] = tables[tab]
-  const text = rows.map(r => r.map(c => `"${String(c).replaceAll('"', '""')}"`).join(',')).join('\n') + '\n'
+  const text = rows.map(csvRow).join('\n') + '\n'
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
   const a = document.createElement('a')
   a.href = url

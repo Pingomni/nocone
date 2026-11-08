@@ -446,12 +446,13 @@ func (s *Server) uiHandler() http.Handler {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	return decodeLargeJSON(w, r, dst)
+	return decodeLargeJSON(w, r, dst, maxBodyBytes)
 }
 
-// decodeLargeJSON reads a body whose size limit the caller has already set.
-func decodeLargeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+// decodeLargeJSON reads a body of up to limit bytes, for the few routes that need more than
+// decodeJSON allows. The limit is set here, so a caller can't forget it.
+func decodeLargeJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		var tooBig *http.MaxBytesError

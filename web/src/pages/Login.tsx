@@ -7,7 +7,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(() => new URLSearchParams(window.location.search).get('sso_error') ?? '')
+  const [error, setError] = useState(() => ssoError(new URLSearchParams(window.location.search).get('sso_error')))
   const passwordRef = useRef<HTMLInputElement>(null)
   const [ticket, setTicket] = useState('')
   const [code, setCode] = useState('')
@@ -92,4 +92,19 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
       </form>
     </Frame>
   )
+}
+
+// The server sends one of these after a failed single sign-on. Anything else in the address is
+// replaced, so a crafted link can't put its own words on the sign-in page.
+const SSO_ERRORS = [
+  'Sign-in timed out. Try again.',
+  "Sign-in couldn't be verified. Try again.",
+  'The identity provider refused the sign-in.',
+  'A local account already uses this username. Ask an administrator to resolve it.',
+  'This account is disabled.',
+  'Sign-in failed. Try again, or ask an administrator.',
+]
+function ssoError(value: string | null) {
+  if (!value) return ''
+  return SSO_ERRORS.includes(value) ? value : 'Sign-in failed. Try again, or ask an administrator.'
 }

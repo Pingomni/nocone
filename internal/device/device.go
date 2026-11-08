@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
 	"strings"
 	"time"
@@ -135,6 +136,15 @@ type NewDevice struct {
 var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
 
 // Normalize applies defaults and returns an error fit for showing on a form.
+// CanonicalHost writes an IP address in one spelling, the one a packet's source has, so syslog,
+// traps and flows find the device whichever way it was typed. Names are left as they are.
+func CanonicalHost(host string) string {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Unmap().String()
+	}
+	return host
+}
+
 func (n *NewDevice) Normalize() error {
 	n.Host = strings.TrimSpace(n.Host)
 	n.DisplayName = strings.TrimSpace(n.DisplayName)
@@ -145,6 +155,7 @@ func (n *NewDevice) Normalize() error {
 	if net.ParseIP(n.Host) == nil && !hostnamePattern.MatchString(n.Host) {
 		return errors.New("enter a valid IP address or hostname")
 	}
+	n.Host = CanonicalHost(n.Host)
 	if n.Port == 0 {
 		n.Port = 161
 	}
@@ -225,6 +236,7 @@ func (s *Store) CollectorSites(ctx context.Context, tenantID string) ([]string, 
 
 // Add stores a new device with its credentials encrypted.
 func (s *Store) Add(ctx context.Context, user auth.User, ip string, n NewDevice) (Device, error) {
+	n.Host = CanonicalHost(n.Host)
 	var out Device
 	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		if n.PollInterval == 0 {
@@ -362,6 +374,7 @@ func (s *Store) Credentials(ctx context.Context, tenantID, id string) (Device, s
 
 // Update applies an edit and polls the device again straight away.
 func (s *Store) Update(ctx context.Context, user auth.User, ip, id string, u DeviceUpdate) (Device, error) {
+	u.Host = CanonicalHost(u.Host)
 	var out Device
 	err := db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `

@@ -2,6 +2,7 @@
 package db
 
 import (
+	"errors"
 	"context"
 	"database/sql"
 	"fmt"
@@ -36,6 +37,17 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("reach database: %w", err)
+	}
+	// Tenants are kept apart by row-level security, which a superuser or a BYPASSRLS role skips
+	// without a word. Refuse to start rather than show every tenant everything.
+	var bypass bool
+	if err := pool.QueryRow(ctx, `SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&bypass); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("check database role: %w", err)
+	}
+	if bypass {
+		pool.Close()
+		return nil, errors.New("the database user is a superuser or can bypass row-level security, which would let tenants see each other's data: connect as an ordinary role (NOSUPERUSER NOBYPASSRLS)")
 	}
 	return pool, nil
 }

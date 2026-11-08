@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -108,7 +110,7 @@ func (s *Sender) sendJira(ctx context.Context, cfg ChannelConfig, m Message) err
 	}
 	// Closing needs a workflow's own transition numbers, so a resolved alert only leaves a comment.
 	if len(found.Issues) > 0 {
-		return s.requestJSON(ctx, http.MethodPost, base+"/issue/"+url.PathEscape(found.Issues[0].ID)+"/comment", map[string]string{"body": "NOCOne: " + m.render(cfg)}, headers, nil)
+		return s.requestJSON(ctx, http.MethodPost, base+"/issue/"+url.PathEscape(found.Issues[0].ID)+"/comment", map[string]string{"body": "NOCOne: " + m.escaped(jiraEscape).render(cfg)}, headers, nil)
 	}
 	if m.Event == "resolved" {
 		return nil
@@ -119,7 +121,7 @@ func (s *Sender) sendJira(ctx context.Context, cfg ChannelConfig, m Message) err
 	}
 	return s.requestJSON(ctx, http.MethodPost, base+"/issue", map[string]any{"fields": map[string]any{
 		"project": map[string]string{"key": cfg.Project}, "issuetype": map[string]string{"name": issueType},
-		"summary": truncateText(m.render(cfg), 240), "description": m.render(cfg), "labels": []string{correlation(m)},
+		"summary": truncateText(m.render(cfg), 240), "description": m.escaped(jiraEscape).render(cfg), "labels": []string{correlation(m)},
 	}}, headers, nil)
 }
 
@@ -135,8 +137,20 @@ func sendKafka(ctx context.Context, cfg ChannelConfig, m Message) error {
 		return err
 	}
 	options := []kgo.Opt{kgo.SeedBrokers(strings.Split(cfg.Brokers, ",")...), kgo.ProducerLinger(0), kgo.RecordDeliveryTimeout(8 * time.Second), kgo.DialTimeout(5 * time.Second)}
+	// Brokers are dialled through the guard, so a channel can't reach a service on this server.
 	if cfg.UseTLS {
-		options = append(options, kgo.DialTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12}))
+		dialer := netguard.TLSDialer(&tls.Config{MinVersion: tls.VersionTLS12})
+		options = append(options, kgo.Dialer(func(ctx context.Context, network, host string) (net.Conn, error) {
+			if h, _, err := net.SplitHostPort(host); err == nil {
+				d := *dialer
+				d.Config = dialer.Config.Clone()
+				d.Config.ServerName = h
+				return d.DialContext(ctx, network, host)
+			}
+			return dialer.DialContext(ctx, network, host)
+		}))
+	} else {
+		options = append(options, kgo.Dialer(netguard.Dialer(5*time.Second).DialContext))
 	}
 	if cfg.Username != "" {
 		options = append(options, kgo.SASL(plain.Auth{User: cfg.Username, Pass: cfg.Password}.AsMechanism()))

@@ -73,7 +73,11 @@ func (s *Service) provisionExternal(ctx context.Context, p externalProfile, clie
 	if chosen == "" {
 		chosen = p.Email
 	}
-	chosen = safeName.ReplaceAllString(NormalizeUsername(chosen), "")
+	normalized := NormalizeUsername(chosen)
+	chosen = safeName.ReplaceAllString(normalized, "")
+	// A name that lost characters on the way may be someone else's name, so it never links to an
+	// existing account, only creates a new one.
+	lossy := chosen != normalized
 	if chosen == "" || len(chosen) > maxUsernameLen {
 		return User{}, errors.New("the identity provider gave no usable username")
 	}
@@ -91,7 +95,7 @@ func (s *Service) provisionExternal(ctx context.Context, p externalProfile, clie
 		err := tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, scim_managed, oidc_subject IS NOT NULL, disabled_at IS NOT NULL FROM users WHERE username = $1`, chosen).
 			Scan(&existing, &existingTenant, &scimManaged, &linked, &off)
 		switch {
-		case err == nil && (!scimManaged || linked || existingTenant != tenantID):
+		case err == nil && (!scimManaged || linked || existingTenant != tenantID || lossy):
 			return ErrSSOConflict
 		case err == nil && off:
 			return ErrInvalidCredentials

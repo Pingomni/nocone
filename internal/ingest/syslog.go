@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,36 +176,7 @@ func (r *Resolver) lookup(ctx context.Context, ip string) (deviceRef, bool) {
 	if fresh {
 		return ref, ok
 	}
-	table := map[string]deviceRef{}
-	err := db.AsSystem(ctx, r.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT host, tenant_id::text, id::text FROM devices WHERE `+db.TenantActive+` ORDER BY id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		ambiguous := map[string]bool{}
-		for rows.Next() {
-			var host string
-			var d deviceRef
-			if err := rows.Scan(&host, &d.tenantID, &d.deviceID); err != nil {
-				return err
-			}
-			if existing, seen := table[host]; seen {
-				// Tenants can use overlapping private addresses. A message from such an address
-				// can't be attributed safely, and guessing could show it to the wrong customer.
-				if existing.tenantID != d.tenantID {
-					ambiguous[host] = true
-				}
-				continue
-			}
-			table[host] = d
-		}
-		for host := range ambiguous {
-			delete(table, host)
-			slog.Warn("ignoring syslog and traps from an address used by several tenants", "address", host)
-		}
-		return rows.Err()
-	})
+	table, err := r.load(ctx)
 	if err != nil {
 		slog.Warn("refresh device addresses", "error", err)
 		return ref, ok
@@ -214,6 +186,70 @@ func (r *Resolver) lookup(ctx context.Context, ip string) (deviceRef, bool) {
 	r.mu.Unlock()
 	ref, ok = table[ip]
 	return ref, ok
+}
+
+// load builds the address table. Suspended tenants' devices are read too, so that suspending a
+// tenant doesn't hand its addresses to whoever registered them next.
+//
+// A public address belongs to the tenant that registered it first: another tenant adding the same
+// address later can neither silence nor take over its messages. Private addresses legitimately
+// overlap between tenants, so one used by several tenants is ignored, as guessing could show a
+// message to the wrong customer.
+func (r *Resolver) load(ctx context.Context) (map[string]deviceRef, error) {
+	table := map[string]deviceRef{}
+	err := db.AsSystem(ctx, r.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT d.host, d.tenant_id::text, d.id::text, t.suspended_at IS NOT NULL
+			FROM devices d JOIN tenants t ON t.id = d.tenant_id
+			ORDER BY d.created_at, d.id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		ambiguous, suspended := map[string]bool{}, map[string]bool{}
+		for rows.Next() {
+			var host string
+			var d deviceRef
+			var off bool
+			if err := rows.Scan(&host, &d.tenantID, &d.deviceID, &off); err != nil {
+				return err
+			}
+			host = canonicalHost(host)
+			existing, seen := table[host]
+			if !seen {
+				table[host], suspended[host] = d, off
+				continue
+			}
+			if existing.tenantID == d.tenantID {
+				continue
+			}
+			if addr, err := netip.ParseAddr(host); err == nil && (addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast()) {
+				ambiguous[host] = true
+			} else {
+				slog.Warn("an address is registered by more than one tenant; messages go to the first", "address", host)
+			}
+		}
+		for host := range ambiguous {
+			delete(table, host)
+			slog.Warn("ignoring syslog and traps from an address used by several tenants", "address", host)
+		}
+		for host, off := range suspended {
+			if off {
+				delete(table, host)
+			}
+		}
+		return rows.Err()
+	})
+	return table, err
+}
+
+// canonicalHost writes an IP address the way a packet's source is written, so that 2001:DB8::1
+// and 2001:db8::1 are the same device.
+func canonicalHost(host string) string {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Unmap().String()
+	}
+	return host
 }
 
 type queued struct {
@@ -291,6 +327,9 @@ func (s *Syslog) ServeUDP(ctx context.Context, addr string) error {
 	}
 }
 
+// maxStreams is how many syslog streams may be open at once.
+const maxStreams = 1024
+
 // ServeTCP receives streams until ctx is cancelled. With a TLS config it serves RFC 5425.
 func (s *Syslog) ServeTCP(ctx context.Context, addr string, tlsConfig *tls.Config) error {
 	listener, err := net.Listen("tcp", addr)
@@ -304,6 +343,8 @@ func (s *Syslog) ServeTCP(ctx context.Context, addr string, tlsConfig *tls.Confi
 		<-ctx.Done()
 		listener.Close()
 	}()
+	// Streams are capped, so idle or slow connections can't pile up goroutines and buffers.
+	slots := make(chan struct{}, maxStreams)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -312,7 +353,16 @@ func (s *Syslog) ServeTCP(ctx context.Context, addr string, tlsConfig *tls.Confi
 			}
 			return err
 		}
-		go s.handleStream(ctx, conn)
+		select {
+		case slots <- struct{}{}:
+		default:
+			conn.Close()
+			continue
+		}
+		go func() {
+			defer func() { <-slots }()
+			s.handleStream(ctx, conn)
+		}()
 	}
 }
 
@@ -347,17 +397,28 @@ func (s *Syslog) handleStream(ctx context.Context, conn net.Conn) {
 	}
 }
 
+// readCounted reads an octet-counted frame. The length is read a byte at a time and may have at
+// most as many digits as maxMessage, so a sender that never sends the space can't make it buffer.
 func readCounted(r *bufio.Reader) ([]byte, error) {
-	text, err := r.ReadString(' ')
-	if err != nil {
-		return nil, err
+	n := 0
+	for digits := 0; ; digits++ {
+		b, err := r.ReadByte()
+		if err != nil {
+			return nil, err
+		}
+		if b == ' ' && digits > 0 {
+			break
+		}
+		if b < '0' || b > '9' || digits >= len(strconv.Itoa(maxMessage)) {
+			return nil, errors.New("bad syslog frame length")
+		}
+		n = n*10 + int(b-'0')
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(text))
-	if err != nil || n <= 0 || n > maxMessage {
+	if n <= 0 || n > maxMessage {
 		return nil, errors.New("bad syslog frame length")
 	}
 	frame := make([]byte, n)
-	_, err = io.ReadFull(r, frame)
+	_, err := io.ReadFull(r, frame)
 	return frame, err
 }
 

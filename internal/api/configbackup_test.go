@@ -22,7 +22,7 @@ import (
 func TestConfigVersionsKeepChangesAndStayPrivate(t *testing.T) {
 	current := "hostname core\nsnmp-server community first-secret RO\n"
 	oxidized := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/node/fetch/192.0.2.51" {
+		if ungrouped(r.URL.Path) == "/node/fetch/192.0.2.51" {
 			fmt.Fprint(w, current)
 			return
 		}
@@ -132,9 +132,18 @@ func TestConfigVersionsKeepChangesAndStayPrivate(t *testing.T) {
 	}
 }
 
+// ungrouped drops the tenant's Oxidized group, which is in the path once there are several tenants.
+func ungrouped(path string) string { return strings.Replace(path, "/node/fetch/Acme/", "/node/fetch/", 1) }
+
 func TestConfigBackupIsForAdminsAndAudited(t *testing.T) {
+	var grouped, flat bool
 	oxidized := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
+		if strings.HasPrefix(r.URL.Path, "/node/fetch/Acme/") {
+			grouped = true
+		} else {
+			flat = true
+		}
+		switch ungrouped(r.URL.Path) {
 		case "/node/fetch/192.0.2.50":
 			fmt.Fprint(w, "hostname core\nsnmp-server community secret-community RO\n<script>alert(1)</script>\n")
 		case "/node/fetch/core-name":
@@ -175,6 +184,15 @@ func TestConfigBackupIsForAdminsAndAudited(t *testing.T) {
 	}
 	if !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("a configuration could run as a page: %v", res.Header)
+	}
+	// With several tenants, a device is looked up only in its own tenant's Oxidized group, so a
+	// tenant can't name a device after another tenant's router.
+	var tenants int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM tenants`).Scan(&tenants); err != nil {
+		t.Fatal(err)
+	}
+	if tenants > 1 && (!grouped || flat) {
+		t.Fatalf("looked up outside the tenant's group: grouped=%v flat=%v", grouped, flat)
 	}
 	var tenant string
 	var audited int

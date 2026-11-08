@@ -30,6 +30,9 @@ NOCONE_SECRET_KEY_FILE=/etc/nocone/secret.key
 NOCONE_LISTEN=127.0.0.1:8090
 NOCONE_COOKIE_SECURE=true
 NOCONE_TRUSTED_PROXIES=127.0.0.1/32
+# A hosted server: notification channels and service checks may not reach private addresses,
+# which here are the provider's own network.
+NOCONE_OUTBOUND_BLOCK_PRIVATE=true
 NOCONE_SYSLOG_UDP=
 NOCONE_SYSLOG_TCP=
 NOCONE_TRAP_LISTEN=

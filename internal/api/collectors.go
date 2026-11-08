@@ -66,8 +66,7 @@ func (s *Server) handleCollectorResults(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Results []poller.Result `json:"results"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
-	if !decodeLargeJSON(w, r, &req) {
+	if !decodeLargeJSON(w, r, &req, 64<<20) {
 		return
 	}
 	applied, err := s.sites.ApplyResults(r.Context(), r.Context().Value(collectorKey{}).(collector.Identity), req.Results)

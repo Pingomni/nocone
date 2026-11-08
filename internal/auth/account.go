@@ -324,6 +324,32 @@ func (s *Service) AdminCreateUser(ctx context.Context, admin User, username, dis
 	})
 }
 
+// errProtected stops a tenant administrator changing an installation administrator who lives in
+// the same tenant. Their password, second factor, role and scope would otherwise be one reset
+// away from the whole installation.
+var errProtected = FormError("Only an installation administrator can change this account.")
+
+// guardTarget refuses a change to a platform administrator unless the actor is one too.
+func guardTarget(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, admin User, id string) error {
+	if admin.PlatformAdmin {
+		return nil
+	}
+	var protected bool
+	err := q.QueryRow(ctx, `SELECT platform_admin FROM users WHERE id = $1 AND tenant_id = $2`, id, admin.TenantID).Scan(&protected)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if protected {
+		return errProtected
+	}
+	return nil
+}
+
 // UpdateUser changes an account's name, role or disabled state. It refuses any change that
 // would leave the tenant with no working administrator.
 func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, role string, disabled bool, ip string) error {
@@ -331,6 +357,9 @@ func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, r
 		return FormError("Choose a role.")
 	}
 	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		if err := guardTarget(ctx, tx, admin, id); err != nil {
+			return err
+		}
 		if role != "admin" || disabled {
 			rows, err := tx.Query(ctx, `SELECT id::text FROM users WHERE tenant_id = $1 AND role = 'admin' AND disabled_at IS NULL FOR UPDATE`, admin.TenantID)
 			if err != nil {
@@ -381,6 +410,9 @@ func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, r
 // scoped, because they manage the groups themselves.
 func (s *Service) SetUserScope(ctx context.Context, admin User, id string, scoped bool, access []Access, ip string) error {
 	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		if err := guardTarget(ctx, tx, admin, id); err != nil {
+			return err
+		}
 		var username, role string
 		err := tx.QueryRow(ctx, `SELECT username, role FROM users WHERE id = $1 AND tenant_id = $2`, id, admin.TenantID).Scan(&username, &role)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -443,6 +475,9 @@ func (s *Service) ResetPassword(ctx context.Context, admin User, id, password, i
 		return err
 	}
 	return db.InTenant(ctx, s.pool, admin.TenantID, func(tx pgx.Tx) error {
+		if err := guardTarget(ctx, tx, admin, id); err != nil {
+			return err
+		}
 		var username string
 		err := tx.QueryRow(ctx, `
 			UPDATE users SET password_hash = $3, must_change_password = true, updated_at = now()
@@ -456,12 +491,20 @@ func (s *Service) ResetPassword(ctx context.Context, admin User, id, password, i
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
 			return err
 		}
+		// A reset usually means the account was lost or taken, so its API tokens go too, rather than
+		// coming back once the new password is set.
+		if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, id); err != nil {
+			return err
+		}
 		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.password_reset", username, ip, nil)
 	})
 }
 
 // ResetTwoFactor lets an administrator recover a user who lost their authenticator.
 func (s *Service) ResetTwoFactor(ctx context.Context, admin User, id, ip string) error {
+	if err := guardTarget(ctx, s.pool, admin, id); err != nil {
+		return err
+	}
 	var username string
 	err := s.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1 AND tenant_id = $2`, id, admin.TenantID).Scan(&username)
 	if errors.Is(err, pgx.ErrNoRows) {

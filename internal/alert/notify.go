@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"mime"
 	"mime/multipart"
@@ -74,6 +76,9 @@ func (c ChannelConfig) Validate(kind string) error {
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return errors.New("enter a full URL starting with https://")
 		}
+		if err := netguard.CheckHost(u.Hostname()); err != nil {
+			return err
+		}
 		switch {
 		case kind == "splunk" && c.Token == "":
 			return errors.New("enter the HTTP Event Collector token")
@@ -86,6 +91,15 @@ func (c ChannelConfig) Validate(kind string) error {
 		if c.Brokers == "" || c.Topic == "" {
 			return errors.New("enter the brokers and topic")
 		}
+		for _, broker := range strings.Split(c.Brokers, ",") {
+			host, _, err := net.SplitHostPort(strings.TrimSpace(broker))
+			if err != nil {
+				host = strings.TrimSpace(broker)
+			}
+			if err := netguard.CheckHost(host); err != nil {
+				return err
+			}
+		}
 		if c.Username != "" && !c.UseTLS {
 			return errors.New("Kafka passwords need TLS turned on")
 		}
@@ -96,6 +110,9 @@ func (c ChannelConfig) Validate(kind string) error {
 	case "email":
 		if c.SMTPHost == "" || c.From == "" || c.To == "" {
 			return errors.New("enter the mail server, from and to addresses")
+		}
+		if err := netguard.CheckHost(c.SMTPHost); err != nil {
+			return err
 		}
 		if c.SMTPPort < 0 || c.SMTPPort > 65535 {
 			return errors.New("mail server port must be between 1 and 65535")
@@ -148,6 +165,36 @@ type Message struct {
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
+// escaped returns the message with every text that comes from a device or a user passed through
+// escape, for channels that read markup. Syslog lines and device names are written by whoever can
+// reach the device, so they mustn't become mentions or links in the tenant's chat or tickets. The
+// tenant's own template stays as written.
+func (m Message) escaped(escape func(string) string) Message {
+	m.Rule, m.Device, m.Text, m.Host, m.Location = escape(m.Rule), escape(m.Device), escape(m.Text), escape(m.Host), escape(m.Location)
+	if m.Fields != nil {
+		fields := make(map[string]string, len(m.Fields))
+		for k, v := range m.Fields {
+			fields[k] = escape(v)
+		}
+		m.Fields = fields
+	}
+	if m.Affected != nil {
+		affected := make([]string, len(m.Affected))
+		for i, a := range m.Affected {
+			affected[i] = escape(a)
+		}
+		m.Affected = affected
+	}
+	return m
+}
+
+// slackEscape escapes the three characters Slack reads as markup, so <!channel> and <url|label>
+// arrive as text.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
+
+// jiraEscape escapes the wiki markup that makes links, macros, tables and images in Jira.
+var jiraEscape = strings.NewReplacer("[", "\\[", "]", "\\]", "{", "\\{", "}", "\\}", "|", "\\|", "!", "\\!").Replace
+
 func (m Message) subject() string {
 	text := m.Text
 	if len(m.Affected) > 0 {
@@ -196,7 +243,7 @@ type Sender struct {
 
 // NewSender creates a Sender with a bounded timeout.
 func NewSender() *Sender {
-	return &Sender{HTTP: &http.Client{Timeout: 10 * time.Second}, TelegramAPI: "https://api.telegram.org", PagerDutyAPI: "https://events.pagerduty.com"}
+	return &Sender{HTTP: netguard.HTTPClient(10*time.Second, true), TelegramAPI: "https://api.telegram.org", PagerDutyAPI: "https://events.pagerduty.com"}
 }
 
 // Send delivers one message. Errors never include the URL, which can contain a secret token.
@@ -215,7 +262,7 @@ func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Mes
 		}
 		return s.post(ctx, cfg.URL, body, headers)
 	case "slack":
-		body, err := json.Marshal(map[string]string{"text": m.render(cfg)})
+		body, err := json.Marshal(map[string]string{"text": m.escaped(slackEscape).render(cfg)})
 		if err != nil {
 			return err
 		}
@@ -344,7 +391,7 @@ func SendReport(ctx context.Context, cfg ChannelConfig, subject, body, filename 
 func deliverMail(ctx context.Context, addr string, auth smtp.Auth, from string, recipients []string, msg string) error {
 	// net/smtp has no context support, so cancellation is handled by running it aside.
 	done := make(chan error, 1)
-	go func() { done <- smtp.SendMail(addr, auth, from, recipients, []byte(msg)) }()
+	go func() { done <- sendMail(addr, auth, from, recipients, []byte(msg)) }()
 	select {
 	case err := <-done:
 		return err
@@ -353,6 +400,60 @@ func deliverMail(ctx context.Context, addr string, auth smtp.Auth, from string, 
 	case <-time.After(30 * time.Second):
 		return errors.New("the mail server didn't respond in time")
 	}
+}
+
+// sendMail does what smtp.SendMail does, but connects through the guard, so a channel can't
+// talk SMTP to a service on this server.
+func sendMail(addr string, auth smtp.Auth, from string, to []string, msg []byte) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	conn, err := netguard.Dialer(15*time.Second).Dial("tcp", addr)
+	if err != nil {
+		return err
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer c.Close()
+	if err := c.Hello("localhost"); err != nil {
+		return err
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("the mail server doesn't support sign-in")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	for _, r := range to {
+		if err := c.Rcpt(r); err != nil {
+			return err
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
 }
 
 func sanitizeHeader(s string) string {
