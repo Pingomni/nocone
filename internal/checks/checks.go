@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -78,6 +79,9 @@ func (c *Check) Validate() error {
 		if c.Target == "" || strings.ContainsAny(c.Target, " /") {
 			return auth.FormError("Enter a name to look up, such as example.com.")
 		}
+		if netguard.CheckHost(c.Target) != nil {
+			return auth.FormError("That name belongs to this server's own network and can't be checked.")
+		}
 	default:
 		return auth.FormError("Choose a check type.")
 	}
@@ -115,6 +119,9 @@ func Run(ctx context.Context, c Check) Result {
 	case "dns":
 		addrs, err := net.DefaultResolver.LookupHost(ctx, c.Target)
 		switch {
+		case err == nil && internalAnswer(addrs):
+			// The answer comes from this server's resolver, so an internal one isn't shown.
+			r = Result{Detail: "Resolves to an address on this server's own network"}
 		case err != nil:
 			r = Result{Detail: shortError(err)}
 		case c.Expect != "" && !containsString(addrs, c.Expect):
@@ -358,4 +365,14 @@ func (s *Service) Delete(ctx context.Context, user auth.User, ip, id string) err
 		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "check.delete", name, ip, nil)
 	})
+}
+
+// internalAnswer says whether any address in a DNS answer is one tenants may not reach.
+func internalAnswer(addrs []string) bool {
+	for _, a := range addrs {
+		if addr, err := netip.ParseAddr(a); err == nil && netguard.Check(addr) != nil {
+			return true
+		}
+	}
+	return false
 }

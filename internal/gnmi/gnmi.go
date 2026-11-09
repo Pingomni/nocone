@@ -43,6 +43,11 @@ const (
 	// maxSeries bounds what one device can add to the metric store, however much it sends.
 	maxSeries = 5000
 	maxPaths  = 20
+	// maxPending bounds the values one device can have waiting between flushes, and maxPathText the
+	// length of a path it sends, so a device can't grow the shared poller's memory or the metric
+	// store's labels however fast or long it streams.
+	maxPending  = 4 * maxSeries
+	maxPathText = 512
 )
 
 // Writer stores samples.
@@ -390,7 +395,7 @@ func (c *Collector) receive(ctx context.Context, t Target, stream receiver) erro
 	}()
 	defer flush()
 	c.record(ctx, t, "streaming", "", false)
-	warned := false
+	warned, warnedPending := false, false
 	for {
 		response, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -415,6 +420,16 @@ func (c *Collector) receive(ctx context.Context, t Target, stream receiver) erro
 				continue
 			}
 			path := pathText(update.GetPrefix(), u.GetPath())
+			if len(path) > maxPathText {
+				continue
+			}
+			if len(pending) >= maxPending {
+				if !warnedPending {
+					slog.Warn("device sends gNMI values faster than they are kept", "device", t.DeviceID, "limit", maxPending)
+					warnedPending = true
+				}
+				continue
+			}
 			if !seen[path] {
 				if len(seen) >= maxSeries {
 					if !warned {

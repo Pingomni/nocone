@@ -131,9 +131,9 @@ export function SecuritySettings({ user }: { user: User }) {
           <Card title="Two-factor sign-in">
             <label className="check">
               <input type="checkbox" checked={draft.require_two_factor} disabled={!user.two_factor_enabled && !draft.require_two_factor} onChange={e => set({ require_two_factor: e.target.checked })} />
-              Require it for every local account
+              Require it for everyone who signs in with a password
             </label>
-            <small className="hint">Anyone without it must set it up before doing anything else. Accounts using single sign-on are left to their provider, and API tokens aren't affected.</small>
+            <small className="hint">Anyone without it, including directory (LDAP) accounts, must set it up before doing anything else, and their API tokens stop working until they do. Accounts using single sign-on are left to their provider.</small>
             {!user.two_factor_enabled && <p className="warn" style={{ marginTop: 10 }}>Turn it on for your own account first, so that you aren't locked out. <Link to="/account">Go to Your account</Link></p>}
           </Card>
         </>

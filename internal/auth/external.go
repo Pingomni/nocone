@@ -73,11 +73,12 @@ func (s *Service) provisionExternal(ctx context.Context, p externalProfile, clie
 	if chosen == "" {
 		chosen = p.Email
 	}
-	normalized := NormalizeUsername(chosen)
-	chosen = safeName.ReplaceAllString(normalized, "")
-	// A name that lost characters on the way may be someone else's name, so it never links to an
-	// existing account, only creates a new one.
-	lossy := chosen != normalized
+	raw := strings.TrimSpace(chosen)
+	chosen = safeName.ReplaceAllString(NormalizeUsername(raw), "")
+	// A name that changed on the way, by losing characters or by case or Unicode folding (BOB, or a
+	// Kelvin sign for k), may be someone else's name, so it never links to an existing account, only
+	// creates a new one. Linking needs the provider's name to be exactly the stored one.
+	lossy := chosen != raw
 	if chosen == "" || len(chosen) > maxUsernameLen {
 		return User{}, errors.New("the identity provider gave no usable username")
 	}

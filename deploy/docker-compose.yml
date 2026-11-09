@@ -24,6 +24,8 @@ services:
     environment:
       NOCONE_DATABASE_URL: postgres://nocone:${NOCONE_DB_PASSWORD}@postgres:5432/nocone?sslmode=disable
       NOCONE_VM_URL: http://victoria:8428
+      # Tenants' channels and checks may not reach private addresses, such as this compose network.
+      NOCONE_OUTBOUND_BLOCK_PRIVATE: "true"
       NOCONE_SECRET_KEY_FILE: /run/secrets/nocone_key
       NOCONE_LISTEN: 0.0.0.0:8080
       NOCONE_COOKIE_SECURE: "false" # put a TLS proxy in front, then set this to true

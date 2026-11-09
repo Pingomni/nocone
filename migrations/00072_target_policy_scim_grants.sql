@@ -3,8 +3,7 @@ SET LOCAL app.system = 'on';
 
 -- Whether a tenant's devices, scans, gNMI targets and traceroutes may reach this server's own
 -- loopback and, on a hosted server, the provider's private network. Off for customers; on for the
--- operator's own tenant, which monitors this server and its network. Tenants that already monitor
--- such addresses keep doing so.
+-- operator's own tenant, which monitors this server and its network. 00073 narrows who kept it.
 ALTER TABLE tenants ADD COLUMN internal_targets boolean NOT NULL DEFAULT false;
 UPDATE tenants t SET internal_targets = true
 WHERE (SELECT count(*) FROM tenants) = 1

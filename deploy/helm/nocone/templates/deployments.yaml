@@ -21,6 +21,7 @@ spec:
           env:
             - {name: NOCONE_ROLES, value: {{ $config.roles | quote }}}
             - {name: NOCONE_VM_URL, value: {{ $.Values.victoriaUrl | quote }}}
+            - {name: NOCONE_OUTBOUND_BLOCK_PRIVATE, value: "true"}
             - {name: NOCONE_LISTEN, value: "0.0.0.0:8080"}
             - name: NOCONE_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ $.Values.databaseUrlSecret.name }}, key: {{ $.Values.databaseUrlSecret.key }}}}

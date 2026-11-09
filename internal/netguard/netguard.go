@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -45,9 +47,48 @@ func blockPrivate() bool { return os.Getenv("NOCONE_OUTBOUND_BLOCK_PRIVATE") == 
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
+var (
+	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	nat64x    = netip.MustParsePrefix("64:ff9b:1::/48")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+	teredo    = netip.MustParsePrefix("2001::/32")
+	ipv4Compt = netip.MustParsePrefix("::/96")
+)
+
+// embedded returns the IPv4 address an IPv6 address carries in a translation or tunnel form, so
+// that 64:ff9b::7f00:1 is judged as 127.0.0.1. Forms whose IPv4 can't be read reliably (local-use
+// NAT64, Teredo) are refused outright.
+func embedded(addr netip.Addr) (netip.Addr, bool, error) {
+	if !addr.Is6() {
+		return addr, false, nil
+	}
+	b := addr.As16()
+	switch {
+	case nat64x.Contains(addr), teredo.Contains(addr):
+		return addr, false, ErrBlocked
+	case nat64.Contains(addr):
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, nil
+	case sixToFour.Contains(addr):
+		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true, nil
+	case ipv4Compt.Contains(addr) && !addr.IsUnspecified() && !addr.IsLoopback():
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, nil
+	}
+	return addr, false, nil
+}
+
 // Check reports whether a tenant may reach an address.
 func Check(addr netip.Addr) error {
 	addr = addr.Unmap()
+	if inner, ok, err := embedded(addr); err != nil {
+		return err
+	} else if ok {
+		if err := Check(inner); err != nil {
+			return err
+		}
+	}
+	if isProtected(addr) {
+		return ErrBlocked
+	}
 	switch {
 	case !addr.IsValid(), addr.IsUnspecified(), addr.IsMulticast(), addr.IsLinkLocalUnicast(),
 		addr.IsLinkLocalMulticast(), addr.IsInterfaceLocalMulticast():
@@ -226,4 +267,57 @@ func TargetDialer(ctx context.Context, network, address string) (net.Conn, error
 	}
 	var d net.Dialer
 	return d.DialContext(ctx, network, net.JoinHostPort(ip, port))
+}
+
+// protected holds the addresses of this installation's own services (metric store, database,
+// configuration backups). Tenants may never reach them, whatever network they sit on, so a
+// private service address in a container or cluster deployment is covered as well as loopback.
+var (
+	protectedMu sync.RWMutex
+	protected   = map[netip.Addr]bool{}
+)
+
+// Protect adds the hosts of the given service addresses (URLs, DSNs or host[:port]) to the
+// addresses tenants may never reach. Names are resolved once, now.
+func Protect(addresses ...string) {
+	protectedMu.Lock()
+	defer protectedMu.Unlock()
+	for _, a := range addresses {
+		host := serviceHost(a)
+		if host == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(host); err == nil {
+			protected[addr.Unmap()] = true
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		addrs, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		cancel()
+		for _, addr := range addrs {
+			protected[addr.Unmap()] = true
+		}
+	}
+}
+
+func serviceHost(a string) string {
+	if a == "" {
+		return ""
+	}
+	if u, err := url.Parse(a); err == nil && u.Host != "" {
+		if h := u.Query().Get("host"); h != "" && !strings.HasPrefix(h, "/") {
+			return h
+		}
+		return u.Hostname()
+	}
+	if h, _, err := net.SplitHostPort(a); err == nil {
+		return h
+	}
+	return a
+}
+
+func isProtected(addr netip.Addr) bool {
+	protectedMu.RLock()
+	defer protectedMu.RUnlock()
+	return protected[addr]
 }

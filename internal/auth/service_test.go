@@ -219,11 +219,29 @@ func TestAuditLogTenantIsolationAndImmutability(t *testing.T) {
 	if after := count(beta.TenantID); after != before {
 		t.Fatalf("audit records deleted: %d before, %d after", before, after)
 	}
-	err = db.InTenant(ctx, pool, beta.TenantID, func(tx pgx.Tx) error {
+	// Nor does any policy let a tenant update rows (detaching them from a deleted tenant runs as
+	// the system), so an edit changes nothing, and the trigger would refuse it anyway.
+	_ = db.InTenant(ctx, pool, beta.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE audit_log SET action = 'forged' WHERE target = 'beta-admin'`)
 		return err
 	})
-	if err == nil {
+	var forged int
+	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'forged'`).Scan(&forged)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if forged != 0 {
 		t.Fatal("audit record was edited")
+	}
+	err = db.InTenant(ctx, pool, beta.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE audit_log SET tenant_id = NULL WHERE target = 'beta-admin'`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := count(beta.TenantID); after != before {
+		t.Fatalf("a tenant detached its audit records: %d before, %d after", before, after)
 	}
 }

@@ -126,6 +126,9 @@ func TestScopedUsersCantChangeAlertRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := signIn(t, srv.URL, "scoped-op", "correct horse battery")
+	if status, body := call(t, http.MethodPost, base+"/alert-rules", `{"name":"Network loop","kind":"loop_detected","for_seconds":0,"severity":"critical","enabled":true}`, admin); status != http.StatusCreated {
+		t.Fatalf("admin creates a rule: %d %s", status, body)
+	}
 	status, body := call(t, http.MethodGet, base+"/alert-rules", "", op)
 	if status != http.StatusOK {
 		t.Fatalf("read rules %d %s", status, body)

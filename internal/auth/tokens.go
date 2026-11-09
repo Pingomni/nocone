@@ -109,9 +109,12 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 		SELECT t.id::text, t.read_only, u.id::text, u.tenant_id::text, u.username, u.display_name, u.role, u.scoped,
 			`+scopeColumns+`,
 			COALESCE(u.custom_role_id::text, '')
-		FROM api_tokens t JOIN users u ON u.id = t.user_id
+		FROM api_tokens t JOIN users u ON u.id = t.user_id JOIN tenants tn ON tn.id = u.tenant_id
 		WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now())
-		  AND u.disabled_at IS NULL AND NOT u.must_change_password AND u.`+db.TenantActive, hash).
+		  AND u.disabled_at IS NULL AND NOT u.must_change_password AND u.`+db.TenantActive+`
+		  -- A tenant that requires two-factor sign-in holds tokens to it too, so an account that hasn't
+		  -- set it up can't keep working through a token made before the rule.
+		  AND NOT (tn.require_two_factor AND u.totp_secret IS NULL AND `+passwordSignIn+`)`, hash).
 		Scan(&id, &readOnly, &user.ID, &user.TenantID, &user.Username, &user.DisplayName, &user.Role, &user.Scoped, &user.Groups, &user.Devices, &user.ViewOnly, &customRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
@@ -130,6 +133,11 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (User, er
 	}
 	return user, nil
 }
+
+// passwordSignIn is true for accounts that prove themselves with a password NOCOne checks: local
+// accounts and directory (LDAP) accounts. Accounts that sign in at an outside identity provider are
+// left to it. A SCIM account with no subject yet signs in through the directory, if anything.
+const passwordSignIn = `(u.oidc_subject IS NULL OR u.oidc_subject LIKE 'ldap|%')`
 
 // scopeColumns reads a user u's groups, single devices, and which of either are view only.
 const scopeColumns = `ARRAY(SELECT a.group_id::text FROM user_group_access a WHERE a.user_id = u.id),

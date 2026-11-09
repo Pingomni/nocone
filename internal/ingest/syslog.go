@@ -223,7 +223,7 @@ func (r *Resolver) load(ctx context.Context) (map[string]deviceRef, error) {
 			if existing.tenantID == d.tenantID {
 				continue
 			}
-			if addr, err := netip.ParseAddr(host); err == nil && (addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast()) {
+			if addr, err := netip.ParseAddr(host); err == nil && sharedBetweenNetworks(addr) {
 				ambiguous[host] = true
 			} else {
 				slog.Warn("an address is registered by more than one tenant; messages go to the first", "address", host)
@@ -241,6 +241,15 @@ func (r *Resolver) load(ctx context.Context) (map[string]deviceRef, error) {
 		return rows.Err()
 	})
 	return table, err
+}
+
+// sharedSpace is RFC 6598 address space, which carriers reuse just as networks reuse RFC 1918.
+var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
+
+// sharedBetweenNetworks says whether an address can belong to different, unrelated networks, so
+// that seeing it from two tenants is no evidence of which one sent a message.
+func sharedBetweenNetworks(addr netip.Addr) bool {
+	return addr.IsPrivate() || sharedSpace.Contains(addr) || addr.IsLoopback() || addr.IsLinkLocalUnicast()
 }
 
 // canonicalHost writes an IP address the way a packet's source is written, so that 2001:DB8::1

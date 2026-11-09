@@ -92,7 +92,18 @@ func readVaultKey(address, tokenFile, path string) (string, error) {
 		return "", errors.New("NOCONE_VAULT_KEY_PATH is not valid")
 	}
 	req.Header.Set("X-Vault-Token", strings.TrimSpace(string(token)))
-	res, err := http.DefaultClient.Do(req)
+	// The token goes with the request, and the answer becomes the encryption key, so a redirect may
+	// not lead away from the address that was checked above.
+	client := &http.Client{CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return errors.New("the secret store redirected too many times")
+		}
+		if next.URL.Scheme != base.Scheme || next.URL.Host != base.Host {
+			return errors.New("the secret store redirected to a different address")
+		}
+		return nil
+	}}
+	res, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("reach the secret store: %w", err)
 	}

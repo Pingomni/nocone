@@ -5,6 +5,7 @@ package configbackup
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,6 +42,17 @@ type Store struct {
 	box     *secret.Box
 	address string
 	client  *http.Client
+
+	nodesMu sync.Mutex
+	nodes   []oxidizedNode
+	nodesAt time.Time
+}
+
+// oxidizedNode is one entry of Oxidized's node list.
+type oxidizedNode struct {
+	Name  string `json:"name"`
+	IP    string `json:"ip"`
+	Group string `json:"group"`
 }
 
 // NewStore returns nil if no address is set, meaning that the feature is off.
@@ -66,6 +79,17 @@ func (s *Store) Fetch(ctx context.Context, tenantID string, names ...string) ([]
 		if name == "" {
 			continue
 		}
+		// Oxidized may find a node by name or address wherever it is, whatever group the request
+		// names, so the node is first confirmed to be in this tenant's group.
+		if group != "" {
+			inGroup, err := s.inGroup(ctx, group, name)
+			if err != nil {
+				return nil, err
+			}
+			if !inGroup {
+				continue
+			}
+		}
 		config, err := s.fetchOne(ctx, group, name)
 		if err == nil {
 			return config, nil
@@ -75,6 +99,38 @@ func (s *Store) Fetch(ctx context.Context, tenantID string, names ...string) ([]
 		}
 	}
 	return nil, ErrNotFound
+}
+
+// inGroup says whether Oxidized lists a node with this name or address in the group. The list is
+// read at most once a minute.
+func (s *Store) inGroup(ctx context.Context, group, name string) (bool, error) {
+	s.nodesMu.Lock()
+	defer s.nodesMu.Unlock()
+	if time.Since(s.nodesAt) > time.Minute {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.address+"/nodes.json", nil)
+		if err != nil {
+			return false, err
+		}
+		res, err := s.client.Do(req)
+		if err != nil {
+			return false, err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return false, fmt.Errorf("node list: status %d", res.StatusCode)
+		}
+		var nodes []oxidizedNode
+		if err := json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&nodes); err != nil {
+			return false, fmt.Errorf("node list: %w", err)
+		}
+		s.nodes, s.nodesAt = nodes, time.Now()
+	}
+	for _, n := range s.nodes {
+		if n.Group == group && (n.Name == name || n.IP == name) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // groupOf returns the Oxidized group of a tenant, or "" on an installation with a single tenant.

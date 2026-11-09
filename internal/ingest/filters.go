@@ -56,9 +56,22 @@ func (f *SyslogFilter) compile() error {
 	return err
 }
 
-// Matches says whether a message from a device is one the filter is about.
+// Filters run on the receiver every tenant shares, so their cost is bounded: how many a tenant may
+// have, how many wildcards a pattern may hold, and how much of a message they look at.
+const (
+	maxFiltersPerTenant = 50
+	maxWildcards        = 8
+	matchPrefix         = 4096
+)
+
+// Matches says whether a message from a device is one the filter is about. Only the start of a long
+// message is looked at.
 func (f *SyslogFilter) Matches(deviceID string, msg Message) bool {
-	return (f.DeviceID == "" || f.DeviceID == deviceID) && f.text.Match(msg.Text) && f.app.Match(msg.App)
+	text := msg.Text
+	if len(text) > matchPrefix {
+		text = strings.ToValidUTF8(text[:matchPrefix], "")
+	}
+	return (f.DeviceID == "" || f.DeviceID == deviceID) && f.text.Match(text) && f.app.Match(msg.App)
 }
 
 // Validate checks a new filter, naming it after what it matches if no name was given.
@@ -81,6 +94,10 @@ func (f *SyslogFilter) Validate() error {
 	}
 	if len(f.Label) > 80 || len(f.TextPattern) > 300 || len(f.AppPattern) > 100 {
 		return auth.FormError("That's too long.")
+	}
+	if strings.Count(f.TextPattern, "*")+strings.Count(f.TextPattern, "?") > maxWildcards ||
+		strings.Count(f.AppPattern, "*")+strings.Count(f.AppPattern, "?") > maxWildcards {
+		return auth.FormError(fmt.Sprintf("Use at most %d wildcards in a pattern.", maxWildcards))
 	}
 	if err := f.compile(); err != nil {
 		return auth.FormError("That pattern isn't valid.")
@@ -221,6 +238,13 @@ func AddSyslogFilter(ctx context.Context, tx pgx.Tx, user auth.User, ip string, 
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1::uuid)`, f.DeviceID).Scan(&ok); err != nil || !ok {
 			return "", auth.FormError("That device doesn't exist.")
 		}
+	}
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM syslog_filters`).Scan(&count); err != nil {
+		return "", err
+	}
+	if count >= maxFiltersPerTenant {
+		return "", auth.FormError(fmt.Sprintf("You can have at most %d syslog filters. Delete one first.", maxFiltersPerTenant))
 	}
 	var id string
 	err := tx.QueryRow(ctx, `

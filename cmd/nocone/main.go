@@ -178,6 +178,8 @@ func runServer(ctx context.Context) error {
 	}
 	defer pool.Close()
 	netguard.SetInternalLookup(db.InternalTargets(pool))
+	// Tenants' channels, checks and devices may never reach this installation's own services.
+	netguard.Protect(cfg.VictoriaURL, cfg.DatabaseURL, cfg.OxidizedURL)
 	box, err := secret.New(cfg.SecretKey)
 	if err != nil {
 		return err

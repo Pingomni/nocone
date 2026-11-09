@@ -22,6 +22,10 @@ import (
 func TestConfigVersionsKeepChangesAndStayPrivate(t *testing.T) {
 	current := "hostname core\nsnmp-server community first-secret RO\n"
 	oxidized := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/nodes.json" {
+			fmt.Fprint(w, `[{"name":"192.0.2.51","ip":"192.0.2.51","group":"Acme"}]`)
+			return
+		}
 		if ungrouped(r.URL.Path) == "/node/fetch/192.0.2.51" {
 			fmt.Fprint(w, current)
 			return
@@ -138,6 +142,11 @@ func ungrouped(path string) string { return strings.Replace(path, "/node/fetch/A
 func TestConfigBackupIsForAdminsAndAudited(t *testing.T) {
 	var grouped, flat bool
 	oxidized := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/nodes.json" {
+			// Another tenant's group holds a node of the same name, which must not be fetched.
+			fmt.Fprint(w, `[{"name":"192.0.2.50","ip":"192.0.2.50","group":"Acme"},{"name":"core-name","ip":"192.0.2.99","group":"Other"}]`)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/node/fetch/Acme/") {
 			grouped = true
 		} else {

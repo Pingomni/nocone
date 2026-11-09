@@ -46,7 +46,10 @@ func New(address, token string, client *http.Client) (*Client, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return &Client{base: base, token: token, http: client}, nil
+	// The token goes with every request, so a redirect may not take it to another server or scheme.
+	guarded := *client
+	guarded.CheckRedirect = sameOrigin(base)
+	return &Client{base: base, token: token, http: &guarded}, nil
 }
 
 // Devices lists active devices that have a primary address. Others can't be polled, so they're skipped.
@@ -93,7 +96,7 @@ func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 		if body.Next != nil {
 			// The token goes with each request, so a page link must not lead anywhere else.
 			link, err := url.Parse(*body.Next)
-			if err != nil || link.Host != c.base.Host {
+			if err != nil || link.Host != c.base.Host || link.Scheme != c.base.Scheme {
 				return nil, errors.New("NetBox gave a next page on a different server")
 			}
 			next = link.String()
@@ -122,4 +125,17 @@ func (c *Client) get(ctx context.Context, target string, out any) error {
 		return fmt.Errorf("NetBox answered with status %d", res.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 64<<20)).Decode(out)
+}
+
+// sameOrigin refuses a redirect that leaves base's scheme and host.
+func sameOrigin(base *url.URL) func(*http.Request, []*http.Request) error {
+	return func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("NetBox redirected too many times")
+		}
+		if next.URL.Scheme != base.Scheme || next.URL.Host != base.Host {
+			return errors.New("NetBox redirected to a different server")
+		}
+		return nil
+	}
 }

@@ -12,8 +12,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # No cache: a cache saved by other workflows, which run third-party tools, must not feed a
+      # signed release. Modules are fetched fresh and checked against go.sum before building.
       - uses: actions/setup-go@v5
-        with: {go-version-file: go.mod}
+        with: {go-version-file: go.mod, cache: false}
+      - run: go mod download && go mod verify
       - uses: actions/setup-node@v4
         with: {node-version: lts/*}
       - run: npm --prefix web ci && npm --prefix web run build

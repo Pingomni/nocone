@@ -62,7 +62,8 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Path: "/api/v1/auth/oidc", MaxAge: -1, HttpOnly: true, Secure: s.cookieSecure, SameSite: http.SameSiteLaxMode})
 	state, nonce, ok := strings.Cut(cookie.Value, ".")
-	if !ok || subtle.ConstantTimeCompare([]byte(state), []byte(r.URL.Query().Get("state"))) != 1 {
+	// An empty state would match an empty query parameter, so a planted cookie could pass.
+	if !ok || state == "" || nonce == "" || subtle.ConstantTimeCompare([]byte(state), []byte(r.URL.Query().Get("state"))) != 1 {
 		failed("Sign-in couldn't be verified. Try again.")
 		return
 	}
@@ -137,7 +138,8 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie, err := r.Cookie(samlCookie)
-	if err != nil {
+	// An empty request ID would accept a response that answers no request.
+	if err != nil || cookie.Value == "" {
 		failed("Sign-in timed out. Try again.")
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -97,12 +98,24 @@ func (s *Service) checkPassword(ctx context.Context, user User, password string,
 	if err := s.checkLock(ctx, user.Username, client.IP); err != nil {
 		return err
 	}
-	var hash string
-	if err := s.pool.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, user.ID).Scan(&hash); err != nil {
+	var hash, subject string
+	if err := s.pool.QueryRow(ctx, `SELECT password_hash, COALESCE(oidc_subject, '') FROM users WHERE id = $1`, user.ID).Scan(&hash, &subject); err != nil {
 		return fmt.Errorf("read password: %w", err)
 	}
-	ok, err := s.verify(ctx, hash, password)
-	if err != nil {
+	var ok bool
+	var err error
+	if directory := s.ldap.Load(); directory != nil && strings.HasPrefix(subject, ldapSubjectPrefix) {
+		// A directory account's password lives in the directory, so that is where it's checked. This
+		// lets directory accounts set up two-factor sign-in when their tenant requires it.
+		found, derr := directory.authenticate(ctx, user.Username, password, client)
+		switch {
+		case derr == nil:
+			ok = found.ID == user.ID
+		case errors.Is(derr, ErrInvalidCredentials):
+		default:
+			return derr
+		}
+	} else if ok, err = s.verify(ctx, hash, password); err != nil {
 		return err
 	}
 	if !ok {
@@ -132,6 +145,10 @@ func (s *Service) ChangePassword(ctx context.Context, user User, keepToken, curr
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, user.ID, hashToken(keepToken)); err != nil {
+			return err
+		}
+		// A sign-in half done with the old password can't be finished with it either.
+		if _, err := tx.Exec(ctx, `DELETE FROM two_factor_tickets WHERE user_id = $1`, user.ID); err != nil {
 			return err
 		}
 		return Audit(ctx, tx, user.TenantID, user.ID, user.Username, "user.password_change", user.Username, client.IP, nil)
@@ -327,7 +344,7 @@ func (s *Service) AdminCreateUser(ctx context.Context, admin User, username, dis
 // errProtected stops a tenant administrator changing an installation administrator who lives in
 // the same tenant. Their password, second factor, role and scope would otherwise be one reset
 // away from the whole installation.
-var errProtected = FormError("Only an installation administrator can change this account.")
+var errProtected = FormError("Only an installation administrator can change this account, because it is an installation administrator or can work in another tenant.")
 
 // guardTarget refuses a change to a platform administrator unless the actor is one too.
 func guardTarget(ctx context.Context, q interface {
@@ -337,7 +354,12 @@ func guardTarget(ctx context.Context, q interface {
 		return nil
 	}
 	var protected bool
-	err := q.QueryRow(ctx, `SELECT platform_admin FROM users WHERE id = $1 AND tenant_id = $2`, id, admin.TenantID).Scan(&protected)
+	// An account that can also work in another tenant is protected too: resetting it would hand
+	// that other tenant's access to someone who has none there.
+	err := q.QueryRow(ctx, `
+		SELECT u.platform_admin OR EXISTS (
+			SELECT 1 FROM user_tenant_access x WHERE x.user_id = u.id AND x.tenant_id <> u.tenant_id)
+		FROM users u WHERE u.id = $1 AND u.tenant_id = $2`, id, admin.TenantID).Scan(&protected)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrUserNotFound
 	}
@@ -398,7 +420,17 @@ func (s *Service) UpdateUser(ctx context.Context, admin User, id, displayName, r
 			return err
 		}
 		if disabled {
+			// A disabled account's sessions and API tokens end, so they don't come back with it.
 			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, id); err != nil {
+				return err
+			}
+		}
+		if role == "admin" {
+			// Administrators always see every device, so a promoted user's device limit goes.
+			if _, err := tx.Exec(ctx, `UPDATE users SET scoped = false WHERE id = $1`, id); err != nil {
 				return err
 			}
 		}
@@ -494,6 +526,9 @@ func (s *Service) ResetPassword(ctx context.Context, admin User, id, password, i
 		// A reset usually means the account was lost or taken, so its API tokens go too, rather than
 		// coming back once the new password is set.
 		if _, err := tx.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM two_factor_tickets WHERE user_id = $1`, id); err != nil {
 			return err
 		}
 		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "user.password_reset", username, ip, nil)

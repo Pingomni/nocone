@@ -280,7 +280,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 			x.role IS NULL AND u.scoped,
 			`+scopeColumns+`, s.last_seen_at,
 			CASE WHEN x.role IS NULL THEN COALESCE(u.custom_role_id::text, '') ELSE '' END, u.platform_admin, COALESCE(NULLIF(t.organization, ''), t.name),
-			t.require_two_factor AND u.totp_secret IS NULL AND u.oidc_subject IS NULL AND NOT u.scim_managed
+			t.require_two_factor AND u.totp_secret IS NULL AND `+passwordSignIn+`
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		LEFT JOIN user_tenant_access x ON x.user_id = u.id AND x.tenant_id = s.tenant_id AND x.tenant_id <> u.tenant_id
 		JOIN tenants t ON t.id = COALESCE(x.tenant_id, u.tenant_id)
