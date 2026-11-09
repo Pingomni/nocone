@@ -132,3 +132,16 @@ func AsSystem(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) er
 		return fn(tx)
 	})
 }
+
+// InternalTargets returns a lookup of whether a tenant may reach this server's own addresses and,
+// on a hosted server, the provider's network. The tenants table has no row security.
+func InternalTargets(pool *pgxpool.Pool) func(ctx context.Context, tenantID string) (bool, error) {
+	return func(ctx context.Context, tenantID string) (bool, error) {
+		var allowed bool
+		err := pool.QueryRow(ctx, `SELECT internal_targets FROM tenants WHERE id = $1`, tenantID).Scan(&allowed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return allowed, err
+	}
+}

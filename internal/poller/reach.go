@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"errors"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"net"
 	"strconv"
 	"syscall"
@@ -17,6 +18,10 @@ var tcpProbePorts = []int{22, 80, 443, 23, 8291}
 // Probe reports whether a host answers at all, and how fast. ICMP is preferred. Without the
 // privilege for it, a TCP connection attempt also proves the host is alive, even when refused.
 func Probe(ctx context.Context, host string) (bool, time.Duration) {
+	host, err := netguard.Target(ctx, host)
+	if err != nil {
+		return false, 0
+	}
 	if up, rtt, ok := probeICMP(ctx, host); ok {
 		return up, rtt
 	}
@@ -86,6 +91,10 @@ type PingResult struct {
 
 // Ping sends a short burst, to measure loss and steadiness as well as whether the host answers.
 func Ping(ctx context.Context, host string) PingResult {
+	host, err := netguard.Target(ctx, host)
+	if err != nil {
+		return PingResult{Measured: true, Loss: 100}
+	}
 	for _, privileged := range []bool{false, true} {
 		pinger, err := probing.NewPinger(host)
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -114,4 +115,115 @@ func HTTPClient(timeout time.Duration, followRedirects bool) *http.Client {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
 	return client
+}
+
+// Device paths (polling, discovery, subnet scans, gNMI, traceroute) dial what a tenant typed.
+// They carry the tenant in the context, and are held to the same rules as channels and checks,
+// unless the platform administrator has let that tenant reach internal addresses (the operator's
+// own tenant, which monitors this server and its network). A context without a tenant, such as a
+// remote collector's own polling, isn't checked.
+
+type tenantKey struct{}
+
+// ForTenant marks the work done with ctx as done for a tenant.
+func ForTenant(ctx context.Context, tenantID string) context.Context {
+	return context.WithValue(ctx, tenantKey{}, tenantID)
+}
+
+// InternalLookup reports whether a tenant may reach internal addresses.
+type InternalLookup func(ctx context.Context, tenantID string) (bool, error)
+
+var (
+	lookupMu  sync.RWMutex
+	lookup    InternalLookup
+	cache     = map[string]cached{}
+	cacheTime = 30 * time.Second
+)
+
+type cached struct {
+	internal bool
+	at       time.Time
+}
+
+// SetInternalLookup installs the function that reads a tenant's setting. Without one, every
+// tenant is held to the rules.
+func SetInternalLookup(f InternalLookup) {
+	lookupMu.Lock()
+	defer lookupMu.Unlock()
+	lookup, cache = f, map[string]cached{}
+}
+
+// Forget drops a tenant's cached setting after it changes.
+func Forget(tenantID string) {
+	lookupMu.Lock()
+	defer lookupMu.Unlock()
+	delete(cache, tenantID)
+}
+
+func internal(ctx context.Context, tenantID string) (bool, error) {
+	lookupMu.RLock()
+	c, ok := cache[tenantID]
+	f := lookup
+	lookupMu.RUnlock()
+	if ok && time.Since(c.at) < cacheTime {
+		return c.internal, nil
+	}
+	if f == nil {
+		return false, nil
+	}
+	allowed, err := f(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	lookupMu.Lock()
+	cache[tenantID] = cached{allowed, time.Now()}
+	lookupMu.Unlock()
+	return allowed, nil
+}
+
+// Target checks a host a tenant wants reached, and returns the address to dial: the checked IP
+// for a name, so that a second lookup can't answer differently. Without a tenant in ctx, or for a
+// tenant allowed internal addresses, the host comes back as it is.
+func Target(ctx context.Context, host string) (string, error) {
+	tenantID, _ := ctx.Value(tenantKey{}).(string)
+	if tenantID == "" {
+		return host, nil
+	}
+	allowed, err := internal(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if allowed {
+		return host, nil
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return host, Check(addr)
+	}
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return "", err
+	}
+	for _, addr := range addrs {
+		if err := Check(addr); err != nil {
+			return "", err
+		}
+	}
+	if len(addrs) == 0 {
+		return "", errors.New("no address for " + host)
+	}
+	return addrs[0].Unmap().String(), nil
+}
+
+// TargetDialer dials a tenant's target through Target, for clients that take a dial function.
+func TargetDialer(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	ip, err := Target(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, network, net.JoinHostPort(ip, port))
 }

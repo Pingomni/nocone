@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/netguard"
 )
 
 // A tenant administrator who shares a tenant with an installation administrator must not be able
@@ -32,6 +34,9 @@ func TestTenantAdminCantTakeOverPlatformAdmin(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = false WHERE username = 'peer-admin'`); err != nil {
+		t.Fatal(err)
+	}
 	peer := signIn(t, srv.URL, "peer-admin", "correct horse battery")
 	target := userID(t, pool, "admin")
 	attempts := []struct{ method, path, body string }{
@@ -43,7 +48,7 @@ func TestTenantAdminCantTakeOverPlatformAdmin(t *testing.T) {
 		{http.MethodPut, "/users/" + target + "/custom-role", `{"role_id":""}`},
 	}
 	for _, a := range attempts {
-		if status, body := call(t, a.method, base+a.path, a.body, peer); status < 400 {
+		if status, body := call(t, a.method, base+a.path, a.body, peer); status < 400 || !strings.Contains(body, "installation administrator") {
 			t.Errorf("%s %s: %d %s", a.method, a.path, status, body)
 		}
 	}
@@ -101,5 +106,74 @@ func TestLargeBodyRoutesAreLimited(t *testing.T) {
 	}
 	if status, _ := call(t, http.MethodPost, srv.URL+"/api/v1/dashboards", big, admin); status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("dashboard: %d", status)
+	}
+}
+
+// Alert rules cover the whole tenant, so a user limited to some devices can read them but not
+// change them, like maintenance windows and checks.
+func TestScopedUsersCantChangeAlertRules(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	base := srv.URL + "/api/v1"
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	if status, body := call(t, http.MethodPost, base+"/users", `{"username":"scoped-op","role":"operator","password":"correct horse battery"}`, admin); status != http.StatusCreated {
+		t.Fatalf("create %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodPut, base+"/users/"+userID(t, pool, "scoped-op")+"/scope", `{"scoped":true,"access":[]}`, admin); status != http.StatusNoContent {
+		t.Fatalf("scope %d %s", status, body)
+	}
+	if _, err := pool.Exec(context.Background(), `UPDATE users SET must_change_password = false WHERE username = 'scoped-op'`); err != nil {
+		t.Fatal(err)
+	}
+	op := signIn(t, srv.URL, "scoped-op", "correct horse battery")
+	status, body := call(t, http.MethodGet, base+"/alert-rules", "", op)
+	if status != http.StatusOK {
+		t.Fatalf("read rules %d %s", status, body)
+	}
+	var rule string
+	if i := strings.Index(body, `"id":"`); i >= 0 {
+		rule = body[i+6 : i+6+36]
+	} else {
+		t.Fatalf("no rule to try: %s", body)
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, "/alert-rules", `{"name":"x","kind":"device_down","severity":"warning","enabled":true}`},
+		{http.MethodPatch, "/alert-rules/" + rule, `{"enabled":false}`},
+		{http.MethodDelete, "/alert-rules/" + rule, ""},
+	} {
+		if status, body := call(t, c.method, base+c.path, c.body, op); status != http.StatusForbidden {
+			t.Errorf("%s %s: %d %s", c.method, c.path, status, body)
+		}
+	}
+}
+
+// A tenant that isn't allowed internal addresses can't add a device on this server's loopback,
+// even with the reachability test skipped. The operator's own tenant still can.
+func TestDevicesHonourTheTenantsAddressPolicy(t *testing.T) {
+	var pool *pgxpool.Pool
+	srv := testServerWith(t, func(_ *Server, p *pgxpool.Pool) { pool = p })
+	ctx := context.Background()
+	defer netguard.SetAllowLoopback(false)()
+	netguard.SetInternalLookup(db.InternalTargets(pool))
+	defer netguard.SetInternalLookup(nil)
+	var tenant string
+	if err := pool.QueryRow(ctx, `UPDATE tenants SET internal_targets = false WHERE id = (SELECT tenant_id FROM users WHERE username = 'admin') RETURNING id::text`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	netguard.Forget(tenant)
+	admin := signIn(t, srv.URL, "admin", "correct horse battery")
+	add := `{"host":"127.0.0.1","force":true,"snmp":{"version":"2c","community":"c"}}`
+	if status, body := call(t, http.MethodPost, srv.URL+"/api/v1/devices", add, admin); status != http.StatusBadRequest {
+		t.Fatalf("a customer tenant added a loopback device: %d %s", status, body)
+	}
+	if status, body := call(t, http.MethodPost, srv.URL+"/api/v1/discovery", `{"target":"127.0.0.1/32","credentials":[{"version":"2c","community":"public"}]}`, admin); status >= 300 && status != http.StatusBadRequest {
+		t.Fatalf("discovery %d %s", status, body)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET internal_targets = true WHERE id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	netguard.Forget(tenant)
+	if status, body := call(t, http.MethodPost, srv.URL+"/api/v1/devices", add, admin); status != http.StatusCreated {
+		t.Fatalf("the operator's tenant couldn't add a loopback device: %d %s", status, body)
 	}
 }

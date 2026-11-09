@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -305,6 +306,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			}
 			user.HomeTenantID = user.TenantID // a token always works in its own tenant
 			ctx := db.WithDeviceScope(context.WithValue(r.Context(), userKey, user), user.DeviceScope())
+			ctx = netguard.ForTenant(ctx, user.TenantID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
@@ -347,6 +349,8 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), userKey, user)
 		ctx = context.WithValue(ctx, tokenKey, cookie.Value)
 		ctx = db.WithDeviceScope(ctx, user.DeviceScope())
+		// Anything this request dials for a device is held to the tenant's address policy.
+		ctx = netguard.ForTenant(ctx, user.TenantID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

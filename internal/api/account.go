@@ -36,6 +36,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/suspend", s.handleSuspendTenant(true))
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/resume", s.handleSuspendTenant(false))
 		r.With(validParam("tenantID")).Post("/platform/tenants/{tenantID}/delete", s.handleDeleteTenant)
+		r.With(validParam("tenantID")).Put("/platform/tenants/{tenantID}/internal-targets", s.handleInternalTargets)
 		r.Get("/platform/tenant-access", s.handleTenantGrants)
 		r.Post("/platform/tenant-access", s.handleGrantTenant)
 		r.With(validUserID, validParam("tenantID")).Delete("/platform/tenant-access/{userID}/{tenantID}", s.handleRevokeTenant)

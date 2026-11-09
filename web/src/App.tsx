@@ -73,6 +73,8 @@ export default function App() {
   const canWrite = me.data.role !== 'viewer'
   const can = (permission: string) => canWrite || !!me.data?.permissions?.includes(permission)
   const canManage = can('devices.manage')
+  // Rules cover the whole tenant, so users limited to some devices only read them.
+  const canRules = can('alerts.rules') && !me.data.scoped
   const isAdmin = me.data.role === 'admin'
   if (me.data.must_change_password) return <ForcePasswordChange user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
   if (me.data.two_factor_setup_required) return <ForceTwoFactor user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
@@ -110,8 +112,8 @@ export default function App() {
         <Route path="/bills/new" element={canManage ? <><Bills canWrite={canManage} /><BillForm /></> : <Navigate to="/bills" replace />} />
         <Route path="/bills/:id/edit" element={canManage ? <><BillDetail canWrite={canManage} /><BillForm /></> : <Navigate to="/bills" replace />} />
         <Route path="/bills/:id" element={<BillDetail canWrite={canManage} />} />
-        <Route path="/alerts/rules" element={<AlertRules canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
-        <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
+        <Route path="/alerts/rules" element={<AlertRules canWrite={canRules} isAdmin={isAdmin} />} />
+        <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={canRules} isAdmin={isAdmin} />} />
         <Route path="/alerts/log" element={<AlertLogPage isAdmin={isAdmin} />} />
         <Route path="/ipam" element={<IpamSubnets canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/subnets/:id" element={<IpamSubnetPage canWrite={can('ipam.manage')} />} />
@@ -132,9 +134,9 @@ export default function App() {
         <Route path="/paths/:id" element={<PathDetail canWrite={can('traces.manage')} />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
-        <Route path="/alerts/checkers/new" element={can('alerts.rules') ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id/edit" element={can('alerts.rules') ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={can('alerts.rules')} isAdmin={isAdmin} />} />
+        <Route path="/alerts/checkers/new" element={canRules ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id/edit" element={canRules ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={canRules} isAdmin={isAdmin} />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />
         {/* Older addresses keep working. */}

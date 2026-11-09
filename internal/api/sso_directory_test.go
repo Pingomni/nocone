@@ -628,6 +628,29 @@ func TestSCIMGroupsGiveDeviceAccessAndFailClosed(t *testing.T) {
 		t.Fatalf("as a member: %v", v)
 	}
 
+	// Access given by the group goes when the member leaves, even if the device group was renamed
+	// since: the grant remembers the group that gave it, not the name.
+	rename := func(name string) {
+		t.Helper()
+		if status, body := call(t, http.MethodPut, base+"/groups/"+groups[0].ID, `{"name":"`+name+`","devices":["`+inGroup+`"]}`, session); status >= 300 {
+			t.Fatalf("rename %d %s", status, body)
+		}
+	}
+	rename("Branch renamed")
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"Remove","path":"members","value":[{"value":"`+grace+`"}]}]}`); status != http.StatusOK {
+		t.Fatalf("remove after rename %d", status)
+	}
+	if v := visible(); v["in"] || v["out"] {
+		t.Fatalf("access outlived leaving a renamed group: %v", v)
+	}
+	rename("Branch")
+	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"Add","path":"members","value":[{"value":"`+grace+`"}]}]}`); status != http.StatusOK {
+		t.Fatalf("add again %d", status)
+	}
+	if v := visible(); !v["in"] || v["out"] {
+		t.Fatalf("as a member again: %v", v)
+	}
+
 	// Leaving by Entra's form, then rejoining, then leaving by Okta's: access goes, and the limit stays.
 	if status, _ := c.do(http.MethodPatch, "/Groups/"+id, `{"Operations":[{"op":"Remove","path":"members","value":[{"value":"`+grace+`"}]}]}`); status != http.StatusOK {
 		t.Fatalf("remove %d", status)

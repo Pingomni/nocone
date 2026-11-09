@@ -22,10 +22,12 @@ func (s *Server) alertRoutes(r chi.Router) {
 	r.Get("/alert-rules/catalog", s.handleCheckerCatalog)
 	r.Post("/alert-rules/test", s.handleTestChecker)
 	r.With(validParam("ruleID")).Get("/alert-rules/{ruleID}/entries", s.handleCheckerEntries)
-	r.With(requirePermission(auth.PermAlertRules)).Post("/alert-rules", s.handleCreateRule)
+	// Rules cover every device in the tenant, so a user limited to some devices can't change them,
+	// like maintenance windows and checks.
+	r.With(requirePermission(auth.PermAlertRules), requireUnscoped).Post("/alert-rules", s.handleCreateRule)
 	r.Post("/alert-rules/preview", s.handlePreviewRule)
-	r.With(requirePermission(auth.PermAlertRules), validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
-	r.With(requirePermission(auth.PermAlertRules), validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
+	r.With(requirePermission(auth.PermAlertRules), requireUnscoped, validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
+	r.With(requirePermission(auth.PermAlertRules), requireUnscoped, validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
 	r.Group(func(r chi.Router) {
 		r.Use(requireAdmin) // channels hold credentials and make outbound requests
 		r.Get("/channels", s.handleListChannels)

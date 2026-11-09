@@ -100,6 +100,10 @@ export function Tenants() {
     onSuccess: (_d, v) => { setSuspending(null); setOpen(null); setNotice(v.suspend ? `${v.tenant.name} is suspended.` : `${v.tenant.name} is active again.`); refresh() },
     onError: () => setSuspending(null),
   })
+  const setInternal = useMutation({
+    mutationFn: ({ tenant, allowed }: { tenant: TenantInfo; allowed: boolean }) => api.put(`/platform/tenants/${tenant.id}/internal-targets`, { allowed }),
+    onSuccess: (_d, v) => { setOpen({ ...v.tenant, internal_targets: v.allowed }); refresh() },
+  })
   const remove = useMutation({
     mutationFn: (tenant: TenantInfo) => api.post<{ metrics_deleted: boolean }>(`/platform/tenants/${tenant.id}/delete`, { name: typed }),
     onSuccess: (res, tenant) => {
@@ -130,7 +134,7 @@ export function Tenants() {
             <li key={t.id} className={t.suspended_at ? 'slist-row off' : 'slist-row'} onClick={() => setOpen(t)}>
               <div><span className="slist-name">{t.name}</span><span className="slist-sub">Since {new Date(t.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></div>
               <div className="slist-facts">{count(t.users)} {t.users === 1 ? 'user' : 'users'}, {count(t.devices)} {t.devices === 1 ? 'device' : 'devices'}</div>
-              <div className="slist-flags">{t.suspended_at && <span className="flag off">Suspended</span>}</div>
+              <div className="slist-flags">{t.suspended_at && <span className="flag off">Suspended</span>}{t.internal_targets && <span className="flag warn">Reaches this server's network</span>}</div>
               <div className="slist-side"><button type="button" className="btn small" onClick={e => { e.stopPropagation(); setOpen(t) }}>Open</button></div>
             </li>
           ))}
@@ -173,6 +177,12 @@ export function Tenants() {
               <div><dt>Devices</dt><dd>{count(open.devices)}</dd></div>
               <div><dt>Since</dt><dd>{new Date(open.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</dd></div>
             </dl>
+            {setInternal.isError && <div className="flash" role="alert">{setInternal.error.message}</div>}
+            <label className="check">
+              <input type="checkbox" checked={open.internal_targets} disabled={setInternal.isPending} onChange={e => setInternal.mutate({ tenant: open, allowed: e.target.checked })} />
+              Can monitor this server and its private network
+            </label>
+            <p className="hint" style={{ margin: 0 }}>For your own tenant only. Its devices, scans, gNMI and traceroutes may then reach this server's loopback addresses and its private network. A customer's tenant should never have this.</p>
             <DrawerDanger>
               {open.suspended_at ? (
                 <>

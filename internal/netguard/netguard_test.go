@@ -52,3 +52,24 @@ func TestClientRefusesLoopbackAtConnectTime(t *testing.T) {
 	}
 	res.Body.Close()
 }
+
+func TestTargetFollowsTheTenant(t *testing.T) {
+	defer SetAllowLoopback(false)()
+	SetInternalLookup(func(_ context.Context, tenant string) (bool, error) { return tenant == "operator", nil })
+	defer SetInternalLookup(nil)
+	if host, err := Target(context.Background(), "127.0.0.1"); err != nil || host != "127.0.0.1" {
+		t.Fatalf("no tenant: %q %v", host, err)
+	}
+	if _, err := Target(ForTenant(context.Background(), "customer"), "127.0.0.1"); err == nil {
+		t.Fatal("a customer reached loopback")
+	}
+	if _, err := Target(ForTenant(context.Background(), "customer"), "localhost"); err == nil {
+		t.Fatal("a customer reached loopback by name")
+	}
+	if _, err := Target(ForTenant(context.Background(), "operator"), "127.0.0.1"); err != nil {
+		t.Fatalf("the operator's tenant: %v", err)
+	}
+	if host, err := Target(ForTenant(context.Background(), "customer"), "192.0.2.1"); err != nil || host != "192.0.2.1" {
+		t.Fatalf("public address: %q %v", host, err)
+	}
+}

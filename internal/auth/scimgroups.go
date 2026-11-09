@@ -95,7 +95,7 @@ func (s *Service) CreateProvisionedGroup(ctx context.Context, admin User, ip, na
 		if err != nil {
 			return err
 		}
-		if err := setGroupMembers(ctx, tx, admin.TenantID, id, name, name, members); err != nil {
+		if err := setGroupMembers(ctx, tx, admin.TenantID, id, name, members); err != nil {
 			return err
 		}
 		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "scim.group_create", name, ip, map[string]any{"members": len(members)})
@@ -128,7 +128,7 @@ func (s *Service) UpdateProvisionedGroup(ctx context.Context, admin User, ip, id
 		if err != nil {
 			return err
 		}
-		if err := setGroupMembers(ctx, tx, admin.TenantID, id, oldName, name, members); err != nil {
+		if err := setGroupMembers(ctx, tx, admin.TenantID, id, name, members); err != nil {
 			return err
 		}
 		return Audit(ctx, tx, admin.TenantID, admin.ID, admin.Username, "scim.group_update", name, ip, map[string]any{"members": len(members)})
@@ -150,7 +150,7 @@ func (s *Service) DeleteProvisionedGroup(ctx context.Context, admin User, ip, id
 		if err != nil {
 			return err
 		}
-		if err := setGroupMembers(ctx, tx, admin.TenantID, id, name, name, nil); err != nil {
+		if err := setGroupMembers(ctx, tx, admin.TenantID, id, name, nil); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM scim_groups WHERE id = $1`, id); err != nil {
@@ -162,7 +162,7 @@ func (s *Service) DeleteProvisionedGroup(ctx context.Context, admin User, ip, id
 
 // setGroupMembers makes the membership match, and moves device group access to follow it. Only
 // accounts SCIM manages can be members. The users table has no row security, so it filters by tenant.
-func setGroupMembers(ctx context.Context, tx pgx.Tx, tenantID, groupID, oldName, newName string, members []string) error {
+func setGroupMembers(ctx context.Context, tx pgx.Tx, tenantID, groupID, newName string, members []string) error {
 	wanted := map[string]bool{}
 	for _, id := range members {
 		wanted[id] = true
@@ -179,15 +179,10 @@ func setGroupMembers(ctx context.Context, tx pgx.Tx, tenantID, groupID, oldName,
 	if valid != len(ids) {
 		return FormError("A member isn't a user provisioned through SCIM.")
 	}
-	current, err := groupMemberIDs(ctx, tx, groupID)
-	if err != nil {
-		return err
-	}
-	// A renamed group may stop matching one device group and start matching another, so old access
-	// goes first, for everyone, and new access follows.
-	if _, err := tx.Exec(ctx, `
-		DELETE FROM user_group_access WHERE user_id = ANY($1::uuid[])
-		AND group_id IN (SELECT id FROM device_groups WHERE tenant_id = $2 AND name = $3)`, current, tenantID, oldName); err != nil {
+	// Access this group gave goes first, for everyone, and new access follows. Each grant records
+	// the group that gave it, so this removes exactly that, even if the device group was renamed
+	// since, and never access an administrator gave by hand.
+	if _, err := tx.Exec(ctx, `DELETE FROM user_group_access WHERE scim_group_id = $1`, groupID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM scim_group_members WHERE group_id = $1`, groupID); err != nil {
@@ -200,7 +195,7 @@ func setGroupMembers(ctx context.Context, tx pgx.Tx, tenantID, groupID, oldName,
 		return err
 	}
 	var deviceGroup string
-	err = tx.QueryRow(ctx, `SELECT id::text FROM device_groups WHERE tenant_id = $1 AND name = $2`, tenantID, newName).Scan(&deviceGroup)
+	err := tx.QueryRow(ctx, `SELECT id::text FROM device_groups WHERE tenant_id = $1 AND name = $2`, tenantID, newName).Scan(&deviceGroup)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // Kept for the provider, but it means nothing here until a device group has this name.
 	}
@@ -210,7 +205,7 @@ func setGroupMembers(ctx context.Context, tx pgx.Tx, tenantID, groupID, oldName,
 	if _, err := tx.Exec(ctx, `UPDATE users SET scoped = true, updated_at = now() WHERE tenant_id = $1 AND scim_managed AND id = ANY($2::uuid[])`, tenantID, ids); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO user_group_access (user_id, group_id) SELECT unnest($1::uuid[]), $2 ON CONFLICT DO NOTHING`, ids, deviceGroup)
+	_, err = tx.Exec(ctx, `INSERT INTO user_group_access (user_id, group_id, scim_group_id) SELECT unnest($1::uuid[]), $2, $3 ON CONFLICT DO NOTHING`, ids, deviceGroup, groupID)
 	return err
 }
 

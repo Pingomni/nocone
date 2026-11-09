@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -299,7 +300,8 @@ func (s *Store) StartScan(ctx context.Context, tenantID, id string) (netip.Prefi
 // RunScan probes each address in a claimed subnet, and records those that answer. An address that
 // doesn't answer is left as it is, because plenty of hosts simply ignore pings.
 func (s *Store) RunScan(ctx context.Context, tenantID, id string, prefix netip.Prefix, probe Prober) error {
-	ctx, cancel := context.WithTimeout(ctx, scanDeadline)
+	// The tenant's own addresses only: not this server's or, on a hosted server, the provider's.
+	ctx, cancel := context.WithTimeout(netguard.ForTenant(ctx, tenantID), scanDeadline)
 	defer cancel()
 	first, last := usableRange(prefix)
 	jobs := make(chan netip.Addr)

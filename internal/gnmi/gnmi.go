@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"hash/fnv"
 	"io"
 	"log/slog"
@@ -328,7 +329,11 @@ func (c *Collector) Stream(ctx context.Context, t Target) error {
 		}
 		subscriptions = append(subscriptions, &pb.Subscription{Path: path, Mode: pb.SubscriptionMode_SAMPLE, SampleInterval: uint64(sampleEvery.Nanoseconds())})
 	}
-	conn, err := grpc.NewClient(t.Address, c.dial(t.Address)...)
+	// The address is the tenant's, so it's held to the tenant's address policy.
+	options := append(c.dial(t.Address), grpc.WithContextDialer(func(dctx context.Context, addr string) (net.Conn, error) {
+		return netguard.TargetDialer(netguard.ForTenant(dctx, t.TenantID), "tcp", addr)
+	}))
+	conn, err := grpc.NewClient(t.Address, options...)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}

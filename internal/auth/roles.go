@@ -226,6 +226,9 @@ type TenantInfo struct {
 	CreatedAt time.Time `json:"created_at"`
 	// SuspendedAt is set while the tenant can't sign in and nothing runs for it.
 	SuspendedAt *time.Time `json:"suspended_at"`
+	// InternalTargets lets the tenant's devices, scans, gNMI targets and traceroutes reach this
+	// server's own addresses and, on a hosted server, the provider's network.
+	InternalTargets bool `json:"internal_targets"`
 }
 
 // ListTenants returns every tenant. Callers must have checked that the user is a platform administrator.
@@ -233,7 +236,7 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantInfo, error) {
 	out := []TenantInfo{}
 	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT t.id::text, t.name, (SELECT count(*) FROM users u WHERE u.tenant_id = t.id), (SELECT count(*) FROM devices d WHERE d.tenant_id = t.id), t.created_at, t.suspended_at
+			SELECT t.id::text, t.name, (SELECT count(*) FROM users u WHERE u.tenant_id = t.id), (SELECT count(*) FROM devices d WHERE d.tenant_id = t.id), t.created_at, t.suspended_at, t.internal_targets
 			FROM tenants t ORDER BY t.name`)
 		if err != nil {
 			return err
@@ -241,7 +244,7 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantInfo, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var t TenantInfo
-			if err := rows.Scan(&t.ID, &t.Name, &t.Users, &t.Devices, &t.CreatedAt, &t.SuspendedAt); err != nil {
+			if err := rows.Scan(&t.ID, &t.Name, &t.Users, &t.Devices, &t.CreatedAt, &t.SuspendedAt, &t.InternalTargets); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -311,7 +314,7 @@ func (s *Service) CreateTenant(ctx context.Context, actor User, ip, name, userna
 // SetTenantSuspended stops or restarts a tenant. Suspending ends its sessions; its data is kept. An
 // administrator can't do this to their own tenant, which could lock everyone out of this page.
 func (s *Service) SetTenantSuspended(ctx context.Context, actor User, ip, tenantID string, suspend bool) error {
-	if tenantID == actor.TenantID {
+	if tenantID == actor.HomeTenantID || tenantID == actor.TenantID {
 		return FormError("You can't suspend your own tenant.")
 	}
 	var name string
@@ -337,8 +340,28 @@ func (s *Service) SetTenantSuspended(ctx context.Context, actor User, ip, tenant
 	if suspend {
 		action = "tenant.suspend"
 	}
-	return db.InTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
-		return Audit(ctx, tx, actor.TenantID, actor.ID, actor.Username, action, name, ip, nil)
+	return db.InTenant(ctx, s.pool, actor.HomeTenantID, func(tx pgx.Tx) error {
+		return Audit(ctx, tx, actor.HomeTenantID, actor.ID, actor.Username, action, name, ip, nil)
+	})
+}
+
+// SetInternalTargets lets a tenant reach internal addresses, or stops it. Only a platform
+// administrator calls it: the operator's own tenant needs it to monitor this server and its
+// network, and a customer must not have it.
+func (s *Service) SetInternalTargets(ctx context.Context, actor User, ip, tenantID string, allowed bool) error {
+	var name string
+	err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE tenants SET internal_targets = $2 WHERE id = $1 RETURNING name`, tenantID, allowed).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return FormError("That tenant no longer exists.")
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return db.InTenant(ctx, s.pool, actor.HomeTenantID, func(tx pgx.Tx) error {
+		return Audit(ctx, tx, actor.HomeTenantID, actor.ID, actor.Username, "tenant.internal_targets", name, ip, map[string]any{"allowed": allowed})
 	})
 }
 
@@ -346,7 +369,7 @@ func (s *Service) SetTenantSuspended(ctx context.Context, actor User, ip, tenant
 // repeated exactly, so that a slip can't delete the wrong one. Its audit records stay, without a
 // tenant, and the deletion is recorded in the administrator's own tenant.
 func (s *Service) DeleteTenant(ctx context.Context, actor User, ip, tenantID, confirmName string) error {
-	if tenantID == actor.TenantID {
+	if tenantID == actor.HomeTenantID || tenantID == actor.TenantID {
 		return FormError("You can't delete your own tenant.")
 	}
 	var name string
@@ -375,8 +398,8 @@ func (s *Service) DeleteTenant(ctx context.Context, actor User, ip, tenantID, co
 	if err != nil {
 		return err
 	}
-	return db.InTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
-		return Audit(ctx, tx, actor.TenantID, actor.ID, actor.Username, "tenant.delete", name, ip, map[string]any{"devices": devices})
+	return db.InTenant(ctx, s.pool, actor.HomeTenantID, func(tx pgx.Tx) error {
+		return Audit(ctx, tx, actor.HomeTenantID, actor.ID, actor.Username, "tenant.delete", name, ip, map[string]any{"devices": devices})
 	})
 }
 

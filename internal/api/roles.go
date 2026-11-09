@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -125,6 +126,24 @@ func (s *Server) handleSuspendTenant(suspend bool) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// handleInternalTargets lets a tenant's devices reach this server's own and the provider's
+// addresses, or stops it.
+func (s *Server) handleInternalTargets(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Allowed bool `json:"allowed"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	id := chi.URLParam(r, "tenantID")
+	if err := s.auth.SetInternalTargets(r.Context(), userFrom(r.Context()), clientOf(r).IP, id, req.Allowed); err != nil {
+		accountError(w, "set internal targets", err)
+		return
+	}
+	netguard.Forget(id)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request) {

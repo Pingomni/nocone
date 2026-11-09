@@ -380,6 +380,7 @@ export interface TenantInfo {
   devices: number
   created_at: string
   suspended_at: string | null
+  internal_targets: boolean
 }
 
 export interface AuditEntry {

@@ -3,6 +3,7 @@ package ipam
 import (
 	"context"
 	"errors"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"net"
 	"net/netip"
 	"regexp"
@@ -50,9 +51,9 @@ func ResolverFor(server string) (Resolver, error) {
 	} else if len(server) > maxHostnameLen || !hostnamePattern.MatchString(server) {
 		return nil, auth.FormError("Enter the DNS server as an IP address or name.")
 	}
+	// The server is the tenant's choice, so it's held to the tenant's address policy.
 	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, network, net.JoinHostPort(server, "53"))
+		return netguard.TargetDialer(ctx, network, net.JoinHostPort(server, "53"))
 	}}, nil
 }
 
@@ -255,6 +256,7 @@ func (s *Store) CheckDNS(ctx context.Context, tenantID, subnetID, addressID stri
 		addr netip.Addr
 	}
 	var rows []row
+	ctx = netguard.ForTenant(ctx, tenantID)
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		list, err := tx.Query(ctx, `SELECT id::text, host(address) FROM ipam_addresses
 			WHERE ($1 = '' OR subnet_id = NULLIF($1, '')::uuid) AND ($2 = '' OR id = NULLIF($2, '')::uuid)

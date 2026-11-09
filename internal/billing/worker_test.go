@@ -314,7 +314,8 @@ func TestWorkerAgainstTheRealMetricStore(t *testing.T) {
 	client := metrics.New(url)
 	now := time.Now()
 	began := now.Add(-3 * time.Hour).Truncate(sampleStep)
-	f.exec(t, `UPDATE bills SET created_at = $1, billing_day = $2 WHERE id = $3`, began, now.UTC().Day(), id)
+	// The period starts on the day the samples do, so the test also holds just after midnight.
+	f.exec(t, `UPDATE bills SET created_at = $1, billing_day = $2 WHERE id = $3`, began, began.UTC().Day(), id)
 	labels := map[string]string{"tenant": f.user.TenantID, "device": f.device, "port": f.port}
 	var samples []metrics.Sample
 	for at := began.Add(-10 * time.Minute); at.Before(now); at = at.Add(time.Minute) {

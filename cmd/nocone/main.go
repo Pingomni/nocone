@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net"
 	"net/http"
@@ -176,6 +177,7 @@ func runServer(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
+	netguard.SetInternalLookup(db.InternalTargets(pool))
 	box, err := secret.New(cfg.SecretKey)
 	if err != nil {
 		return err

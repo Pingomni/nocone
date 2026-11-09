@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"math"
 	"slices"
@@ -221,6 +222,7 @@ func (p *Poller) LoadJob(ctx context.Context, deviceID string) (Job, error) {
 
 // Poll collects one device and stores the results.
 func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
+	ctx = netguard.ForTenant(ctx, job.TenantID)
 	ctx, span := tracing.Start(ctx, "poll", attribute.String("device.id", job.ID))
 	defer func() { tracing.End(span, err) }()
 	plain, err := p.box.Open(job.Sealed, job.ID)

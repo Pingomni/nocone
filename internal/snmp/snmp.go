@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"math/big"
 	"strings"
 	"time"
@@ -126,8 +127,13 @@ func Dial(ctx context.Context, host string, port int, creds Credentials, opts Op
 	if err := creds.Validate(); err != nil {
 		return nil, err
 	}
+	// A tenant can't point a device at this server's own services or the provider's network.
+	target, err := netguard.Target(ctx, host)
+	if err != nil {
+		return nil, err
+	}
 	g := &gosnmp.GoSNMP{
-		Target:         host,
+		Target:         target,
 		Port:           uint16(port),
 		Context:        ctx,
 		Timeout:        opts.Timeout,

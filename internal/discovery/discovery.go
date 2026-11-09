@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -230,7 +231,7 @@ func (s *Service) probeAndAdd(user auth.User, ip, host string, req Request, foun
 		if s.base.Err() != nil {
 			return false
 		}
-		ctx, cancel := context.WithTimeout(s.base, 5*time.Second)
+		ctx, cancel := context.WithTimeout(netguard.ForTenant(s.base, user.TenantID), 5*time.Second)
 		_, err := s.test(ctx, host, req.Port, creds)
 		cancel()
 		if err != nil {

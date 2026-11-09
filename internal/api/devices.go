@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -226,6 +227,9 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 	if !s.knownSite(w, r, req.CollectorSite) {
 		return
 	}
+	if !allowedTarget(w, r, req.Host, req.CollectorSite) {
+		return
+	}
 	// The server may have no route to a device at a remote site, so its collector proves it instead.
 	if !req.Force && req.CollectorSite == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -281,6 +285,9 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		if site != existing.CollectorSite && !s.knownSite(w, r, site) {
 			return
 		}
+	}
+	if req.Host != existing.Host && !allowedTarget(w, r, req.Host, site) {
+		return
 	}
 	if changed && !req.Force && site == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -1418,4 +1425,17 @@ func capitalize(s string) string {
 		return string(first-32) + s[1:]
 	}
 	return s
+}
+
+// allowedTarget refuses a device address the tenant may not reach from this server, saying why,
+// even when the reachability test is skipped. A device at a remote site is reached from there.
+func allowedTarget(w http.ResponseWriter, r *http.Request, host, site string) bool {
+	if site != "" {
+		return true
+	}
+	if _, err := netguard.Target(r.Context(), host); errors.Is(err, netguard.ErrBlocked) {
+		writeError(w, http.StatusBadRequest, "That address belongs to this server's own network. Ask the platform administrator if this tenant should monitor it.")
+		return false
+	}
+	return true
 }

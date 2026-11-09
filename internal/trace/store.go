@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -414,7 +415,19 @@ func (w *Worker) claim(ctx context.Context, limit int, now time.Time) ([]due, er
 	return out, err
 }
 
+// resolve finds the address to trace, held to the tenant's address policy when ctx has a tenant.
 func resolve(ctx context.Context, host string) (netip.Addr, error) {
+	addr, err := lookupTarget(ctx, host)
+	if err != nil {
+		return addr, err
+	}
+	if _, err := netguard.Target(ctx, addr.String()); err != nil {
+		return netip.Addr{}, err
+	}
+	return addr, nil
+}
+
+func lookupTarget(ctx context.Context, host string) (netip.Addr, error) {
 	if addr, err := netip.ParseAddr(host); err == nil {
 		return addr.Unmap(), nil
 	}
@@ -438,7 +451,7 @@ func resolve(ctx context.Context, host string) (netip.Addr, error) {
 
 // RunOne does one round for a path and saves it.
 func (w *Worker) RunOne(ctx context.Context, d due, now time.Time) error {
-	target, err := resolve(ctx, d.host)
+	target, err := resolve(netguard.ForTenant(ctx, d.tenant), d.host)
 	if err != nil {
 		return w.saveFailure(ctx, d, "The name "+d.host+" doesn't resolve.", now)
 	}

@@ -349,7 +349,7 @@ func CreateUser(ctx context.Context, pool *pgxpool.Pool, tenantName, username, d
 	var tenantID, userID string
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			INSERT INTO tenants (name) VALUES ($1)
+			INSERT INTO tenants (name, internal_targets) VALUES ($1, true)
 			ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id::text`, tenantName).Scan(&tenantID)
 		if err != nil {
 			return err
