@@ -136,7 +136,8 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 				($1, 'Hardware or routing problem', 'entity_state', NULL, 120, 'serious'),
 				($1, 'Service down', 'service_down', NULL, 60, 'serious'),
 				($1, 'Service restarted', 'service_restart', NULL, 0, 'warning'),
-				($1, 'Network loop', 'loop_detected', NULL, 0, 'critical')`, id)
+				($1, 'Network loop', 'loop_detected', NULL, 0, 'critical'),
+				($1, 'DDoS attack', 'ddos', NULL, 0, 'critical')`, id)
 			if err != nil {
 				return err
 			}
@@ -244,6 +245,12 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 			FROM problems p LEFT JOIN devices d ON d.id = p.device_id
 			WHERE p.state = 'open' AND p.closed_at IS NULL AND p.kind IN ('l2_loop', 'l2_loop_network', 'l3_loop', 'l3_loop_network', 'path_loop')
 			  AND (d.id IS NULL OR d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "ddos":
+		// The detector has already judged the traffic over a minute, so this fires at once and clears
+		// when the attack ends. An attack seen in flows belongs to the router that saw most of it.
+		query = `SELECT e.id::text, COALESCE(e.device_id::text, ''), e.summary
+			FROM ddos_events e LEFT JOIN devices d ON d.id = e.device_id
+			WHERE e.ended_at IS NULL AND (d.id IS NULL OR d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "syslog_match":
 		// The wait is the look-back here: the alert clears once no match has arrived for that long.
 		return logViolations(ctx, tx, `
@@ -287,7 +294,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		return nil, fmt.Errorf("unknown rule kind %q", r.kind)
 	}
 	args := []any{threshold, now}
-	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" || r.kind == "loop_detected" {
+	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" || r.kind == "loop_detected" || r.kind == "ddos" {
 		// These queries don't use the threshold, and Postgres can't infer an unused parameter's type.
 		query = "WITH unused AS (SELECT $1::double precision) " + query
 	}

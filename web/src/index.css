@@ -1869,3 +1869,17 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 .ws-bar > .ws-actions .btn{margin:0}
 .affects{display:inline-flex;align-items:center;gap:5px;color:var(--ink2)}
 .affects svg{color:var(--accent);flex:none}
+
+/* DDoS attacks */
+.ddos-limits{margin:0 0 14px;font-size:13px}
+.ddos-heading{font-size:15px;font-weight:600;margin:18px 0 10px}
+.ddos-empty{padding:12px 0;color:var(--muted)}
+.ddos-facts{margin-top:10px}
+.ddos-tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px 24px;margin-top:10px}
+.ddos-tops h3{font-size:12px;font-weight:500;color:var(--muted);margin:0 0 4px}
+.ddos-tops ol{margin:0;padding-left:20px;font-size:12.5px}
+.ddos-tops li span:first-child{margin-right:10px;overflow-wrap:anywhere}
+.ddos-help{margin-top:24px}
+.ddos-help h2{font-size:15px;font-weight:600;margin:0 0 6px}
+.ddos-help p{margin:6px 0;font-size:13.5px}
+.ddos-cmd{margin:8px 0;padding:10px 12px;background:var(--raise);border-radius:8px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}

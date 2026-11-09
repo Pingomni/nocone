@@ -11,7 +11,10 @@ import (
 type Record struct {
 	Src, Dst netip.Addr
 	Protocol uint8
+	SrcPort  uint16
 	DstPort  uint16
+	// TCPFlags are the flags seen over the flow, ORed together.
+	TCPFlags uint8
 	Bytes    uint64
 	Packets  uint64
 }
@@ -21,6 +24,8 @@ const (
 	fieldBytes    = 1
 	fieldPackets  = 2
 	fieldProtocol = 4
+	fieldTCPFlags = 6
+	fieldSrcPort  = 7
 	fieldSrcV4    = 8
 	fieldDstPort  = 11
 	fieldDstV4    = 12
@@ -100,7 +105,9 @@ func decodeV5(packet []byte) ([]Record, error) {
 			Dst:      netip.AddrFrom4([4]byte(r[4:8])),
 			Packets:  uint64(binary.BigEndian.Uint32(r[16:])) * sampling,
 			Bytes:    uint64(binary.BigEndian.Uint32(r[20:])) * sampling,
+			SrcPort:  binary.BigEndian.Uint16(r[32:]),
 			DstPort:  binary.BigEndian.Uint16(r[34:]),
+			TCPFlags: r[37],
 			Protocol: r[38],
 		})
 	}
@@ -271,6 +278,10 @@ func (d *Decoder) readData(set []byte, domain uint32, id uint16, out []Record, i
 				rec.Protocol = uint8(readUint(value))
 			case fieldDstPort:
 				rec.DstPort = uint16(readUint(value))
+			case fieldSrcPort:
+				rec.SrcPort = uint16(readUint(value))
+			case fieldTCPFlags:
+				rec.TCPFlags = uint8(readUint(value))
 			case fieldSrcV4, fieldSrcV6:
 				if addr, ok := netip.AddrFromSlice(value); ok {
 					rec.Src, hasAddress = addr, true

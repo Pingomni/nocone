@@ -949,7 +949,12 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 					promiscuous = $28, connector_present = $29, has_ipv6 = $30, updated_at = now(),
 					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
 					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
-					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END
+					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END,
+					-- The usual incoming packet rate, for DDoS detection. A flood isn't learned as usual.
+					pps_baseline_mean = CASE WHEN $14 AND (ports.pps_baseline_samples < 100 OR $19 < 4 * ports.pps_baseline_mean + 1000)
+						THEN ports.pps_baseline_mean + GREATEST(0.01, 1.0 / (ports.pps_baseline_samples + 1)) * ($19::double precision - ports.pps_baseline_mean) ELSE ports.pps_baseline_mean END,
+					pps_baseline_samples = CASE WHEN $14 AND (ports.pps_baseline_samples < 100 OR $19 < 4 * ports.pps_baseline_mean + 1000)
+						THEN ports.pps_baseline_samples + 1 ELSE ports.pps_baseline_samples END
 				RETURNING id::text`,
 				job.TenantID, job.ID, port.Index, port.Name, port.Alias, port.Type, port.SpeedBps, port.AdminUp, port.OperUp,
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,

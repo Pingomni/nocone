@@ -182,6 +182,7 @@ func (s *Server) Handler() http.Handler {
 			s.dashboardRoutes(r)
 			s.portRuleRoutes(r)
 			s.syslogFilterRoutes(r)
+			s.ddosRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)
 		})

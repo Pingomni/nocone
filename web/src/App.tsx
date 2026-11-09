@@ -1,6 +1,7 @@
 import { DeviceFieldSettings } from './pages/DeviceFieldSettings'
 import { SetupRules } from './pages/SetupRules'
 import { SyslogFilters } from './pages/SyslogFilters'
+import { DDoS } from './pages/DDoS'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
 import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SyslogSettings, SystemSettings } from './pages/Settings'
@@ -132,6 +133,7 @@ export default function App() {
         <Route path="/ipam/import" element={can('ipam.manage') ? <IpamImport /> : <Navigate to="/ipam" replace />} />
         <Route path="/paths" element={<Paths canWrite={can('traces.manage')} />} />
         <Route path="/paths/:id" element={<PathDetail canWrite={can('traces.manage')} />} />
+        <Route path="/ddos" element={<DDoS isAdmin={isAdmin} platformAdmin={Boolean(me.data.platform_admin)} />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/checkers/new" element={canRules ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />

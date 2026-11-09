@@ -1,0 +1,162 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Network, Settings2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Status, usePageTitle } from '../components/ui'
+import { Drawer } from '../components/Drawer'
+import { api } from '../lib/api'
+import { ago, count, duration } from '../lib/format'
+
+interface Ranked { key: string; packets: number }
+interface DDoSEvent {
+  id: string
+  device_id: string
+  device_name: string
+  source: 'flow' | 'snmp'
+  target: string
+  vector: string
+  summary: string
+  started_at: string
+  last_seen_at: string
+  ended_at: string | null
+  peak_pps: number
+  peak_bps: number
+  usual_pps: number
+  usual_bps: number
+  sources: number
+  top_sources: Ranked[]
+  top_ports: Ranked[]
+  protocols: Record<string, number>
+}
+interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string }
+interface DDoSData { settings: DDoSSettings; events: DDoSEvent[] }
+
+// Packet and bit rates stay in the units attacks are reported in, whatever the traffic preference.
+function rate(v: number, unit: string) {
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)} G${unit}`
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)} M${unit}`
+  if (v >= 1e3) return `${Math.round(v / 1e3)} k${unit}`
+  return `${Math.round(v)} ${unit}`
+}
+
+const lasted = (e: DDoSEvent) => duration(Math.max(60, (new Date(e.ended_at ?? e.last_seen_at).getTime() - new Date(e.started_at).getTime()) / 1000))
+
+function share(e: DDoSEvent) {
+  const p = e.protocols
+  if (!p?.total) return ''
+  const parts = (['udp', 'tcp', 'icmp'] as const).filter(k => p[k] > 0).map(k => `${k.toUpperCase()} ${Math.round((p[k] / p.total) * 100)}%`)
+  if (p.syn > 0) parts.push(`SYN ${Math.round((p.syn / p.total) * 100)}%`)
+  return parts.join(', ')
+}
+
+function Attack({ e }: { e: DDoSEvent }) {
+  const live = !e.ended_at
+  const amplification = e.vector.endsWith('amplification')
+  return (
+    <li className={`problem ${live ? 'critical' : 'resolved'}`}>
+      <div className="problem-head">
+        {live ? <Status kind="critical">Going on</Status> : <Status kind="good">Ended</Status>}
+        <strong>{e.vector} on <span className="mono">{e.target}</span></strong>
+      </div>
+      <p className="problem-meta">
+        {e.device_id ? <span>{e.source === 'flow' ? 'Seen by ' : 'On '}<Link to={`/devices/${e.device_id}`}>{e.device_name}</Link></span> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>}
+        <span>Started {ago(e.started_at)}</span>
+        <span>{live ? `Going on for ${lasted(e)}` : `Lasted ${lasted(e)}, ended ${ago(e.ended_at)}`}</span>
+        <span>{e.source === 'flow' ? 'From flows' : 'From SNMP port counters'}</span>
+      </p>
+      <dl className="facts ddos-facts">
+        <div><dt>Peak packets</dt><dd>{rate(e.peak_pps, 'pps')}</dd></div>
+        <div><dt>Peak traffic</dt><dd>{rate(e.peak_bps, 'bps')}</dd></div>
+        <div><dt>Usually</dt><dd>{e.usual_pps > 0 || e.usual_bps > 0 ? `${rate(e.usual_pps, 'pps')}, ${rate(e.usual_bps, 'bps')}` : 'Little or nothing'}</dd></div>
+        {e.source === 'flow' && <div><dt>Sources</dt><dd>{e.sources > 0 ? count(e.sources) : 'Not counted'}</dd></div>}
+        {share(e) && <div><dt>Packets</dt><dd>{share(e)}</dd></div>}
+      </dl>
+      {(e.top_sources?.length > 0 || e.top_ports?.length > 0) && (
+        <div className="ddos-tops">
+          {e.top_sources?.length > 0 && (
+            <div>
+              <h3>Biggest sources</h3>
+              <ol className="mono">{e.top_sources.map(s => <li key={s.key}><span>{s.key}</span><span className="dim">{count(s.packets)} packets</span></li>)}</ol>
+            </div>
+          )}
+          {e.top_ports?.length > 0 && (
+            <div>
+              <h3>{amplification ? 'From ports' : 'To ports'}</h3>
+              <ol className="mono">{e.top_ports.map(s => <li key={s.key}><span>{s.key === '0' ? '0 (fragments, or no port)' : s.key}</span><span className="dim">{count(s.packets)} packets</span></li>)}</ol>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function SettingsDrawer({ open, current, onClose }: { open: boolean; current: DDoSSettings; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState(current)
+  useEffect(() => { if (open) setForm(current) }, [open, current])
+  const save = useMutation({
+    mutationFn: () => api.put('/ddos/settings', form),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ddos'] }); onClose() },
+  })
+  return (
+    <Drawer open={open} onClose={onClose} title="DDoS detection" onSubmit={() => save.mutate()}
+      footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
+      {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
+      <label className="check"><input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} /> Watch for attacks</label>
+      <p className="hint">Traffic to an address, or to a port, counts as an attack when it is over one of the minimums and also many times its usual level.</p>
+      <div className="row even">
+        <label className="field">Minimum packets a second<input className="input" type="number" min={100} value={form.min_pps} onChange={e => setForm({ ...form, min_pps: Number(e.target.value) })} /></label>
+        <label className="field">Minimum Mbps<input className="input" type="number" min={1} value={form.min_mbps} onChange={e => setForm({ ...form, min_mbps: Number(e.target.value) })} /></label>
+      </div>
+      <label className="field">Times the usual traffic <span className="hint">Lower catches smaller attacks but may report busy moments. 4 is a good start.</span>
+        <input className="input" type="number" min={1.5} max={100} step={0.5} value={form.factor} onChange={e => setForm({ ...form, factor: Number(e.target.value) })} /></label>
+      <label className="field">Your networks <span className="hint">One prefix a line, such as 203.0.113.0/24. Only traffic to these is watched, which keeps your own users' downloads from being judged. Leave empty to watch every destination.</span>
+        <textarea className="input mono" rows={6} spellCheck={false} value={form.networks} onChange={e => setForm({ ...form, networks: e.target.value })} placeholder={'203.0.113.0/24\n2001:db8::/32'} /></label>
+    </Drawer>
+  )
+}
+
+export function DDoS({ isAdmin, platformAdmin }: { isAdmin: boolean; platformAdmin: boolean }) {
+  usePageTitle('DDoS attacks')
+  const data = useQuery({ queryKey: ['ddos'], queryFn: () => api.get<DDoSData>('/ddos'), refetchInterval: 30_000 })
+  const [editing, setEditing] = useState(false)
+  const events = data.data?.events ?? []
+  const live = events.filter(e => !e.ended_at)
+  const past = events.filter(e => e.ended_at)
+  const settings = data.data?.settings
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>DDoS attacks</h1>
+          <p>Floods aimed at your network, found in the flows your routers send and in port counters. Each one raises a "DDoS attack" alert, sent to your notification contacts.</p>
+        </div>
+        {isAdmin && settings && <button type="button" className="btn" onClick={() => setEditing(true)}><Settings2 size={15} aria-hidden="true" /> Detection settings</button>}
+      </div>
+      {data.isError && <div className="notice" role="alert">Couldn't load attacks.</div>}
+      {settings && !settings.enabled && <div className="notice" role="status">Detection is off. {isAdmin ? 'Turn it on in Detection settings.' : 'An administrator can turn it on.'}</div>}
+      {settings && (
+        <p className="dim ddos-limits">
+          An attack is over {count(settings.min_pps)} packets a second or {count(settings.min_mbps)} Mbps, and {settings.factor} times the usual traffic. {settings.networks.trim() ? `Watching ${settings.networks.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length} of your networks.` : 'Watching every destination.'}
+        </p>
+      )}
+      <h2 className="ddos-heading">Going on now</h2>
+      {data.data && (live.length === 0
+        ? <p className="slist-empty ddos-empty">No attack right now.</p>
+        : <ul className="problems">{live.map(e => <Attack key={e.id} e={e} />)}</ul>)}
+      <h2 className="ddos-heading">Last 30 days</h2>
+      {data.data && (past.length === 0
+        ? <p className="slist-empty ddos-empty">None in the last 30 days.</p>
+        : <ul className="problems">{past.map(e => <Attack key={e.id} e={e} />)}</ul>)}
+      <section className="panel ddos-help">
+        <h2>Sending flows</h2>
+        <p>Flows name the address under attack, the kind of attack and where it comes from. Without them, NOCOne still sees floods on ports over SNMP, once it has learned a port's usual traffic (about two hours).</p>
+        <p>{platformAdmin ? <>Turn on the NetFlow and IPFIX listener in <Link to="/settings/system">System settings</Link>, then</> : 'Once your administrator has turned on flow collection,'} set each border router to export flows to this server, with a short active timeout so an attack is reported within a minute or two. On MikroTik RouterOS:</p>
+        <pre className="mono ddos-cmd">{'/ip traffic-flow set enabled=yes interfaces=all active-flow-timeout=1m inactive-flow-timeout=15s\n/ip traffic-flow target add dst-address=<this server> port=<flow port> version=ipfix'}</pre>
+        <p className="dim">The router must be a device in NOCOne, with the address it sends flows from.</p>
+      </section>
+      {settings && <SettingsDrawer open={editing} current={settings} onClose={() => setEditing(false)} />}
+    </>
+  )
+}

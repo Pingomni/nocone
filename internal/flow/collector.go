@@ -50,6 +50,14 @@ type Collector struct {
 	devices  map[string]*deviceFlows
 	// Dropped counts packets from unknown sources or that couldn't be read.
 	Dropped atomic.Uint64
+	ddos    *DDoS
+}
+
+// WatchForDDoS passes every record to a DDoS detector as well.
+func (c *Collector) WatchForDDoS(d *DDoS) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ddos = d
 }
 
 // NewCollector creates a Collector.
@@ -124,6 +132,9 @@ func (c *Collector) Handle(ctx context.Context, packet []byte, source string) {
 	records, err := decoder.Decode(packet)
 	if err != nil {
 		c.Dropped.Add(1)
+	}
+	if c.ddos != nil && len(records) > 0 {
+		c.ddos.Observe(tenantID, deviceID, records)
 	}
 	device, ok := c.devices[deviceID]
 	if !ok {

@@ -81,7 +81,7 @@ func (r *Rule) Validate() error {
 		if err := r.validateChecker(); err != nil {
 			return err
 		}
-	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed", "collector_offline", "service_down", "service_restart", "loop_detected":
+	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed", "collector_offline", "service_down", "service_restart", "loop_detected", "ddos":
 		r.Threshold = nil
 	case "syslog_match", "trap_match":
 		r.Threshold = nil
@@ -142,7 +142,7 @@ func NewStore(pool *pgxpool.Pool, box *secret.Box, sender *Sender) *Store {
 	return &Store{pool: pool, box: box, sender: sender}
 }
 
-const alertColumns = `a.id::text, r.name, COALESCE(a.device_id::text, ''), COALESCE(` + deviceLabel + `, CASE r.kind WHEN 'collector_offline' THEN 'Collector' WHEN 'loop_detected' THEN 'Network' ELSE 'Service check' END), a.state, a.severity, a.message, a.started_at, a.fired_at, a.resolved_at, a.acked_at, a.acked_by, a.details, a.ignored_until, a.ignored_until_ok,
+const alertColumns = `a.id::text, r.name, COALESCE(a.device_id::text, ''), COALESCE(` + deviceLabel + `, CASE r.kind WHEN 'collector_offline' THEN 'Collector' WHEN 'loop_detected' THEN 'Network' WHEN 'ddos' THEN 'Network' ELSE 'Service check' END), a.state, a.severity, a.message, a.started_at, a.fired_at, a.resolved_at, a.acked_at, a.acked_by, a.details, a.ignored_until, a.ignored_until_ok,
 	CASE WHEN r.kind = 'checker' THEN r.entity_type WHEN r.kind IN ('port_down', 'port_use', 'port_anomaly') THEN 'port'
 		WHEN r.kind IN ('device_down', 'snmp_down', 'device_cpu') THEN 'device'
 		WHEN r.kind IN ('service_down', 'service_restart') THEN 'service'

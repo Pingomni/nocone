@@ -405,6 +405,14 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 		manager.Run(ctx)
 	}()
 	collector := flow.NewCollector(pool, resolver.Lookup)
+	// DDoS detection reads the flows as they arrive and, without them, checks ports over SNMP.
+	ddos := flow.NewDDoS(pool)
+	collector.WatchForDDoS(ddos)
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		ddos.Run(ctx)
+	}()
 	traps := ingest.NewTraps(pool, box, resolver)
 	manager.UseExtras(ingest.Extras{
 		TLS: func(c context.Context, addr string) error {

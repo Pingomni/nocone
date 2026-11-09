@@ -1,0 +1,244 @@
+package flow
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Pingomni/nocone/internal/db"
+)
+
+func ddosSetup(t *testing.T) (fixture, *DDoS) {
+	t.Helper()
+	f := setup(t)
+	ctx := context.Background()
+	if err := db.AsSystem(ctx, f.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM ddos_settings; DELETE FROM ddos_baselines; DELETE FROM ddos_events`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f, NewDDoS(f.pool)
+}
+
+// flood is a minute of traffic to dst, spread over sources, sized as pps packets a second.
+func flood(dst string, sources int, pps uint64, protocol uint8, srcPort, dstPort uint16, flags uint8) []Record {
+	per := pps * 60 / uint64(sources)
+	out := make([]Record, 0, sources)
+	for i := range sources {
+		out = append(out, Record{
+			Src: netip.AddrFrom4([4]byte{198, 51, byte(i / 250), byte(1 + i%250)}), Dst: netip.MustParseAddr(dst),
+			Protocol: protocol, SrcPort: srcPort, DstPort: dstPort, TCPFlags: flags, Packets: per, Bytes: per * 500,
+		})
+	}
+	return out
+}
+
+func events(t *testing.T, f fixture, tenantID string) []Event {
+	t.Helper()
+	var out []Event
+	if err := db.InTenant(context.Background(), f.pool, tenantID, func(tx pgx.Tx) error {
+		var err error
+		out, err = Events(context.Background(), tx, time.Now().Add(-24*time.Hour), 100)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// after is a time past the warm-up, when the detector judges as well as learns.
+var after = time.Now().Add(warmup + time.Minute)
+
+func TestAmplificationAttackIsFoundNamedAndEnds(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	d.Observe(f.tenantA, f.deviceA, flood("203.0.113.10", 400, 200000, 17, 123, 44321, 0))
+	if err := d.Evaluate(ctx, after); err != nil {
+		t.Fatal(err)
+	}
+	list := events(t, f, f.tenantA)
+	if len(list) != 1 {
+		t.Fatalf("events %+v", list)
+	}
+	e := list[0]
+	if e.Target != "203.0.113.10" || e.Vector != "NTP amplification" || e.EndedAt != nil || e.Sources < 350 || e.DeviceID != f.deviceA || e.PeakPPS < 190000 {
+		t.Fatalf("event %+v", e)
+	}
+	if !strings.Contains(e.Summary, "Possible DDoS on 203.0.113.10: NTP amplification") || !strings.Contains(e.Summary, " sources") {
+		t.Fatalf("summary %q", e.Summary)
+	}
+	if !strings.Contains(string(e.TopPorts), `"123"`) {
+		t.Fatalf("an amplification lists the ports it comes from: %s", e.TopPorts)
+	}
+	// The other tenant sees nothing of it.
+	if other := events(t, f, f.tenantB); len(other) != 0 {
+		t.Fatalf("other tenant saw %+v", other)
+	}
+	// The /24 isn't reported as well: the host explains its traffic.
+	for range quietToEnd {
+		if err := d.Evaluate(ctx, after.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list = events(t, f, f.tenantA)
+	if len(list) != 1 || list[0].EndedAt == nil {
+		t.Fatalf("after three quiet minutes: %+v", list)
+	}
+}
+
+func TestBusyServerIsNotAnAttack(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	start := time.Now()
+	// A server that always has 80k pps of TCP replies is learned while warming up...
+	for i := range 20 {
+		d.Observe(f.tenantA, f.deviceA, flood("203.0.113.20", 50, 80000, 6, 443, 50000, 0x18))
+		if err := d.Evaluate(ctx, start.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list := events(t, f, f.tenantA); len(list) != 0 {
+		t.Fatalf("usual traffic reported: %+v", list)
+	}
+	// ...and stays quiet after it, at its usual level.
+	d.Observe(f.tenantA, f.deviceA, flood("203.0.113.20", 50, 90000, 6, 443, 50000, 0x18))
+	if err := d.Evaluate(ctx, start.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if list := events(t, f, f.tenantA); len(list) != 0 {
+		t.Fatalf("usual traffic reported: %+v", list)
+	}
+	// A SYN flood five times its usual is an attack.
+	d.Observe(f.tenantA, f.deviceA, flood("203.0.113.20", 2000, 450000, 6, 40000, 443, 0x02))
+	if err := d.Evaluate(ctx, start.Add(31*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	list := events(t, f, f.tenantA)
+	if len(list) != 1 || list[0].Vector != "SYN flood" || list[0].UsualPPS < 70000 {
+		t.Fatalf("events %+v", list)
+	}
+	// What was learned survives a restart.
+	if err := d.saveBaselines(ctx, start.Add(31*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	again := NewDDoS(f.pool)
+	if err := again.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if u := again.tenants[f.tenantA].usual[target{netip.MustParseAddr("203.0.113.20"), 32}]; u == nil || u.pps < 70000 || !again.tenants[f.tenantA].learned {
+		t.Fatalf("baseline not reloaded: %+v", u)
+	}
+}
+
+func TestSpreadAttackIsFoundOnItsNetwork(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	// 200 addresses in one /24, each with 1,000 pps of UDP: no host is an attack, the network is.
+	var records []Record
+	for i := range 200 {
+		records = append(records, flood(fmt.Sprintf("203.0.113.%d", i+1), 10, 1000, 17, 5000, 80, 0)...)
+	}
+	d.Observe(f.tenantA, f.deviceA, records)
+	if err := d.Evaluate(ctx, after); err != nil {
+		t.Fatal(err)
+	}
+	list := events(t, f, f.tenantA)
+	if len(list) != 1 || list[0].Target != "203.0.113.0/24" || list[0].Vector != "UDP flood" {
+		t.Fatalf("events %+v", list)
+	}
+}
+
+func TestOnlyTheTenantsNetworksAreWatched(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
+		s := DefaultSettings()
+		s.Networks = "# our space\n198.18.0.0/15\n"
+		return SaveSettings(ctx, tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.refreshSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d.Observe(f.tenantA, f.deviceA, flood("203.0.113.30", 100, 300000, 17, 53, 3333, 0))
+	d.Observe(f.tenantA, f.deviceA, flood("198.18.5.5", 100, 300000, 17, 53, 3333, 0))
+	if err := d.Evaluate(ctx, after); err != nil {
+		t.Fatal(err)
+	}
+	list := events(t, f, f.tenantA)
+	if len(list) != 1 || list[0].Target != "198.18.5.5" || list[0].Vector != "DNS amplification" {
+		t.Fatalf("events %+v", list)
+	}
+}
+
+func TestPortFloodIsFoundOverSNMP(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	var portID string
+	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET status = 'up' WHERE id = $1`, f.deviceA); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+			INSERT INTO ports (tenant_id, device_id, if_index, name, alias, in_pps, in_bps, pps_baseline_mean, pps_baseline_samples, updated_at)
+			VALUES (current_setting('app.tenant_id')::uuid, $1, 1, 'ether1', 'Uplink', 900000, 2e9, 20000, 500, now()) RETURNING id::text`, f.deviceA).Scan(&portID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Evaluate(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	list := events(t, f, f.tenantA)
+	if len(list) != 1 || list[0].Source != "snmp" || !strings.Contains(list[0].Summary, "port ether1: incoming 900 kpps") {
+		t.Fatalf("events %+v", list)
+	}
+	// Still flooded: the same event, not a second one.
+	if err := d.Evaluate(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if list := events(t, f, f.tenantA); len(list) != 1 {
+		t.Fatalf("events %+v", list)
+	}
+	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE ports SET in_pps = 15000, in_bps = 1e8 WHERE id = $1`, portID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Evaluate(ctx, time.Now().Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if list := events(t, f, f.tenantA); len(list) != 1 || list[0].EndedAt == nil {
+		t.Fatalf("flood over: %+v", list)
+	}
+}
+
+func TestDetectionMemoryIsBounded(t *testing.T) {
+	f, d := ddosSetup(t)
+	// A scan of a huge number of destinations stops adding them at the limit.
+	var records []Record
+	for i := range maxTargetsPerTenant {
+		records = append(records, Record{Src: netip.MustParseAddr("198.51.100.1"), Dst: netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), Protocol: 17, Packets: 1, Bytes: 60})
+	}
+	d.Observe(f.tenantA, f.deviceA, records)
+	if n := len(d.tenants[f.tenantA].windows); n > maxTargetsPerTenant {
+		t.Fatalf("%d targets", n)
+	}
+}
+
+func TestParseNetworks(t *testing.T) {
+	got, err := ParseNetworks("203.0.113.7/24\n\n2001:db8::/32 # v6\n192.0.2.1")
+	if err != nil || len(got) != 3 || got[0].String() != "203.0.113.0/24" || got[2].Bits() != 32 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if _, err := ParseNetworks("not a network"); err == nil {
+		t.Fatal("accepted nonsense")
+	}
+}

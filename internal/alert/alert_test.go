@@ -129,7 +129,7 @@ func TestAlertLifecycle(t *testing.T) {
 	start := time.Now()
 	f.evaluate(t, start)
 	rules, err := f.store.Rules(context.Background(), f.user.TenantID)
-	if err != nil || len(rules) != 11 { // seven fixed, the limits checker, two for services, and loops
+	if err != nil || len(rules) != 12 { // seven fixed, the limits checker, two for services, loops and DDoS
 		t.Fatalf("default rules %+v %v", rules, err)
 	}
 
