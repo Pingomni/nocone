@@ -140,7 +140,7 @@ export default function App() {
         <Route path="/ipam/import" element={can('ipam.manage') ? <IpamImport /> : <Navigate to="/ipam" replace />} />
         <Route path="/paths" element={<Paths canWrite={can('traces.manage')} />} />
         <Route path="/paths/:id" element={<PathDetail canWrite={can('traces.manage')} />} />
-        <Route path="/ddos" element={<DDoS isAdmin={has('ddos.settings')} platformAdmin={Boolean(me.data.platform_admin)} />} />
+        <Route path="/ddos" element={<DDoS isAdmin={has('ddos.settings')} canMitigate={can('ddos.mitigate') && !me.data.scoped} platformAdmin={Boolean(me.data.platform_admin)} />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/alerts/actions" element={can('actions.approve') && !me.data.scoped ? <ResponseActions canManage={has('actions.manage')} /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/contacts" element={canContacts ? <Channels /> : <Navigate to="/alerts" replace />} />

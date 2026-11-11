@@ -103,6 +103,19 @@ paths:
     get: {summary: "DDoS detection settings and attacks: those going on first, then the latest back to days ago (default 30, at most 90)", parameters: [{name: days, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}
   /ddos/settings:
     put: {summary: "Change DDoS detection: enabled, min_pps, min_mbps, factor (times the usual traffic) and networks, one prefix a line, empty for every destination (administrators)", responses: {'200': {description: Saved}, '400': {description: Out of range or not a network}}}
+  /ddos/mitigation:
+    get: {summary: "Blackholing: its settings, the latest blackholes (wanted and active first) and, for those who may change them, the routers with how each session stands", responses: {'200': {description: OK}}}
+  /ddos/mitigation/settings:
+    put: {summary: "Change blackholing: mode (off, manual or auto), minutes a blackhole lasts, max_active, communities, next_hop, next_hop6 and protected addresses. Off ends every blackhole (needs ddos.settings)", responses: {'200': {description: Saved}, '400': {description: Not valid}}}
+  /ddos/mitigation/peers:
+    post: {summary: "Add a router to announce blackholes to over BGP: name, address, port, local_as, peer_as, router_id (needs ddos.settings)", responses: {'200': {description: Added}, '400': {description: Not valid}}}
+  /ddos/mitigation/peers/{peerID}:
+    put: {summary: Change a router (needs ddos.settings), parameters: [{name: peerID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: "Remove a router. Its session closes and it drops what was announced (needs ddos.settings)", parameters: [{name: peerID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /ddos/mitigations:
+    post: {summary: "Blackhole one address: target, and minutes up to the settings' limit. Refused unless blackholing is on and the address is inside the tenant's networks, not protected, and not a monitored device (needs ddos.mitigate)", responses: {'201': {description: Blackholed}, '400': {description: Refused, with the reason}}}
+  /ddos/mitigations/{mitigationID}/stop:
+    post: {summary: "End a blackhole, or decline one that was offered (needs ddos.mitigate)", parameters: [{name: mitigationID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Ended}, '404': {description: Not active}}}
   /port-rules:
     get: {summary: "Rules that leave ports out (skip) or turn their alerts off (mute) on every device, and the interface types they can pick", responses: {'200': {description: OK}}}
     post: {summary: "Add a rule and apply it to the ports there are now. Matches name_pattern and descr_pattern (globs, space separated), types, and optionally only group_id's devices", responses: {'201': {description: Added, with how many ports changed}}}

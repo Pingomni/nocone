@@ -254,7 +254,9 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 	case "ddos":
 		// The detector has already judged the traffic over a minute, so this fires at once and clears
 		// when the attack ends. An attack seen in flows belongs to the router that saw most of it.
-		query = `SELECT e.id::text, COALESCE(e.device_id::text, ''), e.summary
+		query = `SELECT e.id::text, COALESCE(e.device_id::text, ''), e.summary || COALESCE((
+				SELECT '. Blackholed until ' || to_char(m.ends_at AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' FROM ddos_mitigations m
+				WHERE m.tenant_id = e.tenant_id AND m.target = e.target AND m.state = 'active' LIMIT 1), '')
 			FROM ddos_events e LEFT JOIN devices d ON d.id = e.device_id
 			WHERE e.ended_at IS NULL AND (d.id IS NULL OR d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "syslog_match":

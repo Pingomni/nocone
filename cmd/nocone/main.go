@@ -43,6 +43,7 @@ import (
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/metrics"
+	"github.com/Pingomni/nocone/internal/mitigate"
 	"github.com/Pingomni/nocone/internal/poller"
 	"github.com/Pingomni/nocone/internal/problem"
 	"github.com/Pingomni/nocone/internal/profile"
@@ -244,6 +245,8 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { alert.NewEngine(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewActionRunner(pool, box).Run(ctx) })
+	// Blackholing over BGP. It does nothing until a tenant sets up a router and turns it on.
+	start(cfg.Roles["alerts"], func() { mitigate.NewManager(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
 	start(cfg.Roles["alerts"], func() { billing.NewWorker(pool, metricsClient).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { problem.Run(ctx, pool) })

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
 import { Drawer } from '../components/Drawer'
+import { Blackholing } from '../components/Blackholing'
 import { api } from '../lib/api'
 import { ago, count, duration } from '../lib/format'
 import { brandName } from '../lib/brand'
@@ -118,7 +119,7 @@ function SettingsDrawer({ open, current, onClose }: { open: boolean; current: DD
   )
 }
 
-export function DDoS({ isAdmin, platformAdmin }: { isAdmin: boolean; platformAdmin: boolean }) {
+export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean; platformAdmin: boolean; canMitigate: boolean }) {
   usePageTitle('DDoS attacks')
   const data = useQuery({ queryKey: ['ddos'], queryFn: () => api.get<DDoSData>('/ddos'), refetchInterval: 30_000 })
   const [editing, setEditing] = useState(false)
@@ -146,6 +147,7 @@ export function DDoS({ isAdmin, platformAdmin }: { isAdmin: boolean; platformAdm
       {data.data && (live.length === 0
         ? <p className="slist-empty ddos-empty">No attack right now.</p>
         : <ul className="problems">{live.map(e => <Attack key={e.id} e={e} />)}</ul>)}
+      <Blackholing canAct={canMitigate} canSet={isAdmin} />
       <h2 className="ddos-heading">Last 30 days</h2>
       {data.data && (past.length === 0
         ? <p className="slist-empty ddos-empty">None in the last 30 days.</p>

@@ -1912,3 +1912,12 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 .actions-waiting{margin-bottom:22px}
 .actions-waiting .escalation-title{margin-bottom:8px}
 .actions-history{margin:26px 0 10px}
+
+/* Blackholing */
+.blackholing{margin-top:22px;padding-top:18px;border-top:1px solid var(--grid)}
+.blackhole-add{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.blackhole-add .input{flex:1;min-width:240px;max-width:420px}
+.blackhole-help{margin-top:12px;font-size:13.5px}
+.blackhole-help summary{cursor:pointer;color:var(--ink2);font-weight:500}
+.blackhole-help p{margin:8px 0}
+.blackhole-help .slist{margin-top:8px}
