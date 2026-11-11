@@ -1,7 +1,7 @@
 import { SystemServices } from './SystemConfig'
 import { UsageCard } from '../components/UsageCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Building2, Palette, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
+import { Boxes, Building2, Palette, ShieldAlert, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Card, Status, usePageTitle } from '../components/ui'
@@ -25,7 +25,7 @@ interface TenantSettings {
 const SECTIONS: { title: string; platform?: boolean; items: { to: string; label: string; icon: LucideIcon; perm?: string }[] }[] = [
   { title: 'Organization', items: [{ to: '/settings/general', label: 'General', icon: SlidersHorizontal }, { to: '/settings/security', label: 'Security', icon: Shield }, { to: '/settings/data', label: 'Data and history', icon: Database }, { to: '/settings/device-fields', label: 'Device fields', icon: Tags, perm: 'devices.fields' }] },
   { title: 'People', items: [{ to: '/settings/users', label: 'Users', icon: Users }, { to: '/settings/roles', label: 'Roles', icon: KeyRound }, { to: '/settings/groups', label: 'Device groups', icon: Boxes, perm: 'devices.groups' }] },
-  { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks, perm: 'checks.settings' }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/setup-rules', label: 'Setup rules', icon: ListPlus }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter, perm: 'syslog.filters' }, { to: '/settings/notifications', label: 'Notifications', icon: Send, perm: 'notifications.manage' }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower, perm: 'collectors.manage' }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
+  { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks, perm: 'checks.settings' }, { to: '/settings/ddos', label: 'DDoS protection', icon: ShieldAlert, perm: 'ddos.settings' }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/setup-rules', label: 'Setup rules', icon: ListPlus }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter, perm: 'syslog.filters' }, { to: '/settings/notifications', label: 'Notifications', icon: Send, perm: 'notifications.manage' }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower, perm: 'collectors.manage' }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
   { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log', icon: ClipboardList, perm: 'audit.view' }] },
   { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants', icon: Building2 }, { to: '/settings/system', label: 'System', icon: HardDrive }, { to: '/settings/branding', label: 'Branding', icon: Palette }] },
 ]

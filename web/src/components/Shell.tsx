@@ -126,6 +126,7 @@ function Breadcrumbs() {
     let label = CRUMB_NAMES[part] ?? part.charAt(0).toUpperCase() + part.slice(1)
     if (IS_ID.test(part)) label = part === deviceId && !last ? (device.data ? deviceName(device.data) : '…') : title
     if (under === 'ipam/services') label = 'Services'
+    if (under === 'settings/ddos') label = 'DDoS protection'
     if (under === 'ipam/clients') label = profile.plural
     return { to, label }
   })

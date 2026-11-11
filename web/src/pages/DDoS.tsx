@@ -142,7 +142,7 @@ export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean
           <h1>DDoS attacks</h1>
           <p>Floods aimed at your network, found in the flows your routers send and in port counters. Each one raises a "DDoS attack" alert, sent to your notification contacts.</p>
         </div>
-        {isAdmin && settings && <button type="button" className="btn" onClick={() => setEditing(true)}><Settings2 size={15} aria-hidden="true" /> Detection settings</button>}
+        {isAdmin && settings && <span className="actions"><Link className="btn" to="/settings/ddos">Turn parts on or off</Link><button type="button" className="btn" onClick={() => setEditing(true)}><Settings2 size={15} aria-hidden="true" /> Detection settings</button></span>}
       </div>
       {data.isError && <div className="notice" role="alert">Couldn't load attacks.</div>}
       {settings && !settings.enabled && <div className="notice" role="status">Detection is off. {isAdmin ? 'Turn it on in Detection settings.' : 'An administrator can turn it on.'}</div>}

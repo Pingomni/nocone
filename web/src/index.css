@@ -1921,3 +1921,7 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 .blackhole-help summary{cursor:pointer;color:var(--ink2);font-weight:500}
 .blackhole-help p{margin:8px 0}
 .blackhole-help .slist{margin-top:8px}
+
+/* DDoS protection settings: a rule's limits sit under its description, so its name keeps its width */
+.ddos-rules .check-row{grid-template-columns:minmax(0,1fr)}
+.ddos-rules .check-limits{padding-left:40px;display:flex;flex-wrap:wrap;gap:8px 24px}
