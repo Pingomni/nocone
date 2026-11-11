@@ -73,6 +73,9 @@ func (d *Decoder) Decode(packet []byte) ([]Record, error) {
 	if len(packet) < 2 {
 		return nil, errMalformed
 	}
+	if isSflow(packet) {
+		return decodeSflow(packet)
+	}
 	switch binary.BigEndian.Uint16(packet) {
 	case 5:
 		return decodeV5(packet)

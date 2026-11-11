@@ -70,6 +70,12 @@ func (s *Server) handleDDoSSettings(w http.ResponseWriter, r *http.Request) {
 	case in.Factor < 1.5 || in.Factor > 100:
 		writeError(w, http.StatusBadRequest, "How far above usual must be between 1.5 and 100 times.")
 		return
+	case in.MinSources != 0 && (in.MinSources < 10 || in.MinSources > 10000000):
+		writeError(w, http.StatusBadRequest, "The number of different addresses must be 0 to turn the rule off, or between 10 and 10,000,000.")
+		return
+	case in.MinSynPPS != 0 && (in.MinSynPPS < 10 || in.MinSynPPS > 1000000000):
+		writeError(w, http.StatusBadRequest, "New connections a second must be 0 to turn the rule off, or between 10 and 1,000,000,000.")
+		return
 	case len(in.Networks) > 20000:
 		writeError(w, http.StatusBadRequest, "The list of networks is too long.")
 		return
@@ -84,7 +90,7 @@ func (s *Server) handleDDoSSettings(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		return auth.Audit(r.Context(), tx, user.TenantID, user.ID, user.Username, "ddos.settings", "DDoS detection", clientOf(r).IP,
-			map[string]any{"enabled": in.Enabled, "min_pps": in.MinPPS, "min_mbps": in.MinMbps, "factor": in.Factor, "networks": in.Networks})
+			map[string]any{"enabled": in.Enabled, "min_pps": in.MinPPS, "min_mbps": in.MinMbps, "factor": in.Factor, "networks": in.Networks, "watch_ports": in.WatchPorts, "min_sources": in.MinSources, "min_syn_pps": in.MinSynPPS})
 	})
 	if err != nil {
 		s.fail(w, "save ddos settings", err)

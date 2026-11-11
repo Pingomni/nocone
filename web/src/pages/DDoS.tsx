@@ -29,8 +29,9 @@ interface DDoSEvent {
   top_sources: Ranked[]
   top_ports: Ranked[]
   protocols: Record<string, number>
+  signs: string
 }
-interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string; watch_ports: boolean }
+interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string; watch_ports: boolean; min_sources: number; min_syn_pps: number }
 interface DDoSData { settings: DDoSSettings; events: DDoSEvent[] }
 
 // Packet and bit rates stay in the units attacks are reported in, whatever the traffic preference.
@@ -66,6 +67,7 @@ function Attack({ e }: { e: DDoSEvent }) {
         <span>{live ? `Going on for ${lasted(e)}` : `Lasted ${lasted(e)}, ended ${ago(e.ended_at)}`}</span>
         <span>{e.source === 'flow' ? 'From flows' : 'From SNMP port counters: a sudden surge, not a named target'}</span>
       </p>
+      {e.signs && <p><span className="dim">What gave it away:</span> {e.signs}</p>}
       <dl className="facts ddos-facts">
         <div><dt>Peak packets</dt><dd>{rate(e.peak_pps, 'pps')}</dd></div>
         <div><dt>Peak traffic</dt><dd>{rate(e.peak_bps, 'bps')}</dd></div>
@@ -112,7 +114,12 @@ function SettingsDrawer({ open, current, onClose }: { open: boolean; current: DD
         <label className="field">Minimum packets a second<input className="input" type="number" min={100} value={form.min_pps} onChange={e => setForm({ ...form, min_pps: Number(e.target.value) })} /></label>
         <label className="field">Minimum Mbps<input className="input" type="number" min={1} value={form.min_mbps} onChange={e => setForm({ ...form, min_mbps: Number(e.target.value) })} /></label>
       </div>
-      <label className="field">Times the usual traffic <span className="hint">Lower catches smaller attacks but may report busy moments. 4 is a good start.</span>
+      <div className="row even">
+        <label className="field">Different outside addresses in a minute <span className="hint">Reaching one of your addresses at once. 0 turns this rule off.</span><input className="input" type="number" min={0} value={form.min_sources} onChange={e => setForm({ ...form, min_sources: Number(e.target.value) })} /></label>
+        <label className="field">New connections a second <span className="hint">Connection attempts (TCP SYN) to one address. 0 turns this rule off.</span><input className="input" type="number" min={0} value={form.min_syn_pps} onChange={e => setForm({ ...form, min_syn_pps: Number(e.target.value) })} /></label>
+      </div>
+      <p className="hint">Each rule works by itself: an address is under attack when its traffic, the number of different outside addresses reaching it, or the connection attempts to it is over the minimum and also many times what is usual for that address. Flows that are sampled show fewer addresses than there really are, so set the number of addresses for what your routers report.</p>
+      <label className="field">Times the usual level <span className="hint">For every rule. Lower catches smaller attacks but may report busy moments. 4 is a good start.</span>
         <input className="input" type="number" min={1.5} max={100} step={0.5} value={form.factor} onChange={e => setForm({ ...form, factor: Number(e.target.value) })} /></label>
       <label className="field">Your networks <span className="hint">One prefix a line, such as 203.0.113.0/24. Only traffic to these is watched, which keeps your own users' downloads from being judged. Leave empty to watch every destination.</span>
         <textarea className="input mono" rows={6} spellCheck={false} value={form.networks} onChange={e => setForm({ ...form, networks: e.target.value })} placeholder={'203.0.113.0/24\n2001:db8::/32'} /></label>
@@ -141,7 +148,7 @@ export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean
       {settings && !settings.enabled && <div className="notice" role="status">Detection is off. {isAdmin ? 'Turn it on in Detection settings.' : 'An administrator can turn it on.'}</div>}
       {settings && (
         <p className="dim ddos-limits">
-          An attack is over {count(settings.min_pps)} packets a second or {count(settings.min_mbps)} Mbps, and {settings.factor} times the usual traffic. {settings.networks.trim() ? `Watching ${settings.networks.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length} of your networks.` : 'Watching every destination.'}
+          An attack on an address is over {count(settings.min_pps)} packets a second or {count(settings.min_mbps)} Mbps{settings.min_sources > 0 && `, or ${count(settings.min_sources)} different outside addresses in a minute`}{settings.min_syn_pps > 0 && `, or ${count(settings.min_syn_pps)} new connections a second`}, and {settings.factor} times what is usual for it. {settings.networks.trim() ? `Watching ${settings.networks.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length} of your networks.` : 'Watching every destination.'}
         </p>
       )}
       <h2 className="ddos-heading">Going on now</h2>
@@ -156,7 +163,7 @@ export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean
       <section className="panel ddos-help">
         <h2>Sending flows</h2>
         <p>Flows name the address under attack, the kind of attack and where it comes from. Without them, {brandName()} only sees a sudden surge on a port over SNMP: it can't say which address is the target, and it reports a surge for about half an hour at most.</p>
-        <p>{platformAdmin ? <>Turn on the NetFlow and IPFIX listener in <Link to="/settings/system">System settings</Link>, then</> : 'Once your administrator has turned on flow collection,'} set each border router to export flows to this server, with a short active timeout so an attack is reported within a minute or two. On MikroTik RouterOS:</p>
+        <p>{platformAdmin ? <>Turn on the NetFlow and IPFIX listener in <Link to="/settings/system">System settings</Link>, then</> : 'Once your administrator has turned on flow collection,'} set each border router to export flows to this server: NetFlow v5 or v9, IPFIX or sFlow, all on the same port. Use a short active timeout so an attack is reported within a minute or two. On MikroTik RouterOS:</p>
         <pre className="mono ddos-cmd">{'/ip traffic-flow set enabled=yes interfaces=all active-flow-timeout=1m inactive-flow-timeout=15s\n/ip traffic-flow target add dst-address=<this server> port=<flow port> version=ipfix'}</pre>
         <p className="dim">The router must be a device in {brandName()}, with the address it sends flows from.</p>
       </section>

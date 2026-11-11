@@ -287,3 +287,92 @@ func TestParseNetworks(t *testing.T) {
 		t.Fatal("accepted nonsense")
 	}
 }
+
+// many is a minute of small traffic to dst from n different sources, starting at an address.
+func many(dst string, n int, from [4]byte, packetsEach uint64, protocol uint8, dstPort uint16, flags uint8) []Record {
+	out := make([]Record, 0, n)
+	for i := range n {
+		src := netip.AddrFrom4([4]byte{from[0], from[1], from[2] + byte(i/250), from[3] + byte(i%250)})
+		out = append(out, Record{Src: src, Dst: netip.MustParseAddr(dst), Protocol: protocol, SrcPort: 40000, DstPort: dstPort, TCPFlags: flags, Packets: packetsEach, Bytes: packetsEach * 80})
+	}
+	return out
+}
+
+// An attack needn't be much traffic: one address reached by thousands of different outside
+// addresses at once, or flooded with connection attempts, is found by those signs alone.
+func TestAttacksAreFoundBySignsOtherThanVolume(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
+		s := DefaultSettings()
+		s.Networks = "203.0.113.0/24\n10.20.0.0/16"
+		return SaveSettings(ctx, tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	minute := 0
+	next := func(records ...[]Record) []Event {
+		t.Helper()
+		for _, r := range records {
+			d.Observe(f.tenantA, f.deviceA, r)
+		}
+		minute++
+		if err := d.Evaluate(ctx, start.Add(time.Duration(minute)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return events(t, f, f.tenantA)
+	}
+	// A web server with 400 visitors a minute, and a mail server with a few: learned as usual.
+	web := func() []Record { return many("203.0.113.80", 400, [4]byte{198, 51, 0, 1}, 20, 6, 443, 0x18) }
+	mail := func() []Record { return many("203.0.113.25", 20, [4]byte{198, 51, 100, 1}, 20, 6, 25, 0x18) }
+	for range 20 {
+		if list := next(web(), mail()); len(list) != 0 {
+			t.Fatalf("usual visitors reported: %+v", list)
+		}
+	}
+	// The web server on a busier minute: half again as many visitors is no attack.
+	if list := next(many("203.0.113.80", 600, [4]byte{198, 51, 0, 1}, 20, 6, 443, 0x18), mail()); len(list) != 0 {
+		t.Fatalf("a busy minute reported: %+v", list)
+	}
+	// Three thousand different outside addresses reach the mail server, a few packets each: under
+	// a thousand packets a second in all, far below any traffic limit.
+	list := next(web(), many("203.0.113.25", 3000, [4]byte{192, 0, 0, 1}, 15, 17, 25, 0))
+	if len(list) != 1 || list[0].Target != "203.0.113.25" || list[0].Sources < 2900 || list[0].PeakPPS > 2000 {
+		t.Fatalf("many sources: %+v", list)
+	}
+	// A quiet address isn't remembered, so there is no "usually" to quote for it.
+	if list[0].Signs != "3000 different outside addresses in a minute" || !strings.Contains(list[0].Summary, "Signs: 3000 different outside addresses") {
+		t.Fatalf("signs %q, summary %q", list[0].Signs, list[0].Summary)
+	}
+
+	// The tenant's own addresses reaching its own server don't count as outside sources.
+	if list := next(web(), mail(), many("203.0.113.26", 2000, [4]byte{10, 20, 0, 1}, 5, 6, 80, 0x18)); len(list) != 1 {
+		t.Fatalf("the tenant's own users reported: %+v", list)
+	}
+
+	// Connection attempts: 6,000 SYNs a second from a handful of addresses, still little traffic.
+	list = next(web(), mail(), many("203.0.113.90", 30, [4]byte{192, 0, 2, 1}, 12000, 6, 22, 0x02))
+	var syn *Event
+	for i := range list {
+		if list[i].Target == "203.0.113.90" {
+			syn = &list[i]
+		}
+	}
+	if syn == nil || syn.Vector != "SYN flood" || !strings.Contains(syn.Signs, "new connections a second") {
+		t.Fatalf("connection flood: %+v", list)
+	}
+
+	// With both rules turned off, the same signs are left alone.
+	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
+		s := DefaultSettings()
+		s.Networks, s.MinSources, s.MinSynPPS = "203.0.113.0/24\n10.20.0.0/16", 0, 0
+		return SaveSettings(ctx, tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(next(web(), mail()))
+	if list := next(web(), mail(), many("203.0.113.70", 3000, [4]byte{192, 0, 0, 1}, 15, 17, 53, 0), many("203.0.113.71", 30, [4]byte{192, 0, 2, 1}, 12000, 6, 22, 0x02)); len(list) != before {
+		t.Fatalf("rules that are off still fired: %+v", list)
+	}
+}

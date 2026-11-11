@@ -50,12 +50,16 @@ type Settings struct {
 	Networks string  `json:"networks"`
 	// WatchPorts also looks for sudden surges on ports over SNMP, which needs no flows.
 	WatchPorts bool `json:"watch_ports"`
+	// MinSources is how many different outside addresses reaching one address in a minute count as
+	// an attack, and MinSynPPS how many new connection attempts a second. 0 turns the rule off.
+	MinSources int `json:"min_sources"`
+	MinSynPPS  int `json:"min_syn_pps"`
 	prefixes   []netip.Prefix
 }
 
 // DefaultSettings are used until a tenant changes them.
 func DefaultSettings() Settings {
-	return Settings{Enabled: true, MinPPS: 50000, MinMbps: 500, Factor: 4, WatchPorts: true}
+	return Settings{Enabled: true, MinPPS: 50000, MinMbps: 500, Factor: 4, WatchPorts: true, MinSources: 300, MinSynPPS: 2000}
 }
 
 // ParseNetworks reads one prefix (or address) a line, ignoring blank lines and # comments.
@@ -80,6 +84,17 @@ func ParseNetworks(text string) ([]netip.Prefix, error) {
 		}
 	}
 	return out, nil
+}
+
+// outside says whether an address is not one of the tenant's own. With no networks listed, every
+// address counts as outside.
+func (s Settings) outside(addr netip.Addr) bool {
+	for _, p := range s.prefixes {
+		if p.Contains(addr) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s Settings) watches(addr netip.Addr) bool {
@@ -131,8 +146,11 @@ type window struct {
 
 type usual struct {
 	pps, bps float64
-	samples  int
-	seen     time.Time
+	// sources is how many different outside addresses usually reach it in a minute, and syn how
+	// many connection attempts a second.
+	sources, syn float64
+	samples      int
+	seen         time.Time
 }
 
 type attack struct {
@@ -142,6 +160,8 @@ type attack struct {
 	sources            int
 	vector             string
 	usualPPS, usualBPS float64
+	// signs are what gave the attack away when it was at its worst.
+	signs string
 }
 
 type tenantWatch struct {
@@ -223,23 +243,32 @@ func (d *DDoS) Observe(tenantID, deviceID string, records []Record) {
 			case 1, 58:
 				w.icmp = addCapped(w.icmp, r.Packets)
 			}
-			if !w.detailed && (w.packets >= detailFrom || w.bytes >= detailBytesFrom) {
+			// Who is reaching a single address is counted from its first packet, because many small
+			// senders are a sign of attack long before they add up to much traffic. Only outside
+			// addresses count: the tenant's own users reaching its own servers aren't an attack.
+			if src := r.Src.Unmap(); tg.isHost() && settings.outside(src) {
+				if w.sources == nil {
+					w.sources = map[netip.Addr]uint64{}
+				}
+				if _, ok := w.sources[src]; ok || (len(w.sources) < maxSourcesPerTarget && d.sourceEntries < maxSourceEntries) {
+					if !ok {
+						d.sourceEntries++
+					}
+					w.sources[src] = addCapped(w.sources[src], r.Packets)
+				} else {
+					w.moreSources++
+				}
+			}
+			busy := w.packets >= detailFrom || w.bytes >= detailBytesFrom || (settings.MinSources > 0 && len(w.sources) >= settings.MinSources/4) ||
+				(settings.MinSynPPS > 0 && w.syn >= uint64(settings.MinSynPPS)*uint64(ddosWindow/time.Second)/4)
+			if !w.detailed && busy {
 				w.detailed = true
-				w.sources, w.srcPorts, w.dstPorts, w.devices = map[netip.Addr]uint64{}, map[uint16]uint64{}, map[uint16]uint64{}, map[string]uint64{}
+				w.srcPorts, w.dstPorts, w.devices = map[uint16]uint64{}, map[uint16]uint64{}, map[string]uint64{}
 			}
 			if !w.detailed {
 				continue
 			}
 			w.detailPackets = addCapped(w.detailPackets, r.Packets)
-			src := r.Src.Unmap()
-			if _, ok := w.sources[src]; ok || (len(w.sources) < maxSourcesPerTarget && d.sourceEntries < maxSourceEntries) {
-				if !ok {
-					d.sourceEntries++
-				}
-				w.sources[src] = addCapped(w.sources[src], r.Packets)
-			} else {
-				w.moreSources++
-			}
 			if r.Protocol == 6 || r.Protocol == 17 {
 				countPort(w.srcPorts, r.SrcPort, r.Packets)
 				countPort(w.dstPorts, r.DstPort, r.Packets)
@@ -292,6 +321,9 @@ func classify(w *window) string {
 		return "ICMP flood"
 	case w.tcp > half:
 		return "TCP flood"
+	}
+	if len(w.sources) >= 100 {
+		return "Flood from many sources"
 	}
 	return "Mixed flood"
 }
@@ -412,6 +444,7 @@ type change struct {
 	w      *window
 	pps    float64
 	bps    float64
+	signs  []string
 	usual  *usual
 	attack *attack
 	start  bool
@@ -424,16 +457,38 @@ func (d *DDoS) judge(ctx context.Context, tenantID string, t *tenantWatch, windo
 	seconds := ddosWindow.Seconds()
 	minBPS := float64(settings.MinMbps) * 1e6
 	learning := !t.learned && now.Sub(t.firstSeen) < warmup
-	over := func(tg target, w *window) (bool, float64, float64) {
-		pps, bps := float64(w.packets)/seconds, float64(w.bytes)*8/seconds
-		if !settings.Enabled || (pps < float64(settings.MinPPS) && bps < minBPS) {
-			return false, pps, bps
+	// over judges one destination's minute by three signs, each needing its own minimum and, once
+	// the destination is known, a multiple of what is usual for it: sheer traffic, how many different
+	// outside addresses are reaching it, and how many new connections they are trying to open.
+	over := func(tg target, w *window) (bool, measure) {
+		m := measure{pps: float64(w.packets) / seconds, bps: float64(w.bytes) * 8 / seconds, syn: float64(w.syn) / seconds}
+		if tg.isHost() {
+			m.sources = float64(len(w.sources))
+		}
+		if !settings.Enabled {
+			return false, m
 		}
 		u := t.usual[tg]
-		if u == nil {
-			return !learning, pps, bps
+		known := u != nil && u.samples > 0
+		multiple := func(now, before float64) bool { return !known || now >= settings.Factor*before }
+		if (m.pps >= float64(settings.MinPPS) && multiple(m.pps, u.ppsOr0())) || (m.bps >= minBPS && multiple(m.bps, u.bpsOr0())) {
+			m.signs = append(m.signs, "traffic far above usual")
 		}
-		return !learning && (pps >= settings.Factor*u.pps || bps >= settings.Factor*u.bps), pps, bps
+		if settings.MinSources > 0 && m.sources >= float64(settings.MinSources) && multiple(m.sources, u.sourcesOr0()) {
+			text := fmt.Sprintf("%.0f different outside addresses in a minute", m.sources)
+			if known {
+				text += fmt.Sprintf(", usually %.0f", u.sources)
+			}
+			m.signs = append(m.signs, text)
+		}
+		if settings.MinSynPPS > 0 && m.syn >= float64(settings.MinSynPPS) && multiple(m.syn, u.synOr0()) {
+			text := Rate(m.syn, "new connections a second")
+			if known {
+				text += ", usually " + Rate(u.syn, "")
+			}
+			m.signs = append(m.signs, strings.TrimSpace(text))
+		}
+		return !learning && len(m.signs) > 0, m
 	}
 	var changes []change
 	attackedNetworks := map[target]bool{}
@@ -445,7 +500,8 @@ func (d *DDoS) judge(ctx context.Context, tenantID string, t *tenantWatch, windo
 	sort.Slice(keys, func(i, j int) bool { return keys[i].isHost() && !keys[j].isHost() })
 	for _, tg := range keys {
 		w := windows[tg]
-		hit, pps, bps := over(tg, w)
+		hit, m := over(tg, w)
+		pps, bps := m.pps, m.bps
 		suppressed := !tg.isHost() && attackedNetworks[tg]
 		if suppressed {
 			hit = false
@@ -462,10 +518,10 @@ func (d *DDoS) judge(ctx context.Context, tenantID string, t *tenantWatch, windo
 					a.usualPPS, a.usualBPS = u.pps, u.bps
 				}
 				t.attacks[tg] = a
-				changes = append(changes, change{tg: tg, w: w, pps: pps, bps: bps, usual: t.usual[tg], attack: a, start: true})
+				changes = append(changes, change{tg: tg, w: w, pps: pps, bps: bps, signs: m.signs, usual: t.usual[tg], attack: a, start: true})
 			} else {
 				a.quiet = 0
-				changes = append(changes, change{tg: tg, w: w, pps: pps, bps: bps, usual: t.usual[tg], attack: a})
+				changes = append(changes, change{tg: tg, w: w, pps: pps, bps: bps, signs: m.signs, usual: t.usual[tg], attack: a})
 			}
 		case a != nil:
 			a.quiet++
@@ -474,7 +530,7 @@ func (d *DDoS) judge(ctx context.Context, tenantID string, t *tenantWatch, windo
 				changes = append(changes, change{tg: tg, attack: a, end: true})
 			}
 		case !suppressed:
-			learn(t, tg, pps, bps, settings, now)
+			learn(t, tg, m, settings, now)
 		}
 	}
 	// An attack whose traffic stopped altogether has no window this minute.
@@ -511,23 +567,58 @@ func (d *DDoS) judge(ctx context.Context, tenantID string, t *tenantWatch, windo
 
 // learn updates a destination's usual traffic. Only destinations busy enough for it to matter are
 // remembered: for the rest, traffic over the minimum is many times their usual anyway.
-func learn(t *tenantWatch, tg target, pps, bps float64, s Settings, now time.Time) {
+func learn(t *tenantWatch, tg target, m measure, s Settings, now time.Time) {
 	u := t.usual[tg]
 	if u == nil {
-		if pps*s.Factor < float64(s.MinPPS) && bps*s.Factor < float64(s.MinMbps)*1e6 {
-			return
-		}
-		if len(t.usual) >= maxBaselines {
+		near := m.pps*s.Factor >= float64(s.MinPPS) || m.bps*s.Factor >= float64(s.MinMbps)*1e6 ||
+			(s.MinSources > 0 && m.sources*s.Factor >= float64(s.MinSources)) || (s.MinSynPPS > 0 && m.syn*s.Factor >= float64(s.MinSynPPS))
+		if !near || len(t.usual) >= maxBaselines {
 			return
 		}
 		u = &usual{}
 		t.usual[tg] = u
 	}
 	weight := max(0.05, 1/float64(u.samples+1))
-	u.pps += weight * (pps - u.pps)
-	u.bps += weight * (bps - u.bps)
+	u.pps += weight * (m.pps - u.pps)
+	u.bps += weight * (m.bps - u.bps)
+	u.sources += weight * (m.sources - u.sources)
+	u.syn += weight * (m.syn - u.syn)
 	u.samples++
 	u.seen = now
+}
+
+// measure is one destination's minute, and the signs of attack found in it.
+type measure struct {
+	pps, bps, syn, sources float64
+	signs                  []string
+}
+
+func (u *usual) ppsOr0() float64 {
+	if u == nil {
+		return 0
+	}
+	return u.pps
+}
+
+func (u *usual) bpsOr0() float64 {
+	if u == nil {
+		return 0
+	}
+	return u.bps
+}
+
+func (u *usual) sourcesOr0() float64 {
+	if u == nil {
+		return 0
+	}
+	return u.sources
+}
+
+func (u *usual) synOr0() float64 {
+	if u == nil {
+		return 0
+	}
+	return u.syn
 }
 
 func record(ctx context.Context, tx pgx.Tx, c change, now time.Time) error {
@@ -544,10 +635,16 @@ func record(ctx context.Context, tx pgx.Tx, c change, now time.Time) error {
 	vector := classify(w)
 	if c.start || c.pps > a.peakPPS {
 		a.vector = vector
+		if len(c.signs) > 0 {
+			a.signs = strings.Join(c.signs, "; ")
+		}
 	}
 	a.peakPPS, a.peakBPS = max(a.peakPPS, c.pps), max(a.peakBPS, c.bps)
 	a.sources = max(a.sources, sources)
 	text := summary(c.tg, a.vector, a.peakPPS, a.peakBPS, a.sources, w.moreSources > 0, c.usual)
+	if a.signs != "" {
+		text += ". Signs: " + a.signs
+	}
 	topSources, _ := json.Marshal(topOf(w.sources, netip.Addr.String))
 	ports := w.srcPorts
 	if !strings.HasSuffix(a.vector, "amplification") {
@@ -558,16 +655,16 @@ func record(ctx context.Context, tx pgx.Tx, c change, now time.Time) error {
 	device := biggest(w.devices)
 	if a.id == "" {
 		return tx.QueryRow(ctx, `
-			INSERT INTO ddos_events (tenant_id, device_id, source, target, vector, summary, started_at, last_seen_at, peak_pps, peak_bps, usual_pps, usual_bps, sources, top_sources, top_ports, protocols)
-			VALUES (current_setting('app.tenant_id')::uuid, NULLIF($1, '')::uuid, 'flow', $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::text`,
-			device, c.tg.String(), a.vector, text, now.Add(-ddosWindow), a.peakPPS, a.peakBPS, a.usualPPS, a.usualBPS, a.sources, topSources, topPorts, protocols).Scan(&a.id)
+			INSERT INTO ddos_events (tenant_id, device_id, source, target, vector, summary, started_at, last_seen_at, peak_pps, peak_bps, usual_pps, usual_bps, sources, top_sources, top_ports, protocols, signs)
+			VALUES (current_setting('app.tenant_id')::uuid, NULLIF($1, '')::uuid, 'flow', $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id::text`,
+			device, c.tg.String(), a.vector, text, now.Add(-ddosWindow), a.peakPPS, a.peakBPS, a.usualPPS, a.usualBPS, a.sources, topSources, topPorts, protocols, a.signs).Scan(&a.id)
 	}
 	_, err := tx.Exec(ctx, `
-		UPDATE ddos_events SET last_seen_at = $2, vector = $3, summary = $4, peak_pps = $5, peak_bps = $6, sources = $7,
+		UPDATE ddos_events SET last_seen_at = $2, vector = $3, summary = $4, peak_pps = $5, peak_bps = $6, sources = $7, signs = $13,
 			top_sources = CASE WHEN $8 THEN $9 ELSE top_sources END, top_ports = CASE WHEN $8 THEN $10 ELSE top_ports END,
 			protocols = CASE WHEN $8 THEN $11 ELSE protocols END, device_id = COALESCE(device_id, NULLIF($12, '')::uuid)
 		WHERE id = $1`,
-		a.id, now, a.vector, text, a.peakPPS, a.peakBPS, a.sources, c.pps >= a.peakPPS, topSources, topPorts, protocols, device)
+		a.id, now, a.vector, text, a.peakPPS, a.peakBPS, a.sources, c.pps >= a.peakPPS, topSources, topPorts, protocols, device, a.signs)
 	return err
 }
 
@@ -589,14 +686,14 @@ func (d *DDoS) load(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, `UPDATE ddos_events SET ended_at = last_seen_at WHERE source = 'flow' AND ended_at IS NULL`); err != nil {
 			return err
 		}
-		r, err := tx.Query(ctx, `SELECT tenant_id::text, target, pps, bps, samples, updated_at FROM ddos_baselines WHERE updated_at > now() - interval '7 days'`)
+		r, err := tx.Query(ctx, `SELECT tenant_id::text, target, pps, bps, samples, updated_at, sources, syn_pps FROM ddos_baselines WHERE updated_at > now() - interval '7 days'`)
 		if err != nil {
 			return err
 		}
 		defer r.Close()
 		for r.Next() {
 			var x row
-			if err := r.Scan(&x.tenantID, &x.target, &x.u.pps, &x.u.bps, &x.u.samples, &x.u.seen); err != nil {
+			if err := r.Scan(&x.tenantID, &x.target, &x.u.pps, &x.u.bps, &x.u.samples, &x.u.seen, &x.u.sources, &x.u.syn); err != nil {
 				return err
 			}
 			rows = append(rows, x)
@@ -648,9 +745,9 @@ func (d *DDoS) saveBaselines(ctx context.Context, now time.Time) error {
 		err := db.InTenant(ctx, d.pool, tenantID, func(tx pgx.Tx) error {
 			batch := &pgx.Batch{}
 			for tg, u := range m {
-				batch.Queue(`INSERT INTO ddos_baselines (tenant_id, target, pps, bps, samples, updated_at)
-					VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5)
-					ON CONFLICT (tenant_id, target) DO UPDATE SET pps = $2, bps = $3, samples = $4, updated_at = $5`, tg, u.pps, u.bps, u.samples, u.seen)
+				batch.Queue(`INSERT INTO ddos_baselines (tenant_id, target, pps, bps, samples, updated_at, sources, syn_pps)
+					VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7)
+					ON CONFLICT (tenant_id, target) DO UPDATE SET pps = $2, bps = $3, samples = $4, updated_at = $5, sources = $6, syn_pps = $7`, tg, u.pps, u.bps, u.samples, u.seen, u.sources, u.syn)
 			}
 			batch.Queue(`DELETE FROM ddos_baselines WHERE updated_at < $1`, now.Add(-7*24*time.Hour))
 			return tx.SendBatch(ctx, batch).Close()
@@ -665,7 +762,7 @@ func (d *DDoS) saveBaselines(ctx context.Context, now time.Time) error {
 func (d *DDoS) refreshSettings(ctx context.Context) error {
 	settings := map[string]Settings{}
 	err := db.AsSystem(ctx, d.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id::text, enabled, min_pps, min_mbps, factor, networks FROM ddos_settings`)
+		rows, err := tx.Query(ctx, `SELECT tenant_id::text, enabled, min_pps, min_mbps, factor, networks, min_sources, min_syn_pps FROM ddos_settings`)
 		if err != nil {
 			return err
 		}
@@ -673,7 +770,7 @@ func (d *DDoS) refreshSettings(ctx context.Context) error {
 		for rows.Next() {
 			var id string
 			var s Settings
-			if err := rows.Scan(&id, &s.Enabled, &s.MinPPS, &s.MinMbps, &s.Factor, &s.Networks); err != nil {
+			if err := rows.Scan(&id, &s.Enabled, &s.MinPPS, &s.MinMbps, &s.Factor, &s.Networks, &s.MinSources, &s.MinSynPPS); err != nil {
 				return err
 			}
 			s.prefixes, _ = ParseNetworks(s.Networks)
@@ -796,6 +893,7 @@ type Event struct {
 	TopSources json.RawMessage `json:"top_sources"`
 	TopPorts   json.RawMessage `json:"top_ports"`
 	Protocols  json.RawMessage `json:"protocols"`
+	Signs      string          `json:"signs"`
 }
 
 // Events lists a tenant's attacks: those going on first, then the most recent, back to since.
@@ -803,7 +901,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 	rows, err := tx.Query(ctx, `
 		SELECT e.id::text, COALESCE(e.device_id::text, ''), COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''),
 			e.source, e.target, e.vector, e.summary, e.started_at, e.last_seen_at, e.ended_at, e.peak_pps, e.peak_bps,
-			e.usual_pps, e.usual_bps, e.sources, e.top_sources, e.top_ports, e.protocols
+			e.usual_pps, e.usual_bps, e.sources, e.top_sources, e.top_ports, e.protocols, e.signs
 		FROM ddos_events e LEFT JOIN devices d ON d.id = e.device_id
 		WHERE e.ended_at IS NULL OR e.started_at >= $1
 		ORDER BY e.ended_at IS NULL DESC, e.started_at DESC LIMIT $2`, since, limit)
@@ -815,7 +913,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 	for rows.Next() {
 		var e Event
 		if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Source, &e.Target, &e.Vector, &e.Summary, &e.StartedAt, &e.LastSeenAt, &e.EndedAt,
-			&e.PeakPPS, &e.PeakBPS, &e.UsualPPS, &e.UsualBPS, &e.Sources, &e.TopSources, &e.TopPorts, &e.Protocols); err != nil {
+			&e.PeakPPS, &e.PeakBPS, &e.UsualPPS, &e.UsualBPS, &e.Sources, &e.TopSources, &e.TopPorts, &e.Protocols, &e.Signs); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -826,7 +924,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 // LoadSettings reads a tenant's settings, or the defaults.
 func LoadSettings(ctx context.Context, tx pgx.Tx) (Settings, error) {
 	s := DefaultSettings()
-	err := tx.QueryRow(ctx, `SELECT enabled, min_pps, min_mbps, factor, networks, watch_ports FROM ddos_settings`).Scan(&s.Enabled, &s.MinPPS, &s.MinMbps, &s.Factor, &s.Networks, &s.WatchPorts)
+	err := tx.QueryRow(ctx, `SELECT enabled, min_pps, min_mbps, factor, networks, watch_ports, min_sources, min_syn_pps FROM ddos_settings`).Scan(&s.Enabled, &s.MinPPS, &s.MinMbps, &s.Factor, &s.Networks, &s.WatchPorts, &s.MinSources, &s.MinSynPPS)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, nil
 	}
@@ -836,9 +934,9 @@ func LoadSettings(ctx context.Context, tx pgx.Tx) (Settings, error) {
 // SaveSettings stores a tenant's settings after checking them.
 func SaveSettings(ctx context.Context, tx pgx.Tx, s Settings) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO ddos_settings (tenant_id, enabled, min_pps, min_mbps, factor, networks, watch_ports, updated_at)
-		VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, now())
-		ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, min_pps = $2, min_mbps = $3, factor = $4, networks = $5, watch_ports = $6, updated_at = now()`,
-		s.Enabled, s.MinPPS, s.MinMbps, s.Factor, s.Networks, s.WatchPorts)
+		INSERT INTO ddos_settings (tenant_id, enabled, min_pps, min_mbps, factor, networks, watch_ports, min_sources, min_syn_pps, updated_at)
+		VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, $8, now())
+		ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, min_pps = $2, min_mbps = $3, factor = $4, networks = $5, watch_ports = $6, min_sources = $7, min_syn_pps = $8, updated_at = now()`,
+		s.Enabled, s.MinPPS, s.MinMbps, s.Factor, s.Networks, s.WatchPorts, s.MinSources, s.MinSynPPS)
 	return err
 }
