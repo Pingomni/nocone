@@ -88,6 +88,17 @@ paths:
     delete: {summary: "Delete a policy. Rules that used it stop escalating (needs notifications.manage)", parameters: [{name: policyID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
   /account/permissions:
     get: {summary: "What you may do beyond reading, in display order, to limit a token to part of it", responses: {'200': {description: OK}}}
+  /response-actions:
+    get: {summary: "Response actions: requests sent to another system when an alert of chosen rules fires or clears. Settings (method, url, headers, body) only for those who manage them; the signing secret never (needs actions.approve)", responses: {'200': {description: OK}}}
+    post: {summary: "Add an action: name, on_event (firing or resolved), rule_ids, mode (auto or approval), max_per_hour and config {method, url, headers, body, secret}. Details of the alert can fill in the path and body, never the host (needs actions.manage)", responses: {'201': {description: Added}, '400': {description: Not valid}}}
+  /response-actions/test: {post: {summary: "Send an action's request once with a sample alert: config, or id to test it as saved (needs actions.manage)", responses: {'200': {description: The other system accepted it}, '400': {description: It failed}}}}
+  /response-actions/{actionID}:
+    put: {summary: "Change an action. Without config the stored settings are kept; without config.secret, the stored secret (needs actions.manage)", parameters: [{name: actionID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: Delete an action and its history (needs actions.manage), parameters: [{name: actionID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
+  /response-actions/runs: {get: {summary: "Runs of response actions: those waiting for approval first, then the latest 200 (needs actions.approve)", responses: {'200': {description: OK}}}}
+  /response-actions/runs/{runID}/approve: {post: {summary: Approve a run that is waiting (needs actions.approve), parameters: [{name: runID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Queued}, '409': {description: Not waiting any more}}}}
+  /response-actions/runs/{runID}/reject: {post: {summary: Reject a run that is waiting (needs actions.approve), parameters: [{name: runID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Rejected}, '409': {description: Not waiting any more}}}}
+  /response-actions/runs/{runID}/again: {post: {summary: Run a finished run's action again for the same alert (needs actions.approve), parameters: [{name: runID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Queued}, '409': {description: Can't be run again}}}}
   /ddos:
     get: {summary: "DDoS detection settings and attacks: those going on first, then the latest back to days ago (default 30, at most 90)", parameters: [{name: days, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}
   /ddos/settings:

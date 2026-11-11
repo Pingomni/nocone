@@ -186,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 			s.syslogFilterRoutes(r)
 			s.ddosRoutes(r)
 			s.escalationRoutes(r)
+			s.actionRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)
 		})

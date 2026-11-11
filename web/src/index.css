@@ -1907,3 +1907,8 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 .escalation-sub{margin:2px 0 0;font-size:13px;max-width:70ch}
 .escalation-step{border:1px solid var(--ring);border-radius:10px;padding:10px 14px 12px;margin:0 0 12px;display:flex;flex-direction:column;gap:10px}
 .escalation-step legend{font-size:12.5px;font-weight:600;padding:0 6px;color:var(--ink2)}
+
+/* Response actions */
+.actions-waiting{margin-bottom:22px}
+.actions-waiting .escalation-title{margin-bottom:8px}
+.actions-history{margin:26px 0 10px}

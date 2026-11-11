@@ -529,6 +529,10 @@ func nullable(id string) *string {
 var severityRank = map[string]int{"warning": 1, "serious": 2, "critical": 3}
 
 func enqueue(ctx context.Context, tx pgx.Tx, r rule, alertID, event string) error {
+	// Whatever tells people also asks for the rule's response actions. A silenced alert reaches neither.
+	if err := requestActions(ctx, tx, r, alertID, event); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO notifications (tenant_id, channel_id, alert_id, event)
 		SELECT $1, c.id, $2, $3 FROM notification_channels c

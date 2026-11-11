@@ -152,6 +152,9 @@ export function AlertTable({ alerts, canAck, hideDevice, selectable }: { alerts:
 
 export function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNode; title: string; sub: string; isAdmin?: boolean }) {
   const inSettings = useLocation().pathname.startsWith('/settings')
+  // Response actions are for people who may approve them: operators, or a role that says so.
+  const who = useQuery<{ role: string; scoped?: boolean; permissions?: string[] | null } | null>({ queryKey: ['me'], enabled: false }).data
+  const canActions = !!who && !who.scoped && (who.role !== 'viewer' || !!who.permissions?.includes('actions.approve'))
   return (
     <>
       <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
@@ -162,6 +165,7 @@ export function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNo
           <NavLink to="/alerts/log">Alert logging</NavLink>
           <NavLink to="/alerts/syslog">Syslog rules</NavLink>
           {isAdmin !== false && <NavLink to="/alerts/contacts">Contacts</NavLink>}
+          {canActions && <NavLink to="/alerts/actions">Actions</NavLink>}
           <span className="alert-tabs-add">
             <Link to="/alerts/syslog"><CirclePlus size={15} aria-hidden="true" /> Add syslog rule</Link>
             <Link to="/alerts/checkers/new"><CirclePlus size={15} aria-hidden="true" /> Add checker</Link>

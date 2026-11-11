@@ -243,6 +243,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["poller"], func() { localPoller.Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewEngine(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
+	start(cfg.Roles["alerts"], func() { alert.NewActionRunner(pool, box).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
 	start(cfg.Roles["alerts"], func() { billing.NewWorker(pool, metricsClient).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { problem.Run(ctx, pool) })

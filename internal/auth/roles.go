@@ -24,6 +24,7 @@ const (
 	PermAgentReport   = "agent.report"
 	PermIPAMManage    = "ipam.manage"
 	PermTraceManage   = "traces.manage"
+	PermActionApprove = "actions.approve"
 )
 
 // Actions that are an administrator's unless a custom role grants them: each changes how the
@@ -39,6 +40,7 @@ const (
 	PermReportSend    = "reports.schedule"
 	PermConfigView    = "config.view"
 	PermAuditView     = "audit.view"
+	PermActionsManage = "actions.manage"
 )
 
 // Permissions lists every action a custom role can grant, with its description.
@@ -52,6 +54,7 @@ var Permissions = map[string]string{
 	PermAgentReport:   "Send agent reports",
 	PermIPAMManage:    "Change the IP address plan, and scan subnets",
 	PermTraceManage:   "Add, change and delete monitored paths",
+	PermActionApprove: "Approve, reject and re-run response actions",
 	PermNotifications: "Manage notification channels and escalation policies",
 	PermSyslogFilters: "Add and delete syslog filters",
 	PermDDoSSettings:  "Change DDoS detection settings",
@@ -62,18 +65,19 @@ var Permissions = map[string]string{
 	PermReportSend:    "Schedule reports by email",
 	PermConfigView:    "Read device configuration backups",
 	PermAuditView:     "Read and export the audit log",
+	PermActionsManage: "Create and change response actions",
 }
 
 // AdminPermissions are the ones operators don't have unless a custom role grants them.
 var AdminPermissions = map[string]bool{
 	PermNotifications: true, PermSyslogFilters: true, PermDDoSSettings: true, PermCheckSettings: true, PermDeviceFields: true,
-	PermDeviceGroups: true, PermCollectors: true, PermReportSend: true, PermConfigView: true, PermAuditView: true,
+	PermDeviceGroups: true, PermCollectors: true, PermReportSend: true, PermConfigView: true, PermAuditView: true, PermActionsManage: true,
 }
 
 // PermissionOrder is the order to list permissions in: everyday ones first.
 var PermissionOrder = []string{
-	PermDevicesManage, PermDevicesPoll, PermMaintenance, PermAlertsAck, PermAlertRules, PermChecksManage, PermAgentReport, PermIPAMManage, PermTraceManage,
-	PermNotifications, PermSyslogFilters, PermDDoSSettings, PermCheckSettings, PermDeviceFields, PermDeviceGroups, PermCollectors, PermReportSend, PermConfigView, PermAuditView,
+	PermDevicesManage, PermDevicesPoll, PermMaintenance, PermAlertsAck, PermAlertRules, PermChecksManage, PermAgentReport, PermIPAMManage, PermTraceManage, PermActionApprove,
+	PermNotifications, PermSyslogFilters, PermDDoSSettings, PermCheckSettings, PermDeviceFields, PermDeviceGroups, PermCollectors, PermReportSend, PermConfigView, PermAuditView, PermActionsManage,
 }
 
 // Can reports whether a user may take an action. Administrators can take them all, and operators
