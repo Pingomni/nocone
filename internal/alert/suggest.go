@@ -49,7 +49,7 @@ func (s *Store) Suggestions(ctx context.Context, tenantID string, now time.Time)
 				array_agg(EXTRACT(EPOCH FROM (a.resolved_at - a.fired_at))::int) FILTER (WHERE a.resolved_at IS NOT NULL AND a.acked_at IS NULL)
 			FROM alerts a JOIN alert_rules r ON r.id = a.rule_id
 			WHERE a.fired_at > $1 AND r.enabled
-			  AND r.kind NOT IN ('syslog_match', 'trap_match', 'service_restart', 'loop_detected', 'ddos')
+			  AND r.kind NOT IN ('syslog_match', 'trap_match', 'service_restart', 'loop_detected', 'ddos', 'config_rule')
 			GROUP BY r.id HAVING count(*) >= $2
 			ORDER BY count(*) DESC`, now.Add(-suggestWindow), suggestMinAlerts)
 		if err != nil {

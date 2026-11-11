@@ -85,7 +85,7 @@ func (r *Rule) Validate() error {
 		if err := r.validateChecker(); err != nil {
 			return err
 		}
-	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed", "collector_offline", "service_down", "service_restart", "loop_detected", "ddos":
+	case "device_down", "snmp_down", "port_down", "entity_state", "check_failed", "collector_offline", "service_down", "service_restart", "loop_detected", "ddos", "config_rule":
 		r.Threshold = nil
 	case "syslog_match", "trap_match":
 		r.Threshold = nil

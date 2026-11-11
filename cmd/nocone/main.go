@@ -267,6 +267,9 @@ func runServer(ctx context.Context) error {
 	}
 	apiServer := api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui)
 	apiServer.TrustProxies(cfg.TrustedProxies)
+	configRules := configbackup.NewRules(pool, box)
+	apiServer.UseConfigRules(configRules)
+	start(cfg.Roles["alerts"], func() { configRules.Run(ctx) })
 	apiServer.UseForwarding(forward.NewStore(pool, box))
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)

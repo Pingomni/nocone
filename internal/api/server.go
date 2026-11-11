@@ -56,6 +56,7 @@ const (
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
 	forwarding    *forward.Store
+	configRules   *configbackup.Rules
 	diskMu        sync.Mutex
 	diskCheckedAt time.Time
 	diskWarning   *diskWarning
@@ -190,6 +191,7 @@ func (s *Server) Handler() http.Handler {
 			s.escalationRoutes(r)
 			s.actionRoutes(r)
 			s.forwardingRoutes(r)
+			s.configRuleRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)
 		})

@@ -143,7 +143,8 @@ func seedDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 				($1, 'Service down', 'service_down', NULL, 60, 'serious'),
 				($1, 'Service restarted', 'service_restart', NULL, 0, 'warning'),
 				($1, 'Network loop', 'loop_detected', NULL, 0, 'critical'),
-				($1, 'DDoS attack', 'ddos', NULL, 0, 'critical')`, id)
+				($1, 'DDoS attack', 'ddos', NULL, 0, 'critical'),
+				($1, 'Configuration breaks a rule', 'config_rule', NULL, 0, 'serious')`, id)
 			if err != nil {
 				return err
 			}
@@ -259,6 +260,13 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 				WHERE m.tenant_id = e.tenant_id AND m.target = e.target AND m.state = 'active' LIMIT 1), '')
 			FROM ddos_events e LEFT JOIN devices d ON d.id = e.device_id
 			WHERE e.ended_at IS NULL AND (d.id IS NULL OR d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
+	case "config_rule":
+		// A finding says only which rule and device, never a line of the configuration, so the alert
+		// can go to any channel.
+		query = `SELECT f.rule_id::text || ':' || f.device_id::text, d.id::text, ` + deviceLabel + ` || ': the configuration breaks the rule "' || c.name || '"' ||
+				CASE c.kind WHEN 'forbid' THEN ' (line ' || f.line || ' must not be there)' ELSE ' (a required line is missing)' END
+			FROM config_findings f JOIN config_rules c ON c.id = f.rule_id JOIN devices d ON d.id = f.device_id
+			WHERE c.enabled AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)`
 	case "syslog_match":
 		// The wait is the look-back here: the alert clears once no match has arrived for that long.
 		return logViolations(ctx, tx, `
@@ -302,7 +310,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		return nil, fmt.Errorf("unknown rule kind %q", r.kind)
 	}
 	args := []any{threshold, now}
-	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" || r.kind == "loop_detected" || r.kind == "ddos" {
+	if r.kind == "device_down" || r.kind == "snmp_down" || r.kind == "port_down" || r.kind == "entity_state" || r.kind == "service_down" || r.kind == "service_restart" || r.kind == "loop_detected" || r.kind == "ddos" || r.kind == "config_rule" {
 		// These queries don't use the threshold, and Postgres can't infer an unused parameter's type.
 		query = "WITH unused AS (SELECT $1::double precision) " + query
 	}

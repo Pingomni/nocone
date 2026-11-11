@@ -6,6 +6,7 @@ import { BrandingSettings } from './pages/Branding'
 import { ResponseActions } from './pages/ResponseActions'
 import { DDoSSettings } from './pages/DDoSSettings'
 import { AuditForwarding } from './pages/AuditForwarding'
+import { ConfigRules } from './pages/ConfigRules'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
 import { DataSettings, firstSetting, GeneralSettings, SecuritySettings, SettingsLayout, SETTINGS_PERMISSIONS, SyslogSettings, SystemSettings } from './pages/Settings'
@@ -164,6 +165,7 @@ export default function App() {
           {isAdmin && <Route path="port-rules" element={<PortRules />} />}
           {isAdmin && <Route path="setup-rules" element={<SetupRules />} />}
           {has('ddos.settings') && <Route path="ddos" element={<DDoSSettings platformAdmin={Boolean(me.data.platform_admin)} />} />}
+          {has('config.view') && <Route path="config-rules" element={<ConfigRules canManage={has('config.rules')} canGroups={has('devices.groups')} />} />}
           {has('devices.fields') && <Route path="device-fields" element={<DeviceFieldSettings />} />}
           {has('syslog.filters') && <Route path="syslog-filters" element={<SyslogFilters />} />}
           {isAdmin && <Route path="syslog" element={<SyslogSettings user={me.data} />} />}
