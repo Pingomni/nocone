@@ -142,6 +142,9 @@ type window struct {
 	sources                             map[netip.Addr]uint64
 	srcPorts, dstPorts                  map[uint16]uint64
 	devices                             map[string]uint64
+	// sizes counts packets by size, in steps of 16 bytes, and flags by the TCP flags they carried.
+	sizes map[uint16]uint64
+	flags map[uint8]uint64
 }
 
 type usual struct {
@@ -160,8 +163,10 @@ type attack struct {
 	sources            int
 	vector             string
 	usualPPS, usualBPS float64
-	// signs are what gave the attack away when it was at its worst.
-	signs string
+	// signs are what gave the attack away when it was at its worst, and pattern what its packets
+	// had in common then.
+	signs   string
+	pattern string
 }
 
 type tenantWatch struct {
@@ -264,6 +269,7 @@ func (d *DDoS) Observe(tenantID, deviceID string, records []Record) {
 			if !w.detailed && busy {
 				w.detailed = true
 				w.srcPorts, w.dstPorts, w.devices = map[uint16]uint64{}, map[uint16]uint64{}, map[string]uint64{}
+				w.sizes, w.flags = map[uint16]uint64{}, map[uint8]uint64{}
 			}
 			if !w.detailed {
 				continue
@@ -272,6 +278,14 @@ func (d *DDoS) Observe(tenantID, deviceID string, records []Record) {
 			if r.Protocol == 6 || r.Protocol == 17 {
 				countPort(w.srcPorts, r.SrcPort, r.Packets)
 				countPort(w.dstPorts, r.DstPort, r.Packets)
+			}
+			if r.Packets > 0 {
+				countPort(w.sizes, uint16(min(r.Bytes/r.Packets, 9000)/16), r.Packets)
+			}
+			if r.Protocol == 6 {
+				if _, ok := w.flags[r.TCPFlags]; ok || len(w.flags) < 64 {
+					w.flags[r.TCPFlags] = addCapped(w.flags[r.TCPFlags], r.Packets)
+				}
 			}
 			if _, ok := w.devices[deviceID]; ok || len(w.devices) < 64 {
 				w.devices[deviceID] = addCapped(w.devices[deviceID], r.Packets)
@@ -326,6 +340,82 @@ func classify(w *window) string {
 		return "Flood from many sources"
 	}
 	return "Mixed flood"
+}
+
+// most returns the key that most of a count belongs to, if one holds at least four fifths of it.
+func most[K comparable](m map[K]uint64, total uint64) (K, bool) {
+	var best K
+	var top uint64
+	for k, n := range m {
+		if n > top {
+			best, top = k, n
+		}
+	}
+	return best, total > 0 && top*5 >= total*4
+}
+
+var flagNames = []struct {
+	bit  uint8
+	name string
+}{{0x02, "SYN"}, {0x10, "ACK"}, {0x04, "RST"}, {0x01, "FIN"}, {0x08, "PSH"}, {0x20, "URG"}}
+
+// fingerprint says what most of an attack's packets have in common: the protocol, the TCP flags,
+// a port they come from or go to, and their size. It names only what at least four fifths of the
+// packets share, so each part is something a filter could match without catching much else.
+func fingerprint(w *window) string {
+	if !w.detailed || w.detailPackets == 0 {
+		return ""
+	}
+	var parts []string
+	protocol := ""
+	switch {
+	case w.udp*5 >= w.packets*4:
+		protocol = "UDP"
+	case w.tcp*5 >= w.packets*4:
+		protocol = "TCP"
+	case w.icmp*5 >= w.packets*4:
+		protocol = "ICMP"
+	}
+	if protocol != "" {
+		parts = append(parts, protocol)
+	}
+	if protocol == "TCP" {
+		if flags, ok := most(w.flags, w.tcp); ok {
+			var set []string
+			for _, f := range flagNames {
+				if flags&f.bit != 0 {
+					set = append(set, f.name)
+				}
+			}
+			switch {
+			case len(set) == 0:
+				parts = append(parts, "no flags set")
+			case len(set) == 1:
+				parts = append(parts, set[0]+" only")
+			default:
+				parts = append(parts, "flags "+strings.Join(set, "+"))
+			}
+		}
+	}
+	if protocol == "UDP" || protocol == "TCP" {
+		if port, ok := most(w.srcPorts, w.detailPackets); ok {
+			text := fmt.Sprintf("from port %d", port)
+			if name, known := amplifiers[port]; known && protocol == "UDP" {
+				text += " (" + name + ")"
+			}
+			if port == 0 {
+				text = "fragments or no port"
+			}
+			parts = append(parts, text)
+		}
+		if port, ok := most(w.dstPorts, w.detailPackets); ok && port != 0 {
+			parts = append(parts, fmt.Sprintf("to port %d", port))
+		}
+	}
+	if size, ok := most(w.sizes, w.detailPackets); ok {
+		parts = append(parts, fmt.Sprintf("packets of about %d bytes", int(size)*16+8))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // Ranked is one entry of a top list.
@@ -638,12 +728,18 @@ func record(ctx context.Context, tx pgx.Tx, c change, now time.Time) error {
 		if len(c.signs) > 0 {
 			a.signs = strings.Join(c.signs, "; ")
 		}
+		if pattern := fingerprint(w); pattern != "" {
+			a.pattern = pattern
+		}
 	}
 	a.peakPPS, a.peakBPS = max(a.peakPPS, c.pps), max(a.peakBPS, c.bps)
 	a.sources = max(a.sources, sources)
 	text := summary(c.tg, a.vector, a.peakPPS, a.peakBPS, a.sources, w.moreSources > 0, c.usual)
 	if a.signs != "" {
 		text += ". Signs: " + a.signs
+	}
+	if a.pattern != "" {
+		text += ". Pattern: " + a.pattern
 	}
 	topSources, _ := json.Marshal(topOf(w.sources, netip.Addr.String))
 	ports := w.srcPorts
@@ -655,16 +751,16 @@ func record(ctx context.Context, tx pgx.Tx, c change, now time.Time) error {
 	device := biggest(w.devices)
 	if a.id == "" {
 		return tx.QueryRow(ctx, `
-			INSERT INTO ddos_events (tenant_id, device_id, source, target, vector, summary, started_at, last_seen_at, peak_pps, peak_bps, usual_pps, usual_bps, sources, top_sources, top_ports, protocols, signs)
-			VALUES (current_setting('app.tenant_id')::uuid, NULLIF($1, '')::uuid, 'flow', $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id::text`,
-			device, c.tg.String(), a.vector, text, now.Add(-ddosWindow), a.peakPPS, a.peakBPS, a.usualPPS, a.usualBPS, a.sources, topSources, topPorts, protocols, a.signs).Scan(&a.id)
+			INSERT INTO ddos_events (tenant_id, device_id, source, target, vector, summary, started_at, last_seen_at, peak_pps, peak_bps, usual_pps, usual_bps, sources, top_sources, top_ports, protocols, signs, fingerprint)
+			VALUES (current_setting('app.tenant_id')::uuid, NULLIF($1, '')::uuid, 'flow', $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id::text`,
+			device, c.tg.String(), a.vector, text, now.Add(-ddosWindow), a.peakPPS, a.peakBPS, a.usualPPS, a.usualBPS, a.sources, topSources, topPorts, protocols, a.signs, a.pattern).Scan(&a.id)
 	}
 	_, err := tx.Exec(ctx, `
-		UPDATE ddos_events SET last_seen_at = $2, vector = $3, summary = $4, peak_pps = $5, peak_bps = $6, sources = $7, signs = $13,
+		UPDATE ddos_events SET last_seen_at = $2, vector = $3, summary = $4, peak_pps = $5, peak_bps = $6, sources = $7, signs = $13, fingerprint = $14,
 			top_sources = CASE WHEN $8 THEN $9 ELSE top_sources END, top_ports = CASE WHEN $8 THEN $10 ELSE top_ports END,
 			protocols = CASE WHEN $8 THEN $11 ELSE protocols END, device_id = COALESCE(device_id, NULLIF($12, '')::uuid)
 		WHERE id = $1`,
-		a.id, now, a.vector, text, a.peakPPS, a.peakBPS, a.sources, c.pps >= a.peakPPS, topSources, topPorts, protocols, device, a.signs)
+		a.id, now, a.vector, text, a.peakPPS, a.peakBPS, a.sources, c.pps >= a.peakPPS, topSources, topPorts, protocols, device, a.signs, a.pattern)
 	return err
 }
 
@@ -894,6 +990,8 @@ type Event struct {
 	TopPorts   json.RawMessage `json:"top_ports"`
 	Protocols  json.RawMessage `json:"protocols"`
 	Signs      string          `json:"signs"`
+	// Fingerprint is what most of the attack's packets have in common.
+	Fingerprint string `json:"fingerprint"`
 }
 
 // Events lists a tenant's attacks: those going on first, then the most recent, back to since.
@@ -901,7 +999,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 	rows, err := tx.Query(ctx, `
 		SELECT e.id::text, COALESCE(e.device_id::text, ''), COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''),
 			e.source, e.target, e.vector, e.summary, e.started_at, e.last_seen_at, e.ended_at, e.peak_pps, e.peak_bps,
-			e.usual_pps, e.usual_bps, e.sources, e.top_sources, e.top_ports, e.protocols, e.signs
+			e.usual_pps, e.usual_bps, e.sources, e.top_sources, e.top_ports, e.protocols, e.signs, e.fingerprint
 		FROM ddos_events e LEFT JOIN devices d ON d.id = e.device_id
 		WHERE e.ended_at IS NULL OR e.started_at >= $1
 		ORDER BY e.ended_at IS NULL DESC, e.started_at DESC LIMIT $2`, since, limit)
@@ -913,7 +1011,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 	for rows.Next() {
 		var e Event
 		if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Source, &e.Target, &e.Vector, &e.Summary, &e.StartedAt, &e.LastSeenAt, &e.EndedAt,
-			&e.PeakPPS, &e.PeakBPS, &e.UsualPPS, &e.UsualBPS, &e.Sources, &e.TopSources, &e.TopPorts, &e.Protocols, &e.Signs); err != nil {
+			&e.PeakPPS, &e.PeakBPS, &e.UsualPPS, &e.UsualBPS, &e.Sources, &e.TopSources, &e.TopPorts, &e.Protocols, &e.Signs, &e.Fingerprint); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

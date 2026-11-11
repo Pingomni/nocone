@@ -30,6 +30,7 @@ interface DDoSEvent {
   top_ports: Ranked[]
   protocols: Record<string, number>
   signs: string
+  fingerprint: string
 }
 interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string; watch_ports: boolean; min_sources: number; min_syn_pps: number }
 interface DDoSData { settings: DDoSSettings; events: DDoSEvent[] }
@@ -68,6 +69,7 @@ function Attack({ e }: { e: DDoSEvent }) {
         <span>{e.source === 'flow' ? 'From flows' : 'From SNMP port counters: a sudden surge, not a named target'}</span>
       </p>
       {e.signs && <p><span className="dim">What gave it away:</span> {e.signs}</p>}
+      {e.fingerprint && <p><span className="dim">What its packets have in common:</span> <span className="mono">{e.fingerprint}</span></p>}
       <dl className="facts ddos-facts">
         <div><dt>Peak packets</dt><dd>{rate(e.peak_pps, 'pps')}</dd></div>
         <div><dt>Peak traffic</dt><dd>{rate(e.peak_bps, 'bps')}</dd></div>

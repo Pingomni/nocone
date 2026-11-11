@@ -76,6 +76,10 @@ func TestAmplificationAttackIsFoundNamedAndEnds(t *testing.T) {
 	if !strings.Contains(string(e.TopPorts), `"123"`) {
 		t.Fatalf("an amplification lists the ports it comes from: %s", e.TopPorts)
 	}
+	// The pattern is what a filter against it would match: every part is shared by most packets.
+	if e.Fingerprint != "UDP, from port 123 (NTP), to port 44321, packets of about 504 bytes" || !strings.Contains(e.Summary, "Pattern: UDP, from port 123 (NTP)") {
+		t.Fatalf("fingerprint %q, summary %q", e.Fingerprint, e.Summary)
+	}
 	// The other tenant sees nothing of it.
 	if other := events(t, f, f.tenantB); len(other) != 0 {
 		t.Fatalf("other tenant saw %+v", other)
@@ -122,6 +126,10 @@ func TestBusyServerIsNotAnAttack(t *testing.T) {
 	list := events(t, f, f.tenantA)
 	if len(list) != 1 || list[0].Vector != "SYN flood" || list[0].UsualPPS < 70000 {
 		t.Fatalf("events %+v", list)
+	}
+	// What the packets share: SYN alone, one source port (the test's flood uses one), port 443.
+	if list[0].Fingerprint != "TCP, SYN only, from port 40000, to port 443, packets of about 504 bytes" {
+		t.Fatalf("fingerprint %q", list[0].Fingerprint)
 	}
 	// What was learned survives a restart.
 	if err := d.saveBaselines(ctx, start.Add(31*time.Minute)); err != nil {
