@@ -148,10 +148,22 @@ export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean
       </div>
       {data.isError && <div className="notice" role="alert">Couldn't load attacks.</div>}
       {settings && !settings.enabled && <div className="notice" role="status">Detection is off. {isAdmin ? 'Turn it on in Detection settings.' : 'An administrator can turn it on.'}</div>}
-      {settings && (
-        <p className="dim ddos-limits">
-          An attack on an address is over {count(settings.min_pps)} packets a second or {count(settings.min_mbps)} Mbps{settings.min_sources > 0 && `, or ${count(settings.min_sources)} different outside addresses in a minute`}{settings.min_syn_pps > 0 && `, or ${count(settings.min_syn_pps)} new connections a second`}, and {settings.factor} times what is usual for it. {settings.networks.trim() ? `Watching ${settings.networks.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length} of your networks.` : 'Watching every destination.'}
-        </p>
+      {settings && data.data && (
+        <>
+          <dl className="ddos-status">
+            <div className={settings.enabled ? 'good' : 'off'}><dt>Detection</dt><dd>{settings.enabled ? 'Watching' : 'Off'}</dd><dd className="more">{settings.enabled ? (settings.watch_ports ? 'Flows and port counters' : 'Flows only') : 'Nothing is checked'}</dd></div>
+            <div className={live.length > 0 ? 'critical' : 'good'}><dt>Right now</dt><dd>{live.length === 0 ? 'No attack' : live.length === 1 ? '1 attack' : `${live.length} attacks`}</dd><dd className="more">{live.length > 0 ? `Peak ${rate(Math.max(...live.map(e => e.peak_bps)), 'bps')}` : 'Checked every minute'}</dd></div>
+            <div><dt>Last 30 days</dt><dd>{past.length === 0 ? 'None' : past.length === 1 ? '1 attack' : `${past.length} attacks`}</dd><dd className="more">{past.length > 0 ? `Biggest ${rate(Math.max(...past.map(e => e.peak_bps)), 'bps')}` : 'Nothing reported'}</dd></div>
+            <div><dt>Counts as an attack</dt><dd>{settings.factor}× the usual level</dd><dd className="more">and over one of the limits below</dd></div>
+          </dl>
+          <ul className="ddos-rules" aria-label="Limits for one address">
+            <li><b>{count(settings.min_pps)}</b> packets a second</li>
+            <li><b>{count(settings.min_mbps)}</b> Mbps</li>
+            {settings.min_sources > 0 && <li><b>{count(settings.min_sources)}</b> outside addresses in a minute</li>}
+            {settings.min_syn_pps > 0 && <li><b>{count(settings.min_syn_pps)}</b> new connections a second</li>}
+            <li className="dim">{settings.networks.trim() ? 'Watching your networks only' : 'Watching every destination'}</li>
+          </ul>
+        </>
       )}
       <h2 className="ddos-heading">Going on now</h2>
       {data.data && (live.length === 0

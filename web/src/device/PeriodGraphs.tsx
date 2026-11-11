@@ -69,14 +69,14 @@ function Cell({ period, path, fmt, yMax, fit, area, title, totals, emptyText, mi
       <div className="chart period-chart"><UPlotChart data={graph.data} emptyText={emptyText} mirror={mirror} colors={COLORS} fmt={fmt} yMax={yMax} fit={fit} area={area} label={`${title}, ${period.label}`} bare /></div>
       {graph.isError && <p className="dim">Couldn't load this graph.</p>}
       {series.length > 0 && (
-        <table className="period-stats">
+        <table className={`period-stats${series.length === 1 ? ' one' : ''}`}>
           <thead><tr><th><span className="sr-only">Series</span></th><th className="num">Now</th><th className="num">Avg</th><th className="num">Max</th>{totals && <th className="num">95th</th>}</tr></thead>
           <tbody>
             {series.map((s, i) => {
               const stats = summary(s.values)
               return (
                 <tr key={s.name}>
-                  <th scope="row"><i style={{ background: `var(${COLORS[i] ?? COLORS[0]})` }} /><span title={s.name}>{SHORT_NAMES[s.name] ?? s.name}</span></th>
+                  <th scope="row"><i style={{ background: `var(${COLORS[i] ?? COLORS[0]})` }} /><span title={s.name} className={series.length === 1 ? 'sr-only' : undefined}>{SHORT_NAMES[s.name] ?? s.name}</span></th>
                   <td className="num">{stats ? fmt(stats.now) : '–'}</td>
                   <td className="num">{stats ? fmt(stats.avg) : '–'}</td>
                   <td className="num">{stats ? fmt(stats.max) : '–'}</td>

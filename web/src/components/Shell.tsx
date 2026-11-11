@@ -296,7 +296,7 @@ function UsageBanner({ tenant }: { tenant: string }) {
     }
   })
   const { pathname } = useLocation()
-  if (!profile.data || profile.data.org_type || later || pathname.startsWith('/settings')) return null
+  if (!profile.data || profile.data.org_type || later || pathname !== '/') return null
   return (
     <div className="usage-banner" role="status">
       <span>Is this a service provider's network, with customers, or a data centre's, with projects? Choose, so {brandName()} uses your words.</span>

@@ -60,6 +60,43 @@ const lastKnown = (values: (number | null)[]) => {
 
 const isOutbound = (name: string) => /\bout(bound)?$/i.test(name)
 
+const isOverlay = (name: string) => /^(Previous|Trend) /.test(name)
+
+// A fill that is strongest at the line and fades towards the baseline, so the line stays the
+// thing that is read and two fills never hide each other.
+function fade(color: string, from: string, to: string) {
+  return (u: uPlot) => {
+    const zero = u.valToPos(0, 'y', true)
+    const top = u.bbox.top
+    const bottom = u.bbox.top + u.bbox.height
+    const base = Number.isFinite(zero) ? Math.min(Math.max(zero, top), bottom) : bottom
+    // Mirrored graphs fade towards zero from both sides.
+    const gradient = u.ctx.createLinearGradient(0, top, 0, bottom)
+    const at = (base - top) / Math.max(bottom - top, 1)
+    gradient.addColorStop(0, color + from)
+    gradient.addColorStop(Math.min(Math.max(at, 0), 1), color + to)
+    gradient.addColorStop(1, color + (at < 0.98 ? from : to))
+    return gradient
+  }
+}
+
+// The axis is as wide as its longest label and no wider, so a small graph keeps its room for data.
+function fitAxis(u: uPlot, values: string[] | null, axisIdx: number, cycle: number): number {
+  const axis = u.axes[axisIdx] as uPlot.Axis & { _size?: number }
+  if (cycle > 1 && axis._size) return axis._size
+  const longest = (values ?? []).reduce((a, v) => (v.length > a.length ? v : a), '')
+  if (!longest) return 34
+  u.ctx.font = AXIS_FONT_PX
+  return Math.ceil(u.ctx.measureText(longest).width) + 16
+}
+
+// "50.0%" beside "100%" reads as two scales: when every label is a whole number, none shows a decimal.
+function wholeTicks(labels: string[]): string[] {
+  return labels.every(l => !/\d\.\d/.test(l) || /\d\.0+(?!\d)/.test(l)) ? labels.map(l => l.replace(/(\d)\.0+(?!\d)/, '$1')) : labels
+}
+
+const AXIS_FONT_PX = '11px "Inter Variable", system-ui, sans-serif'
+
 // Only the drawing is flipped: the legend, tooltip, table and CSV keep the real values.
 function aligned(data: RangeResult, mirror?: boolean): uPlot.AlignedData {
   return [data.times, ...data.series.map(s => (mirror && isOutbound(s.name) ? s.values.map(v => (v == null ? v : -v)) : s.values))] as uPlot.AlignedData
@@ -95,12 +132,13 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
     const axisColor = token('--axis')
     const gridColor = token('--grid')
     const resolved = colors.map(token)
-    const axis = { stroke: axisColor, font: '11px system-ui, sans-serif', grid: { stroke: gridColor, width: 1 }, ticks: { show: false } }
+    const surface = token('--surface')
+    const axis = { stroke: axisColor, font: AXIS_FONT_PX, grid: { stroke: gridColor, width: 1 }, ticks: { show: false } }
     const opts: uPlot.Options = {
       width: Math.max(el.clientWidth, 100),
       height: Math.max(el.clientHeight, 100),
       legend: { show: false },
-      cursor: { drag: { x: true, y: false, setScale: !zoom.current }, points: { size: 8 } },
+      cursor: { y: false, drag: { x: true, y: false, setScale: !zoom.current }, points: { size: 9, width: 2, stroke: surface, fill: (_u, i) => resolved[i - 1] ?? axisColor } },
       scales: { x: { time: true }, y: { range: (_u, min, max) => {
         if (fit && max != null && min != null) {
           const pad = Math.max((max - min) * 0.15, Math.abs(max) * 0.02, 0.5)
@@ -113,20 +151,45 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
         return [0, yMax ?? (max > 0 ? max * 1.1 : 1)]
       } } },
       axes: [
-        { ...axis, grid: { show: false }, size: 28, space: 72, incrs: TIME_STEPS, values: (_u, vals, _i, _s, step) => vals.map(v => timeLabel(v, step)) },
-        { ...axis, size: 74, values: (_u, vals) => vals.map(v => (tick ?? fmt)(mirror ? Math.abs(v) : v)) },
+        // A label that would sit under the value axis's lowest label is left out.
+        { ...axis, grid: { show: false }, size: 28, space: bare ? 58 : 72, incrs: TIME_STEPS, values: (u, vals, _i, _s, step) => vals.map(v => (u.valToPos(v, 'x') < 14 ? '' : timeLabel(v, step))) },
+        { ...axis, size: fitAxis, gap: 8, values: (_u, vals) => wholeTicks(vals.map(v => (tick ?? fmt)(mirror ? Math.abs(v) : v))) },
       ],
       series: [{}, ...current.series.map((s, i) => ({
         label: s.name,
         stroke: resolved[i],
-        width: mirror ? 1.5 : 2,
+        width: mirror || bare ? 1.5 : 2,
         spanGaps: false,
         // A comparison line drawn over the real data stays a line.
-        fill: /^(Previous|Trend) /.test(data?.series[i]?.name ?? '') ? undefined : mirror ? `${resolved[i]}55` : area && i === 0 ? `${resolved[i]}1a` : undefined,
+        fill: isOverlay(s.name) || !/^#[0-9a-f]{6}$/i.test(resolved[i] ?? '') ? undefined : mirror ? fade(resolved[i], '66', '14') : area && i === 0 ? fade(resolved[i], '3d', '05') : undefined,
         fillTo: mirror ? () => 0 : undefined,
         points: { show: false },
       }))],
       hooks: {
+        // Each line ends in a dot at its latest reading, which is the value the legend shows.
+        draw: [u => {
+          const ctx = u.ctx
+          const ratio = uPlot.pxRatio
+          ctx.save()
+          u.series.forEach((series, k) => {
+            if (k === 0 || series.show === false || isOverlay(String(series.label ?? ''))) return
+            const values = u.data[k]
+            let j = values.length - 1
+            while (j >= 0 && values[j] == null) j--
+            if (j < 0) return
+            const x = u.valToPos(u.data[0][j], 'x', true)
+            const y = u.valToPos(values[j] as number, 'y', true)
+            if (x < u.bbox.left || x > u.bbox.left + u.bbox.width + 1 || y < u.bbox.top - 1 || y > u.bbox.top + u.bbox.height + 1) return
+            ctx.beginPath()
+            ctx.arc(x, y, 3.5 * ratio, 0, Math.PI * 2)
+            ctx.fillStyle = resolved[k - 1] ?? axisColor
+            ctx.fill()
+            ctx.lineWidth = 1.5 * ratio
+            ctx.strokeStyle = surface
+            ctx.stroke()
+          })
+          ctx.restore()
+        }],
         setSelect: [u => {
           if (!zoom.current || u.select.width < 4) return
           zoom.current(u.posToVal(u.select.left, 'x'), u.posToVal(u.select.left + u.select.width, 'x'))
@@ -165,7 +228,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
     }
     // Rebuilt for a new theme or series layout; new values go through setData below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, names, hasData, showTable, yMax, fit, mirror])
+  }, [theme, names, hasData, showTable, yMax, fit, mirror, bare])
 
   useEffect(() => {
     if (data && plot.current) plot.current.setData(aligned(data, mirror))

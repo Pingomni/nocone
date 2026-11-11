@@ -200,14 +200,24 @@ function SummaryView({ rows, days }: { rows: string[][]; days: string }) {
   return (
     <div className="summary">
       <p className="summary-when">Network summary, the last {days} days to {today}</p>
-      {[...sections].map(([section, items]) => (
-        <section key={section} className="summary-section">
-          <h3>{section}</h3>
-          <dl>
-            {items.map((row, i) => <div key={i}><dt>{row[1]}</dt><dd>{row[2]}</dd></div>)}
-          </dl>
-        </section>
+      {[...sections].slice(0, 1).map(([section, items]) => (
+        <dl key={section} className="summary-figures" aria-label={section}>
+          {items.map((row, i) => {
+            const [figure, detail] = row[2].split(/ \((.*)\)$/)
+            return <div key={i}><dt>{row[1]}</dt><dd>{figure}</dd>{detail && <dd className="more">{detail}</dd>}</div>
+          })}
+        </dl>
       ))}
+      <div className="summary-columns">
+        {[...sections].slice(1).map(([section, items]) => (
+          <section key={section} className="summary-section">
+            <h3>{section}</h3>
+            <dl>
+              {items.map((row, i) => <div key={i}><dt>{row[1]}</dt><dd>{row[2]}</dd></div>)}
+            </dl>
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
