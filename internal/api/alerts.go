@@ -20,6 +20,7 @@ func (s *Server) alertRoutes(r chi.Router) {
 	r.With(requirePermission(auth.PermAlertsAck), validParam("alertID")).Post("/alerts/{alertID}/ignore", s.handleIgnoreAlert)
 	r.Get("/alert-rules", s.handleListRules)
 	r.Get("/alert-rules/catalog", s.handleCheckerCatalog)
+	r.Get("/alert-rules/suggestions", s.handleRuleSuggestions)
 	r.Post("/alert-rules/test", s.handleTestChecker)
 	r.With(validParam("ruleID")).Get("/alert-rules/{ruleID}/entries", s.handleCheckerEntries)
 	// Rules cover every device in the tenant, so a user limited to some devices can't change them,
@@ -318,4 +319,15 @@ func (s *Server) handleTemplatePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"text": text})
+}
+
+// handleRuleSuggestions returns rules that mostly fire for problems that clear by themselves, with
+// the longer wait that would have spared most of those alerts.
+func (s *Server) handleRuleSuggestions(w http.ResponseWriter, r *http.Request) {
+	list, err := s.alerts.Suggestions(r.Context(), userFrom(r.Context()).TenantID, time.Now())
+	if err != nil {
+		alertError(w, "suggest rule settings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }

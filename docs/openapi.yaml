@@ -99,6 +99,15 @@ paths:
   /response-actions/runs/{runID}/approve: {post: {summary: Approve a run that is waiting (needs actions.approve), parameters: [{name: runID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Queued}, '409': {description: Not waiting any more}}}}
   /response-actions/runs/{runID}/reject: {post: {summary: Reject a run that is waiting (needs actions.approve), parameters: [{name: runID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Rejected}, '409': {description: Not waiting any more}}}}
   /response-actions/runs/{runID}/again: {post: {summary: Run a finished run's action again for the same alert (needs actions.approve), parameters: [{name: runID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Queued}, '409': {description: Can't be run again}}}}
+  /audit/forwarders:
+    get: {summary: "Where the audit log is sent on to as it is written: syslog, Splunk or a web address, with how many records each has had, how far behind it is and its last error. Secrets and tokens are never returned (needs audit.forward)", responses: {'200': {description: OK}}}
+    post: {summary: "Add a destination: name, kind (syslog, webhook or splunk), enabled and config {host, port, protocol} or {url, secret} or {url, token}. It starts from now (needs audit.forward)", responses: {'200': {description: Added}, '400': {description: Not valid}}}
+  /audit/forwarders/test: {post: {summary: "Send one made-up record to a destination as typed; id fills in a stored secret (needs audit.forward)", responses: {'200': {description: Accepted}, '400': {description: It failed}}}}
+  /audit/forwarders/{forwarderID}:
+    put: {summary: "Change a destination; without a secret or token the stored one is kept (needs audit.forward)", parameters: [{name: forwarderID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: Remove a destination (needs audit.forward), parameters: [{name: forwarderID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /alert-rules/suggestions:
+    get: {summary: "Rules whose alerts of the last 30 days mostly cleared by themselves soon after firing, with the longer wait that would have spared at least half of them and how many", responses: {'200': {description: OK}}}
   /ddos:
     get: {summary: "DDoS detection settings and attacks: those going on first, then the latest back to days ago (default 30, at most 90)", parameters: [{name: days, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}
   /ddos/settings:

@@ -38,6 +38,7 @@ import (
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
 	"github.com/Pingomni/nocone/internal/flow"
+	"github.com/Pingomni/nocone/internal/forward"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/housekeeping"
 	"github.com/Pingomni/nocone/internal/ingest"
@@ -245,6 +246,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { alert.NewEngine(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewNotifier(pool, box, sender).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { alert.NewActionRunner(pool, box).Run(ctx) })
+	start(cfg.Roles["alerts"], func() { forward.NewWorker(pool, box).Run(ctx) })
 	// Blackholing over BGP. It does nothing until a tenant sets up a router and turns it on.
 	start(cfg.Roles["alerts"], func() { mitigate.NewManager(pool).Run(ctx) })
 	start(cfg.Roles["alerts"], func() { housekeeping.Run(ctx, pool, housekeeping.Default()) })
@@ -265,6 +267,7 @@ func runServer(ctx context.Context) error {
 	}
 	apiServer := api.New(authSvc, devices, metricsClient, alert.NewStore(pool, box, sender), cfg.CookieSecure, ui)
 	apiServer.TrustProxies(cfg.TrustedProxies)
+	apiServer.UseForwarding(forward.NewStore(pool, box))
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)
 	apiServer.UseOIDReader(localPoller)

@@ -42,6 +42,7 @@ const (
 	PermConfigView    = "config.view"
 	PermAuditView     = "audit.view"
 	PermActionsManage = "actions.manage"
+	PermAuditForward  = "audit.forward"
 )
 
 // Permissions lists every action a custom role can grant, with its description.
@@ -68,18 +69,19 @@ var Permissions = map[string]string{
 	PermConfigView:    "Read device configuration backups",
 	PermAuditView:     "Read and export the audit log",
 	PermActionsManage: "Create and change response actions",
+	PermAuditForward:  "Choose where the audit log is sent on to",
 }
 
 // AdminPermissions are the ones operators don't have unless a custom role grants them.
 var AdminPermissions = map[string]bool{
 	PermNotifications: true, PermSyslogFilters: true, PermDDoSSettings: true, PermCheckSettings: true, PermDeviceFields: true,
-	PermDeviceGroups: true, PermCollectors: true, PermReportSend: true, PermConfigView: true, PermAuditView: true, PermActionsManage: true,
+	PermDeviceGroups: true, PermCollectors: true, PermReportSend: true, PermConfigView: true, PermAuditView: true, PermActionsManage: true, PermAuditForward: true,
 }
 
 // PermissionOrder is the order to list permissions in: everyday ones first.
 var PermissionOrder = []string{
 	PermDevicesManage, PermDevicesPoll, PermMaintenance, PermAlertsAck, PermAlertRules, PermChecksManage, PermAgentReport, PermIPAMManage, PermTraceManage, PermActionApprove, PermDDoSMitigate,
-	PermNotifications, PermSyslogFilters, PermDDoSSettings, PermCheckSettings, PermDeviceFields, PermDeviceGroups, PermCollectors, PermReportSend, PermConfigView, PermAuditView, PermActionsManage,
+	PermNotifications, PermSyslogFilters, PermDDoSSettings, PermCheckSettings, PermDeviceFields, PermDeviceGroups, PermCollectors, PermReportSend, PermConfigView, PermAuditView, PermActionsManage, PermAuditForward,
 }
 
 // Can reports whether a user may take an action. Administrators can take them all, and operators

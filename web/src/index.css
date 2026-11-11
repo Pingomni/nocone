@@ -1925,3 +1925,7 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 /* DDoS protection settings: a rule's limits sit under its description, so its name keeps its width */
 .ddos-rules .check-row{grid-template-columns:minmax(0,1fr)}
 .ddos-rules .check-limits{padding-left:40px;display:flex;flex-wrap:wrap;gap:8px 24px}
+
+/* Alert rule suggestions */
+.rule-suggestions{margin-bottom:18px}
+.rule-suggestions .escalation-title{margin-bottom:8px}

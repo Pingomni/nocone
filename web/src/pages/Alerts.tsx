@@ -38,6 +38,15 @@ const KIND: Record<RuleKind, string> = {
 const usesPattern = (kind: RuleKind) => kind === 'syslog_match' || kind === 'trap_match'
 const usesThreshold = (kind: RuleKind) => kind === 'device_cpu' || kind === 'port_use' || kind === 'port_anomaly'
 
+interface RuleSuggestion { rule_id: string; rule_name: string; alerts: number; unacked: number; for_seconds: number; suggested_for_seconds: number; would_skip: number }
+
+// A wait in words, for a sentence: "7 minutes", "90 seconds".
+function waitWords(seconds: number) {
+  if (seconds === 0) return 'no time'
+  if (seconds % 60 !== 0 || seconds < 120) return `${seconds} seconds`
+  return `${seconds / 60} minutes`
+}
+
 function waitText(seconds: number) {
   if (seconds === 0) return 'Immediately'
   if (seconds < 120) return `After ${seconds} s`
@@ -351,8 +360,38 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
     onSuccess: () => { setDeleting(null); refresh() },
     onError: () => setDeleting(null),
   })
+  // Rules that mostly fire for problems that clear by themselves, worked out from 30 days of alerts.
+  const suggestions = useQuery({ queryKey: ['alert-rule-suggestions'], queryFn: () => api.get<RuleSuggestion[]>('/alert-rules/suggestions'), enabled: !syslog, staleTime: 300_000 })
+  const applySuggestion = useMutation({
+    mutationFn: (s: RuleSuggestion) => {
+      const rule = rules.data?.find(r => r.id === s.rule_id)
+      if (!rule) throw new Error('That rule no longer exists.')
+      return api.patch(`/alert-rules/${rule.id}`, { ...rule, for_seconds: s.suggested_for_seconds })
+    },
+    onSuccess: () => { refresh(); queryClient.invalidateQueries({ queryKey: ['alert-rule-suggestions'] }) },
+  })
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const shownSuggestions = (suggestions.data ?? []).filter(s => !dismissed.includes(s.rule_id))
   return (
     <AlertTabs title="Alerts" sub={syslog ? 'Alert when a log message contains certain text.' : 'Checkers decide what counts as a problem.'} isAdmin={isAdmin}>
+      {!syslog && shownSuggestions.length > 0 && (
+        <section className="rule-suggestions" aria-label="Suggestions">
+          <h2 className="escalation-title">Rules that could be quieter</h2>
+          {applySuggestion.isError && <div className="flash" role="alert">{applySuggestion.error.message}</div>}
+          <ul className="problems">
+            {shownSuggestions.map(s => (
+              <li key={s.rule_id} className="problem">
+                <div className="problem-head">
+                  <strong>{s.rule_name}</strong>
+                  {canWrite && <button type="button" className="btn small primary" disabled={applySuggestion.isPending} onClick={() => applySuggestion.mutate(s)}>Wait {waitWords(s.suggested_for_seconds)}</button>}
+                  <button type="button" className="btn small" onClick={() => setDismissed([...dismissed, s.rule_id])}>Not now</button>
+                </div>
+                <p>It fired {count(s.alerts)} times in the last 30 days, and {count(s.would_skip)} of those cleared by themselves within {waitWords(s.suggested_for_seconds - s.for_seconds)} with nobody acknowledging them. Waiting {waitWords(s.suggested_for_seconds)} before alerting, instead of {waitWords(s.for_seconds)}, would have spared those and still raised the other {count(s.alerts - s.would_skip)}.</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {canWrite && (
         <div className="list-tools">
           <span />

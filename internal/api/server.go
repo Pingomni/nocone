@@ -33,6 +33,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/forward"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/ipam"
@@ -54,6 +55,7 @@ const (
 
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
+	forwarding    *forward.Store
 	diskMu        sync.Mutex
 	diskCheckedAt time.Time
 	diskWarning   *diskWarning
@@ -187,6 +189,7 @@ func (s *Server) Handler() http.Handler {
 			s.ddosRoutes(r)
 			s.escalationRoutes(r)
 			s.actionRoutes(r)
+			s.forwardingRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)
 		})

@@ -5,6 +5,7 @@ import { DDoS } from './pages/DDoS'
 import { BrandingSettings } from './pages/Branding'
 import { ResponseActions } from './pages/ResponseActions'
 import { DDoSSettings } from './pages/DDoSSettings'
+import { AuditForwarding } from './pages/AuditForwarding'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
 import { DataSettings, firstSetting, GeneralSettings, SecuritySettings, SettingsLayout, SETTINGS_PERMISSIONS, SyslogSettings, SystemSettings } from './pages/Settings'
@@ -173,6 +174,7 @@ export default function App() {
           {has('collectors.manage') && <Route path="collectors" element={<Collectors />} />}
           {isAdmin && <Route path="profiles" element={<Profiles />} />}
           {has('audit.view') && <Route path="audit" element={<Audit />} />}
+          {has('audit.forward') && <Route path="audit-forwarding" element={<AuditForwarding />} />}
           {me.data.platform_admin && <Route path="tenants" element={<Tenants />} />}
           {me.data.platform_admin && <Route path="system" element={<SystemSettings />} />}
           {me.data.platform_admin && <Route path="branding" element={<BrandingSettings />} />}
