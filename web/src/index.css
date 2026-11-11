@@ -1987,3 +1987,4 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 /* Network map */
 .map-key-other{display:inline-block;width:10px!important;height:10px!important;border:1.5px dashed var(--ink2);border-radius:50%!important;background:none;vertical-align:-1px}
 .map-note{margin:0 0 6px;font-size:13px;max-width:78ch}
+.legend i.map-key-net{width:16px;height:0;border-top:2px dotted var(--axis);border-radius:0;background:none}

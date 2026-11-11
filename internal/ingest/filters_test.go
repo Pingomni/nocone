@@ -63,7 +63,15 @@ func TestSyslogFilters(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(list) != 2 || list[0].Hits != 1 || list[0].LastHitAt == nil || list[1].Hits != 1 || list[0].Label != "Messages “dhcp lease”" {
+		// Both were made in one transaction, so their order isn't fixed.
+		labels := map[string]bool{}
+		for _, item := range list {
+			labels[item.Label] = true
+			if item.Hits != 1 || item.LastHitAt == nil {
+				t.Fatalf("%+v", list)
+			}
+		}
+		if len(list) != 2 || !labels["Messages “dhcp lease”"] {
 			t.Fatalf("%+v", list)
 		}
 		return DeleteSyslogFilter(ctx, tx, f.user, "", dropID)

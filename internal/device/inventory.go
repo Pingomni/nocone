@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/netip"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -329,6 +332,11 @@ type TopologyLink struct {
 	TargetPort string  `json:"target_port"`
 	UsePercent float64 `json:"use_percent"`
 	Bps        float64 `json:"bps"`
+	// Found says how the link is known: "neighbour" from LLDP or CDP, "link" from a point-to-point
+	// subnet both devices have an address in, "network" from a larger subnet they share.
+	Found string `json:"found"`
+	// Via is the subnet, for links worked out from addresses.
+	Via string `json:"via,omitempty"`
 }
 
 // Topology is the whole network map.
@@ -349,6 +357,8 @@ func (s *Store) GetTopology(ctx context.Context, tenantID string) (Topology, err
 	loads := map[string]portLoad{}
 	type neighbour struct{ device, name, localPort, remotePort, address string }
 	var neighbours []neighbour
+	var owned []ownedAddress
+	var heard []heardAddress
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id::text, COALESCE(NULLIF(display_name, ''), NULLIF(sys_name, ''), host), sys_name, display_name, host, status FROM devices`)
 		if err != nil {
@@ -396,13 +406,44 @@ func (s *Store) GetTopology(ctx context.Context, tenantID string) (Topology, err
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var n neighbour
 			if err := rows.Scan(&n.device, &n.name, &n.localPort, &n.remotePort, &n.address); err != nil {
+				rows.Close()
 				return err
 			}
 			neighbours = append(neighbours, n)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `
+			SELECT device_id::text, kind, COALESCE(attrs->>'address', ''), COALESCE(attrs->>'port', ''), COALESCE(attrs->>'netmask', '')
+			FROM entities WHERE kind IN ('ip_address', 'arp') AND attrs ? 'address' ORDER BY device_id, name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var device, kind, address, port, mask string
+			if err := rows.Scan(&device, &kind, &address, &port, &mask); err != nil {
+				return err
+			}
+			addr, err := netip.ParseAddr(address)
+			if err != nil || !addr.Is4() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() {
+				continue
+			}
+			if kind == "arp" {
+				heard = append(heard, heardAddress{device: device, port: port, addr: addr})
+				continue
+			}
+			bits := maskBits(mask)
+			if bits < 16 || bits > 31 {
+				// A host address is no link, and a subnet this wide is a vendor's internal one.
+				continue
+			}
+			owned = append(owned, ownedAddress{device: device, port: port, prefix: netip.PrefixFrom(addr, bits).Masked(), addr: addr})
 		}
 		return rows.Err()
 	})
@@ -460,9 +501,124 @@ func (s *Store) GetTopology(ctx context.Context, tenantID string) (Topology, err
 		}
 		seen[key] = true
 		load := loads[n.device+"|"+n.localPort]
-		topo.Links = append(topo.Links, TopologyLink{Source: n.device, Target: target, SourcePort: n.localPort, TargetPort: n.remotePort, UsePercent: load.percent, Bps: load.bps})
+		topo.Links = append(topo.Links, TopologyLink{Source: n.device, Target: target, SourcePort: n.localPort, TargetPort: n.remotePort, UsePercent: load.percent, Bps: load.bps, Found: "neighbour"})
+	}
+
+	// Many devices don't run LLDP or CDP, but two that answer each other on the same subnet are
+	// connected all the same. Their addresses and ARP tables say so.
+	linked := map[string]bool{}
+	for _, l := range topo.Links {
+		linked[l.Source], linked[l.Target] = true, true
+	}
+	add := func(c addressLink, found string) {
+		a, b := c.from, c.to
+		if b < a {
+			a, b = b, a
+		}
+		if key := a + "|" + b; !seen[key] {
+			seen[key] = true
+			load := loads[c.from+"|"+c.fromPort]
+			if load.bps == 0 {
+				load = loads[c.to+"|"+c.toPort]
+			}
+			topo.Links = append(topo.Links, TopologyLink{Source: c.from, Target: c.to, SourcePort: c.fromPort, TargetPort: c.toPort, UsePercent: load.percent, Bps: load.bps, Found: found, Via: c.prefix.String()})
+			linked[c.from], linked[c.to] = true, true
+		}
+	}
+	direct, sharedNets := addressLinks(owned, heard)
+	for _, c := range direct {
+		add(c, "link")
+	}
+	// A device still standing alone is tied to what it reaches on a network it shares, a few at most.
+	extra := map[string]int{}
+	for _, c := range sharedNets {
+		for _, alone := range []string{c.from, c.to} {
+			if (!linked[alone] || extra[alone] > 0) && extra[alone] < 3 && !seen[pairKey(c.from, c.to)] {
+				add(c, "network")
+				extra[alone]++
+			}
+		}
 	}
 	return topo, nil
+}
+
+type ownedAddress struct {
+	device, port string
+	prefix       netip.Prefix
+	addr         netip.Addr
+}
+
+type heardAddress struct {
+	device, port string
+	addr         netip.Addr
+}
+
+type addressLink struct {
+	from, fromPort, to, toPort string
+	prefix                     netip.Prefix
+}
+
+func pairKey(a, b string) string {
+	if b < a {
+		a, b = b, a
+	}
+	return a + "|" + b
+}
+
+func maskBits(mask string) int {
+	addr, err := netip.ParseAddr(mask)
+	if err != nil || !addr.Is4() {
+		return -1
+	}
+	raw := addr.As4()
+	ones, _ := net.IPMask(raw[:]).Size()
+	return ones
+}
+
+// logicalPort matches interfaces that carry a link without being the cable itself.
+var logicalPort = regexp.MustCompile(`(?i)^(irb|vlan|bd|bdi|bvi|br|bridge|lo|ae|po|port-channel)[-_./ ]?\d`)
+
+// addressLinks pairs devices where one holds an address the other has heard on a subnet of its
+// own. Point-to-point subnets are certain links; larger ones are networks the two share.
+func addressLinks(owned []ownedAddress, heard []heardAddress) (direct, shared []addressLink) {
+	owner := map[netip.Addr]ownedAddress{}
+	for _, o := range owned {
+		if _, taken := owner[o.addr]; !taken {
+			owner[o.addr] = o
+		}
+	}
+	local := map[string][]ownedAddress{}
+	for _, o := range owned {
+		local[o.device+"|"+o.port] = append(local[o.device+"|"+o.port], o)
+	}
+	for _, h := range heard {
+		far, ok := owner[h.addr]
+		if !ok || far.device == h.device {
+			continue
+		}
+		for _, near := range local[h.device+"|"+h.port] {
+			if !near.prefix.Contains(h.addr) || near.prefix != far.prefix {
+				continue
+			}
+			link := addressLink{from: h.device, fromPort: h.port, to: far.device, toPort: far.port, prefix: near.prefix}
+			if near.prefix.Bits() >= 30 {
+				direct = append(direct, link)
+			} else {
+				shared = append(shared, link)
+			}
+		}
+	}
+	// Where two devices share several links, the one on a real port is shown: its load is the cable's.
+	rank := func(l addressLink) int {
+		if logicalPort.MatchString(l.fromPort) {
+			return 1
+		}
+		return 0
+	}
+	sort.SliceStable(direct, func(i, j int) bool { return rank(direct[i]) < rank(direct[j]) })
+	// Smaller shared networks first: a /28 says more about who talks to whom than a /16.
+	sort.SliceStable(shared, func(i, j int) bool { return shared[i].prefix.Bits() > shared[j].prefix.Bits() })
+	return direct, shared
 }
 
 func shortName(name string) string {

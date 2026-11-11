@@ -30,7 +30,7 @@ export default function NetworkMap() {
   return <MapView />
 }
 
-const POSITIONS = 'nocone-map-positions'
+const POSITIONS = 'nocone-map-positions-2'
 
 function savedPositions(): Record<string, { x: number; y: number }> {
   try {
@@ -175,8 +175,8 @@ export function MapView({ embedded }: { embedded?: boolean }) {
     for (const l of shown.links) {
       const outside = kinds.get(l.target)?.external || kinds.get(l.source)?.external
       instance.getElementById(`${l.source}|${l.target}`)
-        .style({ 'line-color': l.bps > 0 ? linkColor(l.use_percent) : token('--base'), 'line-style': outside ? 'dashed' : 'solid', width: outside ? 1.5 : 2 + Math.min(6, l.use_percent / 15) })
-        .data('text', l.bps > 0 ? (l.use_percent > 0 ? `${l.use_percent.toFixed(0)}% · ${bits(l.bps)}` : bits(l.bps)) : '')
+        .style({ 'line-color': l.bps > 0 ? linkColor(l.use_percent) : token('--axis'), 'line-style': outside ? 'dashed' : l.found === 'network' ? 'dotted' : 'solid', width: outside || l.found === 'network' ? 1.5 : 2 + Math.min(6, l.use_percent / 15) })
+        .data('text', l.found === 'network' ? (l.via ?? '') : l.bps > 0 ? (l.use_percent > 0 ? `${l.use_percent.toFixed(0)}% · ${bits(l.bps)}` : bits(l.bps)) : '')
     }
   }, [shown, signature, theme, showTable, layoutRun])
 
@@ -190,7 +190,7 @@ export function MapView({ embedded }: { embedded?: boolean }) {
   return (
     <div className={embedded ? 'map-embedded' : undefined}>
       {!embedded && <div className="head">
-        <h1>Network map<span className="sub">How your devices connect, as they report it over LLDP and CDP. Drag a device to place it, and select one to open it.</span></h1>
+        <h1>Network map<span className="sub">How your devices connect: from LLDP and CDP where they run, and otherwise from the subnets devices share. Drag a device to place it, and select one to open it.</span></h1>
         {others > 0 && <label className="ipam-check"><input type="checkbox" checked={showOthers} onChange={e => setShowOthers(e.target.checked)} /> Show equipment that isn't monitored ({others})</label>}
         {arranged && !showTable && <button className="btn" onClick={resetLayout}>Arrange again</button>}
         <button className="btn" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Map' : 'Table'}</button>
@@ -202,19 +202,20 @@ export function MapView({ embedded }: { embedded?: boolean }) {
           <span><i className="sq" style={{ background: 'var(--warning)' }} />50–80%</span>
           <span><i className="sq" style={{ background: 'var(--serious)' }} />80–90%</span>
           <span><i className="sq" style={{ background: 'var(--critical)' }} />Over 90%</span>
+          {data?.links.some(l => l.found === 'network') && <span><i className="map-key-net" />Same network, no direct link seen</span>}
           {others > 0 && showOthers && <span><i className="map-key-other" />Not monitored</span>}
         </div>
         {topology.isError && <div className="notice" role="alert">{topology.error.message}</div>}
         {data && data.nodes.length === 0 && <p className="dim">No devices yet. Add some and the map fills in as neighbours are discovered.</p>}
-        {data && unlinked > 0 && !showTable && <p className="dim map-note">{unlinked === 1 ? '1 device shows' : `${unlinked} devices show`} no links. Links come from LLDP and CDP: turn one of them on on the device and its links appear here within a few minutes.</p>}
+        {data && unlinked > 0 && !showTable && <p className="dim map-note">{unlinked === 1 ? '1 device shows' : `${unlinked} devices show`} no links: nothing it reports ties it to another device here.</p>}
         {showTable && data ? (
           <div className="tbl">
             <table>
-              <thead><tr><th>From</th><th>Port</th><th>To</th><th>Port</th><th className="num">Load</th><th className="num">Traffic</th></tr></thead>
+              <thead><tr><th>From</th><th>Port</th><th>To</th><th>Port</th><th>Known from</th><th className="num">Load</th><th className="num">Traffic</th></tr></thead>
               <tbody>
                 {data.links.map(l => {
                   const label = (id: string) => data.nodes.find(n => n.id === id)?.label ?? id
-                  return <tr key={`${l.source}|${l.target}`}><td>{label(l.source)}</td><td className="mono">{l.source_port || '–'}</td><td>{label(l.target)}</td><td className="mono">{l.target_port || '–'}</td><td className="num">{l.use_percent.toFixed(0)}%</td><td className="num">{bits(l.bps)}</td></tr>
+                  return <tr key={`${l.source}|${l.target}`}><td>{label(l.source)}</td><td className="mono">{l.source_port || '–'}</td><td>{label(l.target)}</td><td className="mono">{l.target_port || '–'}</td><td>{l.found === 'link' ? `Point-to-point subnet ${l.via}` : l.found === 'network' ? `Shared network ${l.via}` : 'LLDP or CDP'}</td><td className="num">{l.use_percent.toFixed(0)}%</td><td className="num">{bits(l.bps)}</td></tr>
                 })}
               </tbody>
             </table>
