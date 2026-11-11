@@ -7,6 +7,7 @@ import { groupAlerts } from '../components/Attention'
 import { api } from '../lib/api'
 import { bits, count } from '../lib/format'
 import { deviceName, type Alert, type Overview, type Problem } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 const EVERY = 15_000
 // As many as fit at 720p with room to spare; the rest are counted.
@@ -60,7 +61,7 @@ export function Wall() {
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<Alert[]>('/alerts'), refetchInterval: EVERY })
   const problems = useQuery({ queryKey: ['problems', 'overview'], queryFn: () => api.get<Problem[]>('/problems'), refetchInterval: EVERY })
   useEffect(() => {
-    document.title = 'Wall screen - NOCOne'
+    document.title = `Wall screen - ${brandName()}`
     const onChange = () => setFull(!!document.fullscreenElement)
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
@@ -87,7 +88,7 @@ export function Wall() {
       <header className="wall-top">
         <span className="wall-brand"><BrandMark /></span>
         <span className="wall-state" role="status">{state === 'good' ? 'All clear' : state === 'loading' ? 'Loading…' : `${count(open.length)} ${open.length === 1 ? 'thing needs' : 'things need'} attention`}</span>
-        {stale && <span className="wall-stale">Not updating: {overview.isError ? overview.error.message : 'no answer from NOCOne'}</span>}
+        {stale && <span className="wall-stale">Not updating: {overview.isError ? overview.error.message : `no answer from ${brandName()}`}</span>}
         <span className="wall-clock">
           <strong>{clock.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</strong>
           <small>{clock.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</small>

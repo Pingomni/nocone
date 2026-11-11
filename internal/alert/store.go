@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/secret"
 )
@@ -558,7 +559,7 @@ func (s *Store) TestChannel(ctx context.Context, tenantID, id string) error {
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	sendErr := s.sender.Send(sendCtx, kind, cfg, Message{
-		Event: "test", Severity: "warning", Rule: "Test", Device: "NOCOne", Text: "This is a test notification from NOCOne.", StartedAt: time.Now(),
+		Event: "test", Severity: "warning", Rule: "Test", Device: branding.Name(), Text: "This is a test notification from " + branding.Name() + ".", StartedAt: time.Now(),
 	})
 	saveErr := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		if sendErr != nil {

@@ -8,6 +8,7 @@ import { ago } from '../lib/format'
 import type { APIToken } from '../lib/types'
 import { localZone, ZONES } from '../lib/duty'
 import type { Preferences } from '../lib/prefs'
+import { brandName } from '../lib/brand'
 
 const ROLE: Record<User['role'], string> = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' }
 
@@ -113,7 +114,7 @@ function TwoFactorCard({ user, onChanged, bare = false, onBusy }: { user: User; 
 
   function downloadCodes() {
     if (!codes) return
-    const url = URL.createObjectURL(new Blob([`NOCOne recovery codes for ${user.username}\nEach code works once.\n\n${codes.join('\n')}\n`], { type: 'text/plain' }))
+    const url = URL.createObjectURL(new Blob([`${brandName()} recovery codes for ${user.username}\nEach code works once.\n\n${codes.join('\n')}\n`], { type: 'text/plain' }))
     const link = document.createElement('a')
     link.href = url
     link.download = 'nocone-recovery-codes.txt'
@@ -139,7 +140,7 @@ function TwoFactorCard({ user, onChanged, bare = false, onBusy }: { user: User; 
         {setup ? (
           <form className="form" onSubmit={e => { e.preventDefault(); enable.mutate() }}>
             <div className="qr">
-              <img src={setup.qr_png} alt="QR code to add NOCOne to an authenticator app" />
+              <img src={setup.qr_png} alt={`QR code to add ${brandName()} to an authenticator app`} />
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <p style={{ marginTop: 0 }}>Scan this with an authenticator app, or enter the key by hand.</p>
                 <code className="code-key mono">{setup.key}</code>
@@ -190,7 +191,7 @@ function TokensCard({ user }: { user: User }) {
     <Card title="API tokens" note={<button type="button" className="btn small" onClick={() => { setError(''); setCreated(''); setName(''); create.reset(); setAdding(true) }}>Create token</button>}>
       {tokens.data && (
         <ul className="slist static flat" aria-label="API tokens">
-          {tokens.data.length === 0 && <li className="slist-empty">No tokens. Create one for a script or integration that calls NOCOne's API as you.</li>}
+          {tokens.data.length === 0 && <li className="slist-empty">No tokens. Create one for a script or integration that calls {brandName()}'s API as you.</li>}
           {tokens.data.map(t => (
             <li key={t.id} className="slist-row">
               <div><span className="slist-name">{t.name}</span><span className="slist-sub">{t.read_only ? 'Read only' : 'Read and write'}, {t.expires_at ? `expires ${new Date(t.expires_at).toLocaleDateString()}` : 'never expires'}</span></div>
@@ -239,7 +240,7 @@ function DisplayCard() {
       <form className="form" onSubmit={e => { e.preventDefault(); save.mutate(p) }}>
         {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
         <div className="row even">
-          <label className="field">Timezone <span className="hint">Times everywhere in NOCOne are shown in it.</span>
+          <label className="field">Timezone <span className="hint">Times everywhere in {brandName()} are shown in it.</span>
             <select className="input" value={p.tz} onChange={e => set({ tz: e.target.value })}>
               <option value="">This browser's ({browserZone})</option>
               {ZONES.map(z => <option key={z}>{z}</option>)}

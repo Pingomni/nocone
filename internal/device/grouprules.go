@@ -75,7 +75,7 @@ func CheckRules(rules []GroupRule) ([]GroupRule, error) {
 		case "contains", "not_contains", "equals", "not_equals", "starts", "ends":
 		case "regex":
 			if _, err := regexp.Compile("(?i)" + r.Value); err != nil {
-				return nil, auth.FormError(fmt.Sprintf("%q isn't a pattern NOCOne understands.", r.Value))
+				return nil, auth.FormError(fmt.Sprintf("%q isn't a valid pattern.", r.Value))
 			}
 		case "in_subnet":
 			prefix, err := netip.ParsePrefix(r.Value)

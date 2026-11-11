@@ -242,6 +242,9 @@ paths:
     delete: {summary: "Delete a dashboard", responses: {'204': {description: Success}}}
   /version:
     get: {summary: "The version of NOCOne this server is running", responses: {'200': {description: Success}}}
+  /branding: {get: {summary: "How this installation presents itself: product name, accent colour, sign-in note, help link and whether it has a logo. No sign-in needed", security: [], responses: {'200': {description: OK}}}}
+  /branding/logo: {get: {summary: "The installation's logo (PNG, JPEG or WebP). No sign-in needed", security: [], responses: {'200': {description: The image}, '404': {description: No logo is set}}}}
+  /platform/branding: {put: {summary: "Set the installation's name, accent (#RRGGBB), login_note, support_url (https or mailto) and logo (base64 PNG, JPEG or WebP under 512 KB; remove_logo to clear). Empty values go back to the defaults (platform administrators)", responses: {'200': {description: Saved}, '400': {description: Not valid}}}}
   /auth/options:
     get: {summary: "Which sign-in methods this server offers. Needs no sign-in", responses: {'200': {description: Success}}}
   /auth/oidc/start:

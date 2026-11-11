@@ -7,6 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { usePageTitle } from '../components/ui'
 import { ApiError, api } from '../lib/api'
 import { deviceName, type Device } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 // Shared by adding and editing. When editing, credentials stay as they are unless replaced.
 function DeviceForm({ existing, children }: { existing?: Device; children?: ReactNode }) {
@@ -69,7 +70,7 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
   return (
     <Drawer wide open size={existing ? 'large' : undefined} onClose={close} onSubmit={submit}
       title={existing ? deviceName(existing) : 'Add device'}
-      sub={existing ? 'Credentials stay as they are unless you replace them.' : 'NOCOne tests the connection before saving. Credentials are stored encrypted.'}
+      sub={existing ? 'Credentials stay as they are unless you replace them.' : `${brandName()} tests the connection before saving. Credentials are stored encrypted.`}
       footer={<>
         <button className="btn primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : existing ? 'Save changes' : 'Test and add'}</button>
         {canForce && <button type="button" className="btn" disabled={save.isPending} onClick={() => save.mutate(true)}>Save without testing</button>}

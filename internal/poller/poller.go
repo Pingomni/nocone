@@ -46,7 +46,7 @@ const (
 )
 
 const (
-	unreachableReason = "The device isn't responding at all. Check that it's online and reachable from NOCOne."
+	unreachableReason = "The device isn't responding at all. Check that it's online and reachable from this server."
 	snmpDownReason    = "The device is online but didn't answer SNMP. Check its SNMP settings, credentials and any firewall."
 )
 

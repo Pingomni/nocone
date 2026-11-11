@@ -29,6 +29,7 @@ import (
 	"github.com/Pingomni/nocone/internal/api"
 	"github.com/Pingomni/nocone/internal/auth"
 	"github.com/Pingomni/nocone/internal/billing"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
 	"github.com/Pingomni/nocone/internal/config"
@@ -80,6 +81,8 @@ func main() {
 		err = runNetBox(ctx, os.Args[2:])
 	case "device":
 		err = runDevice(ctx, os.Args[2:])
+	case "brand":
+		err = runBrand(ctx, os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -95,6 +98,7 @@ func usage() {
   nocone server
   nocone migrate
   nocone user create --username NAME [--role admin] [--tenant NAME] [--password-stdin]
+  nocone brand show | set [--name NAME] [--accent #RRGGBB] [--logo FILE] [--login-note TEXT] [--support-url URL] | reset
   nocone device add --username ADMIN --host ADDRESS [--port 161] [--name NAME] [--version 2c]
   nocone profile lint [DIRECTORY]
   nocone cert generate --host NAME --cert FILE --key FILE
@@ -405,6 +409,12 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 		manager.Run(ctx)
 	}()
 	collector := flow.NewCollector(pool, resolver.Lookup)
+	// The installation's own name, logo and colour, reread for changes made from the command line.
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		branding.Run(ctx, pool)
+	}()
 	// DDoS detection reads the flows as they arrive and, without them, checks ports over SNMP.
 	ddos := flow.NewDDoS(pool)
 	collector.WatchForDDoS(ddos)

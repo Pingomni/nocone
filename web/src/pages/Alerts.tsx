@@ -13,6 +13,7 @@ import { DutyEditor } from '../components/DutyEditor'
 import { Drawer, DrawerDanger } from '../components/Drawer'
 import { TemplateEditor } from '../components/TemplateEditor'
 import { describeDuty } from '../lib/duty'
+import { brandName } from '../lib/brand'
 
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
 const KIND: Record<RuleKind, string> = {
@@ -214,7 +215,7 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
   const problemList = showProblems ? (problems.data ?? []).filter(p => !severity || p.severity === severity) : []
   const nothing = shown.length === 0 && problemList.length === 0
   return (
-    <AlertTabs title="What needs attention" sub="Problems NOCOne has worked out, and alerts, most urgent first." isAdmin={me.data?.role === 'admin'}>
+    <AlertTabs title="What needs attention" sub={`Problems ${brandName()} has worked out, and alerts, most urgent first.`} isAdmin={me.data?.role === 'admin'}>
       <div className="alert-filter panel">
         <div className="segmented" role="group" aria-label="Show as">
           <button type="button" aria-pressed={view === 'grouped'} onClick={() => keep({})}>Grouped</button>
@@ -440,7 +441,7 @@ function OnCallNow({ channels }: { channels: Channel[] }) {
   if (!channels.some(c => c.duty)) return null
   return (
     <p className={now.length ? 'on-call-now' : 'on-call-now none'} role="status">
-      {now.length ? <>On call now: <strong>{now.map(c => c.name).join(', ')}</strong></> : 'Nobody is on call now: new alerts show in NOCOne but go to no channel.'}
+      {now.length ? <>On call now: <strong>{now.map(c => c.name).join(', ')}</strong></> : `Nobody is on call now: new alerts show in ${brandName()} but go to no channel.`}
     </p>
   )
 }
@@ -510,7 +511,7 @@ export function Channels() {
       {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
       {channels.data && (
         <ul className="slist" aria-label="Notification channels">
-          {channels.data.length === 0 && <li className="slist-empty">No channels. Alerts show in NOCOne but aren't sent anywhere. Add email, Telegram or another channel to be told.</li>}
+          {channels.data.length === 0 && <li className="slist-empty">No channels. Alerts show in {brandName()} but aren't sent anywhere. Add email, Telegram or another channel to be told.</li>}
           {channels.data.map(c => (
             <li key={c.id} className={c.enabled ? 'slist-row' : 'slist-row off'} onClick={() => setEditing(c)}>
               <div><span className="slist-name">{c.name}</span><span className="slist-sub">{KINDS[c.kind]} to {c.target}</span></div>

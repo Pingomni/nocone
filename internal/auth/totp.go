@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Pingomni/nocone/internal/branding"
 )
 
 const (
@@ -58,8 +60,8 @@ func matchTOTP(secret []byte, code string, lastStep int64, now time.Time) (int64
 }
 
 func totpURI(username string, secret []byte) string {
-	label := url.PathEscape("NOCOne:" + username)
-	values := url.Values{"secret": {totpEncoding.EncodeToString(secret)}, "issuer": {"NOCOne"}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}
+	label := url.PathEscape(branding.Name() + ":" + username)
+	values := url.Values{"secret": {totpEncoding.EncodeToString(secret)}, "issuer": {branding.Name()}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}
 	return "otpauth://totp/" + label + "?" + values.Encode()
 }
 

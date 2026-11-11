@@ -8,6 +8,7 @@ import { api } from '../lib/api'
 import { count } from '../lib/format'
 import { deviceName, type Device } from '../lib/types'
 import { Drawer } from '../components/Drawer'
+import { brandName } from '../lib/brand'
 
 export interface CustomOid {
   id: string
@@ -43,7 +44,7 @@ function OidForm({ start, devices, onDone }: { start: CustomOid; devices: Device
   const scaled = test.data?.is_number ? test.data.number * (draft.scale || 1) : null
   return (
     <Drawer wide open onClose={onDone} onSubmit={() => save.mutate()} title={draft.id ? start.name : 'Add a custom OID'}
-      sub="A reading NOCOne doesn't collect by itself, graphed on its device's Health tab."
+      sub={`A reading ${brandName()} doesn't collect by itself, graphed on its device's Health tab.`}
       footer={<><button className="btn primary" disabled={save.isPending}>{draft.id ? 'Save changes' : 'Add'}</button><button type="button" className="btn" onClick={onDone}>Cancel</button></>}>
       <div className="oid-grid">
         <label className="field">Name<input className="input" required maxLength={80} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="DHCP leases" /></label>
@@ -119,7 +120,7 @@ export function CustomOids({ canWrite }: { canWrite: boolean }) {
       {list.data?.length === 0 && !editing && (
         <div className="card empty">
           <h2>No custom OIDs yet</h2>
-          <p>Graph something NOCOne doesn't collect by itself, such as DHCP leases, a queue length or a UPS's runtime. Each reading gets graphs, history and limits on its device's Health tab.</p>
+          <p>Graph something {brandName()} doesn't collect by itself, such as DHCP leases, a queue length or a UPS's runtime. Each reading gets graphs, history and limits on its device's Health tab.</p>
           {canWrite && <button type="button" className="btn primary" onClick={() => setEditing(EMPTY)}>Add your first</button>}
         </div>
       )}

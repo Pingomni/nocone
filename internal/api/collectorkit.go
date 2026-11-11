@@ -12,7 +12,9 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/buildinfo"
 )
 
@@ -159,7 +161,19 @@ func (s *Server) handleCollectorDownload(w http.ResponseWriter, r *http.Request)
 		_, err := io.Copy(tw, body)
 		return err
 	}
+	// The kit names the product as this installation does. The name goes into a shell script and a
+	// unit file, so only its letters, digits, spaces, dots and dashes are used.
+	product := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '.' || r == '-' {
+			return r
+		}
+		return -1
+	}, branding.Name()))
+	if product == "" {
+		product = branding.DefaultName
+	}
 	text := func(file string, mode int64, body string) error {
+		body = strings.ReplaceAll(body, branding.DefaultName, product)
 		return add(file, mode, int64(len(body)), strings.NewReader(body))
 	}
 	err = text("README.txt", 0o644, fmt.Sprintf(collectorReadme, version, runtime.GOARCH, url))

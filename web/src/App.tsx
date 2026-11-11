@@ -2,6 +2,7 @@ import { DeviceFieldSettings } from './pages/DeviceFieldSettings'
 import { SetupRules } from './pages/SetupRules'
 import { SyslogFilters } from './pages/SyslogFilters'
 import { DDoS } from './pages/DDoS'
+import { BrandingSettings } from './pages/Branding'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
 import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SyslogSettings, SystemSettings } from './pages/Settings'
@@ -40,6 +41,7 @@ import { Connections } from './pages/Connections'
 import { Locations } from './pages/Locations'
 import { Maintenance } from './pages/Maintenance'
 import { WithPreferences } from './components/WithPreferences'
+import { brandName } from './lib/brand'
 
 const NetworkMap = lazy(() => import('./pages/NetworkMap'))
 
@@ -65,7 +67,7 @@ export default function App() {
   if (me.isError) {
     return (
       <div className="center-page" role="alert">
-        <div className="empty"><h2>NOCOne can't be reached</h2><p>{me.error.message}</p><button className="btn" onClick={() => me.refetch()}>Try again</button></div>
+        <div className="empty"><h2>{brandName()} can't be reached</h2><p>{me.error.message}</p><button className="btn" onClick={() => me.refetch()}>Try again</button></div>
       </div>
     )
   }
@@ -165,6 +167,7 @@ export default function App() {
           <Route path="audit" element={<Audit />} />
           {me.data.platform_admin && <Route path="tenants" element={<Tenants />} />}
           {me.data.platform_admin && <Route path="system" element={<SystemSettings />} />}
+          {me.data.platform_admin && <Route path="branding" element={<BrandingSettings />} />}
           <Route path="*" element={<Navigate to="general" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

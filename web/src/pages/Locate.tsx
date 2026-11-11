@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count, speed } from '../lib/format'
+import { brandName } from '../lib/brand'
 
 interface Sighting {
   device_id: string
@@ -54,7 +55,7 @@ function Found({ loc }: { loc: Location }) {
       ) : (
         <p className="locate-note">{loc.sightings.length
           ? 'Only seen on links between switches. The switch it is plugged into is not monitored, or its MAC address table is not read yet.'
-          : 'Not in any MAC address table. The host may be off, behind a router, or on a switch NOCOne does not read. Tables are read every 15 minutes.'}</p>
+          : `Not in any MAC address table. The host may be off, behind a router, or on a switch ${brandName()} does not read. Tables are read every 15 minutes.`}</p>
       )}
       {loc.sightings.length > 0 && (<>
         <h3 className="locate-sub">Every switch that sees it</h3>
@@ -126,7 +127,7 @@ export function Locate() {
       {r && r.locations.length === 0 && (
         <p className="panel locate-note">{r.kind === 'ip'
           ? `No router's ARP table has ${r.query}, so its MAC address is not known. Make sure the router for that subnet is monitored over SNMP.`
-          : r.kind === 'mac' ? `${r.query} is not in any table NOCOne reads.` : `Nothing in the address plan is called ${r.query}. Try its IP or MAC address.`}</p>
+          : r.kind === 'mac' ? `${r.query} is not in any table ${brandName()} reads.` : `Nothing in the address plan is called ${r.query}. Try its IP or MAC address.`}</p>
       )}
       {r?.locations.map(loc => <Found key={loc.mac} loc={loc} />)}
     </>

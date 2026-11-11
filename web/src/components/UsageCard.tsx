@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import type { TenantProfile } from '../lib/profile'
 import { Card } from './ui'
+import { brandName } from '../lib/brand'
 
 const TYPES: { id: Exclude<TenantProfile['org_type'], ''>; title: string; text: string; words: string; billing: boolean }[] = [
   { id: 'provider', title: 'Service provider', text: 'An ISP or hosting network whose links, VLANs and addresses serve customers.', words: 'Customers', billing: true },
@@ -24,11 +25,11 @@ export function UsageCard() {
   const chosen = TYPES.find(t => t.id === p.org_type)
   const defaults = chosen ?? TYPES[0]
   return (
-    <Card title="How you use NOCOne">
+    <Card title={`How you use ${brandName()}`}>
       <form className="form" onSubmit={e => { e.preventDefault(); save.mutate(p) }}>
         {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
         <fieldset className="usage-types">
-          <legend className="sr-label">How you use NOCOne</legend>
+          <legend className="sr-label">How you use {brandName()}</legend>
           {TYPES.map(t => (
             <label key={t.id} className={p.org_type === t.id ? 'rule-choice on' : 'rule-choice'}>
               <input type="radio" name="org_type" checked={p.org_type === t.id} onChange={() => set({ org_type: t.id })} />
@@ -44,7 +45,7 @@ export function UsageCard() {
         <label className="check"><input type="checkbox" checked={p.custom_billing ?? defaults.billing} onChange={e => set({ custom_billing: e.target.checked === defaults.billing ? null : e.target.checked })} /> Traffic billing<span className="hint">95th percentile and quota bills. {defaults.billing ? 'Turn it off if you don’t bill for traffic.' : 'Useful to check a carrier’s invoice against what you measured.'}</span></label>
         <div className="form-actions">
           <button className="btn primary" disabled={!draft || !p.org_type || save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
-          {save.isSuccess && !draft && <span className="saved" role="status">Saved. NOCOne now says {p.plural.toLowerCase()}.</span>}
+          {save.isSuccess && !draft && <span className="saved" role="status">Saved. {brandName()} now says {p.plural.toLowerCase()}.</span>}
         </div>
       </form>
     </Card>

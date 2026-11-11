@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import type { RangeResult, TraceDetail, TraceHop, TraceList, TraceOnce, TraceTarget } from '../lib/types'
 import { Drawer } from '../components/Drawer'
+import { brandName } from '../lib/brand'
 
 const SPANS = [['', 'Last 60 samples'], ['5m', '5 min'], ['1h', '1 hour'], ['6h', '6 hours'], ['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days']] as const
 const INTERVALS = [[5, 'Every 5 seconds'], [10, 'Every 10 seconds'], [30, 'Every 30 seconds'], [60, 'Every minute'], [300, 'Every 5 minutes']] as const
@@ -46,7 +47,7 @@ function PathForm({ target, startHost, onClose }: { target?: TraceTarget; startH
   })
   return (
     <Drawer wide open onClose={() => onClose()} onSubmit={() => save.mutate()} title={target ? target.name : 'Monitor a path'}
-      sub="NOCOne traces to it continually and shows where trouble starts."
+      sub={`${brandName()} traces to it continually and shows where trouble starts.`}
       footer={<><button className="btn primary" disabled={save.isPending}>{target ? 'Save changes' : 'Start monitoring'}</button><button type="button" className="btn" onClick={() => onClose()}>Cancel</button></>}>
       {save.isError && <div className="notice" role="alert">{errorText(save.error)}</div>}
       <div className="ipam-fields">
@@ -161,7 +162,7 @@ export function Paths({ canWrite }: { canWrite: boolean }) {
       {adding && <PathForm key={formHost} startHost={formHost} onClose={id => { setAdding(false); if (start) setParams({}, { replace: true }); if (id) navigate(`/paths/${id}`) }} />}
       {list.isError && <div className="notice" role="alert">{list.error.message}</div>}
       {list.isPending ? <p role="status" className="loading">Loading…</p> : targets.length === 0 ? (
-        <div className="card empty"><h2>No paths yet</h2><p>Add a destination your customers rely on, such as an upstream, a DNS server or a website. NOCOne will trace to it continually and show where trouble starts.</p></div>
+        <div className="card empty"><h2>No paths yet</h2><p>Add a destination your customers rely on, such as an upstream, a DNS server or a website. {brandName()} will trace to it continually and show where trouble starts.</p></div>
       ) : (
         <section className="card">
           <DataTable id="paths" exportName="paths" rows={targets} rowKey={t => t.id} rowClass={() => 'row-link'} defaultSort="status" columns={[

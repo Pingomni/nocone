@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { BrandIcon, Wordmark } from './Brand'
+import { getBrand } from '../lib/brand'
 
 // The Pulse mark at the scale of the room: the ring of One, and a heartbeat line that comes in
 // from the edge, spikes inside the ring and ends in the node where the form begins. It draws
@@ -38,6 +39,7 @@ function Trace({ busy }: { busy: boolean }) {
 
 /** The way in: sign-in and the steps right after it, such as a forced password change. */
 export function SignInFrame({ busy = false, wide = false, children }: { busy?: boolean; wide?: boolean; children: ReactNode }) {
+  const brand = getBrand()
   return (
     <main className={wide ? 'signin wide' : 'signin'}>
       <Trace busy={busy} />
@@ -47,6 +49,8 @@ export function SignInFrame({ busy = false, wide = false, children }: { busy?: b
           {children}
         </div>
         <p className="signin-host">Signing in to <strong>{window.location.host}</strong></p>
+        {brand.login_note && <p className="signin-note">{brand.login_note}</p>}
+        {brand.support_url && <p className="signin-help"><a href={brand.support_url} rel="noreferrer noopener" target={brand.support_url.startsWith('mailto:') ? undefined : '_blank'}>Get help signing in</a></p>}
       </div>
     </main>
   )

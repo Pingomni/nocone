@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { ago } from '../lib/format'
 import type { Device, DeviceEvent, Port } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 type Severity = 'good' | 'warning' | 'serious' | 'critical' | 'off'
 const GLYPH: Record<Severity, string> = { good: '✓', warning: '!', serious: '!', critical: '×', off: '–' }
@@ -92,7 +93,7 @@ const titleWatchers = new Set<() => void>()
 
 export function usePageTitle(title: string) {
   useEffect(() => {
-    document.title = `${title} - NOCOne`
+    document.title = `${title} - ${brandName()}`
     pageTitle = title
     titleWatchers.forEach(notify => notify())
   }, [title])

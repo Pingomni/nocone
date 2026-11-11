@@ -24,6 +24,18 @@ sudo -u nocone sh -c 'set -a; . /etc/nocone/nocone.env; nocone user create --use
 
 The last command prints a generated password once. **Back up `/etc/nocone/secret.key` separately:** without it, stored device credentials and two-factor secrets can't be read.
 
+## Brand it for the client
+
+An installation belongs to one client, so it has one brand: a product name, logo, accent colour, a note on the sign-in page and a help link. Set them as part of the install, before anyone signs in:
+
+```bash
+sudo -u nocone sh -c 'set -a; . /etc/nocone/nocone.env; nocone brand set \
+  --name "Example NMS" --accent "#1D4ED8" --logo /path/to/logo.png \
+  --login-note "Example Networks staff only." --support-url https://support.example.com'
+```
+
+The logo is a PNG, JPEG or WebP under 512 KB. The name then appears on every page, the sign-in page, the browser tab, alert messages, report emails, authenticator apps and the collector kit. `nocone brand show` prints what is set and `nocone brand reset` goes back to NOCOne. A platform administrator can change the same later under Settings, Branding. File names, service names and the `X-NOCOne-Signature` webhook header don't change.
+
 ## Install behind an existing nginx
 
 `deploy/install-public.sh DOMAIN PACKAGE.deb VICTORIA_METRICS_BINARY`, run as root, does all of the above on one server, using a local PostgreSQL. NOCOne and its metric store listen on loopback, and nginx serves the domain with a Let's Encrypt certificate. The script doesn't change other nginx sites. Syslog, trap and flow listeners stay off until you open them to your network equipment only. Tested on Ubuntu 24.04 on 2026-11-03.

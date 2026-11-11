@@ -5,6 +5,7 @@ import { Drawer } from '../components/Drawer'
 import { Plus } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
+import { brandName } from '../lib/brand'
 
 interface TypeChoice { name: string; types: number[] }
 interface PortRule {
@@ -83,7 +84,7 @@ export function PortRules() {
       <div className="page-head">
         <div>
           <h1>Port rules</h1>
-          <p>Decide for every device at once which ports NOCOne leaves out or keeps quiet, such as VLANs, tunnels or customer ports.</p>
+          <p>Decide for every device at once which ports {brandName()} leaves out or keeps quiet, such as VLANs, tunnels or customer ports.</p>
         </div>
         <button type="button" className="btn primary" onClick={() => { setNotice(''); add.reset(); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add rule</button>
       </div>

@@ -8,6 +8,7 @@ import '@fontsource-variable/inter'
 import '@fontsource/roboto-mono/latin-400.css'
 import './index.css'
 import { applyTheme, initialTheme } from './theme'
+import { loadBrand } from './lib/brand'
 
 applyTheme(initialTheme())
 const queryClient: QueryClient = new QueryClient({
@@ -22,6 +23,8 @@ const queryClient: QueryClient = new QueryClient({
   },
 })
 
+// The brand is read first, so the first paint already has the installation's name and colours.
+await loadBrand()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

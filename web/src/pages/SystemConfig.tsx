@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { Card, Status } from '../components/ui'
 import { api } from '../lib/api'
 import type { ListenerState, ListenerValues, ServiceView, SystemConfig } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'That didn\'t work.')
 
@@ -144,7 +145,7 @@ function SamlForm({ view, onClose }: { view?: ServiceView; onClose: () => void }
         <Text label="Button text" value={label} onChange={setLabel} placeholder="Sign in with single sign-on" />
         <Pem label="Or paste the provider's metadata" value={metadataXml} onChange={setMetadataXml} placeholder="<EntityDescriptor …" />
       </div>
-      <p className="dim config-note">{view?.has_secret ? 'A signing certificate is saved.' : 'NOCOne creates its own signing certificate when you save.'}</p>
+      <p className="dim config-note">{view?.has_secret ? 'A signing certificate is saved.' : `${brandName()} creates its own signing certificate when you save.`}</p>
       <FormFoot save={save} test={test} body={body} onClose={onClose} />
     </form>
   )
@@ -187,7 +188,7 @@ function OxidizedForm({ view, onClose }: { view?: ServiceView; onClose: () => vo
   return (
     <form onSubmit={e => { e.preventDefault(); save.mutate(body) }}>
       <Enable value={enabled} onChange={setEnabled} label="Keep device configuration backups from Oxidized" />
-      <p className="dim config-note">Needs an Oxidized server of your own with its web interface turned on. NOCOne reads backups from it, and shows versions and changes on each device. With more than one tenant, each tenant's devices must be in an Oxidized group named exactly like the tenant, so no tenant can read another's.</p>
+      <p className="dim config-note">Needs an Oxidized server of your own with its web interface turned on. {brandName()} reads backups from it, and shows versions and changes on each device. With more than one tenant, each tenant's devices must be in an Oxidized group named exactly like the tenant, so no tenant can read another's.</p>
       <div className="ipam-fields"><Text label="Oxidized address" value={url} onChange={setUrl} required={enabled} mono placeholder="http://127.0.0.1:8888" /></div>
       <FormFoot save={save} test={test} body={body} onClose={onClose} />
     </form>

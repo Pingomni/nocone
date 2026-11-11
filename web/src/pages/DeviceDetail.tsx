@@ -29,6 +29,7 @@ import { portPath } from '../lib/ports'
 import { deviceName, type Alert, type Device, type DeviceEvent, type Entity, type Port, type RangeResult, type Problem } from '../lib/types'
 import { AlertTable } from './Alerts'
 import { EntityTabs } from './Entities'
+import { brandName } from '../lib/brand'
 
 const percent = (v: number) => `${Math.round(v)}%`
 const ms = (v: number) => `${v.toFixed(1)} ms`
@@ -307,7 +308,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
         </div>
       )}
       {pingOnly.isError && <div className="notice" role="alert">{pingOnly.error.message}</div>}
-      <Confirm open={pingConfirm} title={`Monitor ${deviceName(d)} by ping only?`} body="NOCOne stops using SNMP on this device. Its ports, sensors and health readings go away, along with any alerts on them, and its SNMP login is forgotten. You'll get up or down, latency, packet loss and jitter. To go back, edit the device and enter its SNMP details: ports return with their graphs." confirm="Use ping only" onConfirm={() => pingOnly.mutate()} onCancel={() => setPingConfirm(false)} busy={pingOnly.isPending} />
+      <Confirm open={pingConfirm} title={`Monitor ${deviceName(d)} by ping only?`} body={`${brandName()} stops using SNMP on this device. Its ports, sensors and health readings go away, along with any alerts on them, and its SNMP login is forgotten. You'll get up or down, latency, packet loss and jitter. To go back, edit the device and enter its SNMP details: ports return with their graphs.`} confirm="Use ping only" onConfirm={() => pingOnly.mutate()} onCancel={() => setPingConfirm(false)} busy={pingOnly.isPending} />
       <Confirm open={confirming} title={`Delete ${deviceName(d)}?`} body="Polling stops, and its ports and events are removed. Stored graphs are kept until they age out." confirm="Delete device" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)} />
     </>
   )

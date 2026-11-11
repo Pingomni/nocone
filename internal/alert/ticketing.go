@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/netguard"
 	"io"
 	"net"
@@ -81,10 +82,10 @@ func (s *Sender) sendServiceNow(ctx context.Context, cfg ChannelConfig, m Messag
 			return nil // never opened, so nothing to close
 		}
 		return s.requestJSON(ctx, http.MethodPatch, base+"/"+url.PathEscape(found.Result[0].SysID),
-			map[string]string{"state": "6", "close_code": "Resolved by caller", "close_notes": "NOCOne: " + m.render(cfg)}, headers, nil)
+			map[string]string{"state": "6", "close_code": "Resolved by caller", "close_notes": branding.Name() + ": " + m.render(cfg)}, headers, nil)
 	}
 	if len(found.Result) > 0 {
-		return s.requestJSON(ctx, http.MethodPatch, base+"/"+url.PathEscape(found.Result[0].SysID), map[string]string{"work_notes": "NOCOne: " + m.render(cfg)}, headers, nil)
+		return s.requestJSON(ctx, http.MethodPatch, base+"/"+url.PathEscape(found.Result[0].SysID), map[string]string{"work_notes": branding.Name() + ": " + m.render(cfg)}, headers, nil)
 	}
 	urgency := map[string]string{"critical": "1", "serious": "2"}[m.Severity]
 	if urgency == "" {
@@ -92,7 +93,7 @@ func (s *Sender) sendServiceNow(ctx context.Context, cfg ChannelConfig, m Messag
 	}
 	return s.requestJSON(ctx, http.MethodPost, base, map[string]string{
 		"short_description": truncateText(m.render(cfg), 160), "description": m.render(cfg), "urgency": urgency, "impact": urgency,
-		"correlation_id": correlation(m), "correlation_display": "NOCOne",
+		"correlation_id": correlation(m), "correlation_display": branding.Name(),
 	}, headers, nil)
 }
 
@@ -110,7 +111,7 @@ func (s *Sender) sendJira(ctx context.Context, cfg ChannelConfig, m Message) err
 	}
 	// Closing needs a workflow's own transition numbers, so a resolved alert only leaves a comment.
 	if len(found.Issues) > 0 {
-		return s.requestJSON(ctx, http.MethodPost, base+"/issue/"+url.PathEscape(found.Issues[0].ID)+"/comment", map[string]string{"body": "NOCOne: " + m.escaped(jiraEscape).render(cfg)}, headers, nil)
+		return s.requestJSON(ctx, http.MethodPost, base+"/issue/"+url.PathEscape(found.Issues[0].ID)+"/comment", map[string]string{"body": branding.Name() + ": " + m.escaped(jiraEscape).render(cfg)}, headers, nil)
 	}
 	if m.Event == "resolved" {
 		return nil

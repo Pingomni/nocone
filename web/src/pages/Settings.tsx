@@ -1,12 +1,13 @@
 import { SystemServices } from './SystemConfig'
 import { UsageCard } from '../components/UsageCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Building2, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
+import { Boxes, Building2, Palette, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago, count } from '../lib/format'
+import { brandName } from '../lib/brand'
 
 interface TenantSettings {
   organization: string
@@ -24,7 +25,7 @@ const SECTIONS: { title: string; platform?: boolean; items: { to: string; label:
   { title: 'People', items: [{ to: '/settings/users', label: 'Users', icon: Users }, { to: '/settings/roles', label: 'Roles', icon: KeyRound }, { to: '/settings/groups', label: 'Device groups', icon: Boxes }] },
   { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/setup-rules', label: 'Setup rules', icon: ListPlus }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter }, { to: '/settings/notifications', label: 'Notifications', icon: Send }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
   { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log', icon: ClipboardList }] },
-  { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants', icon: Building2 }, { to: '/settings/system', label: 'System', icon: HardDrive }] },
+  { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants', icon: Building2 }, { to: '/settings/system', label: 'System', icon: HardDrive }, { to: '/settings/branding', label: 'Branding', icon: Palette }] },
 ]
 
 export function SettingsLayout({ user }: { user: User }) {
@@ -95,7 +96,7 @@ const optionalNumber = (text: string) => (text === '' ? null : Number(text))
 export function GeneralSettings() {
   const state = useTenantSettings()
   return (
-    <SettingsForm title="General" sub="How this organization uses NOCOne, how it appears, and defaults for new devices." state={state} before={<UsageCard />}>
+    <SettingsForm title="General" sub={`How this organization uses ${brandName()}, how it appears, and defaults for new devices.`} state={state} before={<UsageCard />}>
       {(draft, set) => (
         <>
           <Card title="Name">

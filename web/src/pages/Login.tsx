@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { SignInFrame as Frame } from '../components/SignInFrame'
 import { ApiError, api, type User } from '../lib/api'
+import { brandName } from '../lib/brand'
 
 export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const [username, setUsername] = useState('')
@@ -14,7 +15,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
   const [sso, setSso] = useState<{ sso: boolean; label?: string; url?: string } | null>(null)
 
   useEffect(() => {
-    document.title = 'Sign in - NOCOne'
+    document.title = `Sign in - ${brandName()}`
     api.get<{ sso: boolean; label?: string; url?: string }>('/auth/options').then(setSso, () => setSso(null))
     if (window.location.search.includes('sso_error')) window.history.replaceState(null, '', window.location.pathname)
   }, [])

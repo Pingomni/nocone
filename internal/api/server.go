@@ -155,6 +155,8 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/login/verify", s.handleLoginVerify)
 		r.Get("/auth/options", s.handleAuthOptions)
+		r.Get("/branding", s.handleBranding)
+		r.Get("/branding/logo", s.handleBrandingLogo)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireCollector)
 			r.Post("/collector/claim", s.handleCollectorClaim)

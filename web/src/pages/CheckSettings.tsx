@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Card, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
+import { brandName } from '../lib/brand'
 
 interface Limit { key: string; label: string; unit: string; default: number; min: number; max: number }
 interface Check { id: string; group: string; name: string; description: string; limits: Limit[] }
@@ -65,7 +66,7 @@ export function CheckSettings() {
 
   return (
     <>
-      <div className="head"><h1>Automatic checks<span className="sub">What NOCOne looks for on its own and opens as a <Link to="/problems">problem</Link>. Turn off what doesn't apply to your network, and move limits to suit it.</span></h1></div>
+      <div className="head"><h1>Automatic checks<span className="sub">What {brandName()} looks for on its own and opens as a <Link to="/problems">problem</Link>. Turn off what doesn't apply to your network, and move limits to suit it.</span></h1></div>
       <form className="form checks-form" onSubmit={submit}>
         {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
         <p className="checks-summary">

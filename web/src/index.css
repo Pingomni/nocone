@@ -1883,3 +1883,20 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 .ddos-help h2{font-size:15px;font-weight:600;margin:0 0 6px}
 .ddos-help p{margin:6px 0;font-size:13.5px}
 .ddos-cmd{margin:8px 0;padding:10px 12px;background:var(--raise);border-radius:8px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+
+/* Installation branding */
+.brand .brand-logo{height:26px;width:auto;max-width:120px;flex:none;border-radius:4px;object-fit:contain}
+.signin-word .brand-logo{height:34px;width:auto;max-width:160px;flex:none;border-radius:4px;object-fit:contain}
+.signin-note{margin:14px 0 0;font-size:13px;color:var(--ink2);white-space:pre-line;overflow-wrap:anywhere}
+.signin-help{margin:10px 0 0;font-size:13px}
+.brand-preview{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--ring);border-radius:10px;background:var(--surface)}
+.brand-preview.dark{background:#171C23;border-color:#2A313B;color:#EEF1F5}
+.brand-preview img,.brand-preview svg{height:28px;width:auto;max-width:120px;border-radius:4px}
+.brand-preview strong{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:#1D2530}
+.brand-preview.dark strong{color:#EEF1F5}
+.brand-preview a{white-space:nowrap;font-size:13px}
+.brand-preview img,.brand-preview svg{flex:none}
+.brand-preview .btn{margin-left:auto;pointer-events:none;white-space:nowrap;flex:none}
+.brand-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:6px 0 14px}
+.brand-swatch{display:inline-flex;align-items:center;gap:8px}
+.brand-swatch input[type=color]{width:38px;height:34px;padding:2px;border:1px solid var(--ring);border-radius:8px;background:var(--surface);cursor:pointer}

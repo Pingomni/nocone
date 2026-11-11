@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { ago, bits, count } from '../lib/format'
 import { terms } from '../lib/profile'
 import { deviceName, type Device, type DeviceGroup, type Port } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 interface WsHost { address: string; name: string; mac: string; device_id: string; device_name: string; port: string; port_id: string; port_up: boolean | null; vlan: string; last_seen: string | null }
 interface WsDevice { id: string; name: string; host: string; status: string; why: string[]; assigned: boolean; problems: number }
@@ -114,7 +115,7 @@ function Overview({ w, name, onTab }: { w: Workspace; name: string; onTab: (t: T
         <h2 className="panel-title">Where its IPs plug in</h2>
         <p className="dim ws-lede">Each IP, its MAC address from the plan or a router's ARP table, and the switch port that MAC address is learned on. {w.hosts.length > 0 && `${count(placed.length)} of ${count(w.hosts.length)} found on a port.`}</p>
         {w.hosts.length === 0 ? (
-          <p className="ws-empty">No IPs for {name} yet. Give it a subnet or an IP, and NOCOne follows them to the switch ports they use.</p>
+          <p className="ws-empty">No IPs for {name} yet. Give it a subnet or an IP, and {brandName()} follows them to the switch ports they use.</p>
         ) : <Chain hosts={w.hosts} more={w.more_hosts} />}
       </section>
     </>
@@ -164,7 +165,7 @@ function Why({ why }: { why: string[] }) {
 }
 
 function Devices({ w, canWrite, onRemove }: { w: Workspace; canWrite: boolean; onRemove: (id: string) => void }) {
-  if (w.devices.length === 0) return <section className="card ws-section"><p className="ws-empty">No devices yet. Add the ones it uses, or give it IPs and VLANs and NOCOne finds them.</p></section>
+  if (w.devices.length === 0) return <section className="card ws-section"><p className="ws-empty">No devices yet. Add the ones it uses, or give it IPs and VLANs and {brandName()} finds them.</p></section>
   return (
     <ul className="slist static" aria-label="Devices">
       {w.devices.map(d => (
@@ -247,7 +248,7 @@ function AddMembers({ id, name, w, onClose }: { id: string; name: string; w: Wor
   const nothing = !device || (!wholeDevice && picked.length === 0)
   return (
     <Drawer wide open onClose={onClose} onSubmit={() => save.mutate()} title={`Add to ${name}`}
-      sub="Add a device, its ports, or both. What NOCOne finds from its IPs and VLANs is added for you."
+      sub={`Add a device, its ports, or both. What ${brandName()} finds from its IPs and VLANs is added for you.`}
       footer={<><button className="btn primary" disabled={nothing || save.isPending}>{save.isPending ? 'Adding…' : 'Add'}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
       <label className="field">Device

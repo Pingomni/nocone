@@ -11,6 +11,7 @@ import { calculate, hostsOf, parseIPv4, parseIPv6, split } from '../lib/ipcalc'
 import type { IpamAddress, IpamChange, IpamClient, IpamField, IpamImportResult, IpamLinked, IpamLookup, IpamSection, IpamService, IpamSpace, IpamSubnet, IpamSubnetDetail, IpamVLAN, IpamVRF, Port } from '../lib/types'
 import { terms } from '../lib/profile'
 import { ClientWorkspace } from './Workspace'
+import { brandName } from '../lib/brand'
 
 const STATES = [['active', 'In use'], ['reserved', 'Reserved'], ['dhcp', 'DHCP'], ['offline', 'Offline']] as const
 const stateLabel = (state: string) => STATES.find(([key]) => key === state)?.[1] ?? state
@@ -268,7 +269,7 @@ export function IpamSubnets({ canWrite }: { canWrite: boolean }) {
         {!filtering && hasChildren.size > 0 && <button type="button" className="btn small" onClick={() => setOpen(open.size ? new Set() : new Set(hasChildren))}>{open.size ? 'Collapse all' : 'Expand all'}</button>}
       </div>
       {subnets.isPending ? <p role="status" className="loading">Loading…</p> : all.length === 0 ? (
-        <div className="card empty"><h2>No subnets yet</h2><p>NOCOne reads subnets from your devices every 5 minutes, or you can add one yourself.</p></div>
+        <div className="card empty"><h2>No subnets yet</h2><p>{brandName()} reads subnets from your devices every 5 minutes, or you can add one yourself.</p></div>
       ) : (
         <section className="card">
           <div className="tbl"><table className="ipam-table">
@@ -360,7 +361,7 @@ function AddressForm({ subnet, address, startAddress, onClose }: { subnet: IpamS
         {lookup.isError && <div className="notice" role="alert">{errorText(lookup.error)}</div>}
         {lookup.data && <LookupResult result={lookup.data} onUseName={name => setHostname(name)} />}
       </div>
-      {address?.source === 'discovered' && <p className="dim">If a device still reports this address, NOCOne will add it back after you delete it.</p>}
+      {address?.source === 'discovered' && <p className="dim">If a device still reports this address, {brandName()} will add it back after you delete it.</p>}
     </Drawer>
   )
 }

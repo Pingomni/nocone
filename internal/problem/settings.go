@@ -60,7 +60,7 @@ var Checks = []Check{
 		Limits: []Limit{{"discard_share", "Share of packets from", "%", 1, 0.01, 50}}},
 	{ID: "saturated", Group: "Ports", Name: "Ports at full speed", Description: "A port's traffic is close to its speed.", Kinds: []string{"saturated"},
 		Limits: []Limit{{"saturated_percent", "Use from", "%", 90, 10, 100}}},
-	{ID: "optical_drop", Group: "Ports", Name: "Fibre signal weakening", Description: "Received light falls from what NOCOne first saw.", Kinds: []string{"optical_drop"},
+	{ID: "optical_drop", Group: "Ports", Name: "Fibre signal weakening", Description: "Received light falls from what was first seen.", Kinds: []string{"optical_drop"},
 		Limits: []Limit{{"optical_drop_db", "Drop from", "dB", 3, 0.5, 30}, {"optical_bad_db", "Serious from", "dB", 6, 0.5, 30}}},
 
 	{ID: "traffic_drop", Group: "Traffic", Name: "Traffic falling", Description: "A device's or the network's traffic falls far below normal for the hour.", Kinds: []string{"traffic_drop", "network_traffic_drop"}},

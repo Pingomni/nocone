@@ -6,6 +6,7 @@ import { Confirm, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import type { CustomRole, TenantInfo } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 export function Roles() {
   usePageTitle('Roles')
@@ -160,7 +161,7 @@ export function Tenants() {
           <>
             <label className="field">Tenant name<input className="input" required autoFocus maxLength={128} value={name} onChange={e => setName(e.target.value)} placeholder="Customer or department" /></label>
             <label className="field">Administrator's username<input className="input" required spellCheck={false} autoCapitalize="none" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} /><span className="hint">You get a temporary password for them next.</span></label>
-            <label className="field">How they'll use NOCOne<select className="input" value={orgType} onChange={e => setOrgType(e.target.value)}>
+            <label className="field">How they'll use {brandName()}<select className="input" value={orgType} onChange={e => setOrgType(e.target.value)}>
               <option value="">Let them choose</option>
               <option value="provider">Service provider, with customers</option>
               <option value="datacenter">Data centre, with projects</option>

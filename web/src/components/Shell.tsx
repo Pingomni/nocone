@@ -10,6 +10,7 @@ import { deviceName, type Alert, type Device } from '../lib/types'
 import { ThemeContext, applyTheme, type Theme } from '../theme'
 import { applyPreferences, EMPTY_PREFERENCES, STARTED } from '../lib/prefs'
 import { useProfile, type TenantProfile } from '../lib/profile'
+import { brandName } from '../lib/brand'
 
 const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
 
@@ -102,7 +103,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 }
 
 const CRUMB_NAMES: Record<string, string> = {
-  dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', 'port-rules': 'Port rules', 'setup-rules': 'Setup rules', 'device-fields': 'Device fields', 'syslog-filters': 'Syslog filters', checks: 'Automatic checks', downtime: 'Downtime calendar',
+  dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', 'port-rules': 'Port rules', 'setup-rules': 'Setup rules', 'device-fields': 'Device fields', 'syslog-filters': 'Syslog filters', checks: 'Automatic checks', branding: 'Branding', downtime: 'Downtime calendar',
   alerts: 'Alerts', rules: 'Rules', checkers: 'Alert checkers', log: 'Alert log', syslog: 'Syslog rules', contacts: 'Contacts', problems: 'Problems', ddos: 'DDoS attacks', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
   paths: 'Path monitor', locate: 'Find a host', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
 }
@@ -218,7 +219,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     <>
       <header className="top">
         <button type="button" className="top-toggle" aria-label={tight ? 'Expand the menu' : 'Collapse the menu'} aria-expanded={drawer || !tight} onClick={toggleSide}><MenuIcon size={18} aria-hidden="true" /></button>
-        <NavLink className="brand" to="/" aria-label="NOCOne home"><BrandIcon /><Wordmark /></NavLink>
+        <NavLink className="brand" to="/" aria-label={`${brandName()} home`}><BrandIcon /><Wordmark /></NavLink>
         <SearchBox />
         {away && <span className="tenant-chip" title={`You're working in ${user.organization}, not your own tenant`}><Building2 size={14} aria-hidden="true" />{user.organization} ({ROLE_NAME[user.role].toLowerCase()})</span>}
         <Menu align="right" label={<><CircleUser size={18} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
@@ -265,7 +266,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />
           <div className="side-foot">
             {isAdmin && <SideLink to="/settings" label="Settings" icon={Settings} tight={tight} />}
-            {version.data && <span className="side-version" title={`NOCOne version ${version.data.version}`}>{tight ? '' : 'NOCOne '}{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
+            {version.data && <span className="side-version" title={`${brandName()} version ${version.data.version}`}>{tight ? '' : `${brandName()} `}{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
           </div>
         </nav>
         {drawer && <button type="button" className="side-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
@@ -295,7 +296,7 @@ function UsageBanner({ tenant }: { tenant: string }) {
   if (!profile.data || profile.data.org_type || later || pathname.startsWith('/settings')) return null
   return (
     <div className="usage-banner" role="status">
-      <span>Is this a service provider's network, with customers, or a data centre's, with projects? Choose, so NOCOne uses your words.</span>
+      <span>Is this a service provider's network, with customers, or a data centre's, with projects? Choose, so {brandName()} uses your words.</span>
       <span className="actions">
         <Link className="btn primary" to="/settings/general">Choose</Link>
         <button type="button" className="btn" onClick={() => { setLater(true); try { localStorage.setItem(key, '1') } catch { /* it asks again next time */ } }}>Later</button>

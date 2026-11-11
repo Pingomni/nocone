@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/db"
 )
 
@@ -78,7 +79,7 @@ func cleanTerm(text string) (string, error) {
 // SaveTenantProfile changes how a tenant uses NOCOne. Names left empty follow the type.
 func (s *Service) SaveTenantProfile(ctx context.Context, admin User, ip string, next TenantProfile) (TenantProfile, error) {
 	if !slices.Contains(OrgTypes, next.OrgType) {
-		return next, FormError("Choose how you use NOCOne.")
+		return next, FormError("Choose how you use " + branding.Name() + ".")
 	}
 	var err error
 	if next.CustomSingular, err = cleanTerm(next.CustomSingular); err != nil {

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"mime"
@@ -268,7 +269,7 @@ func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Mes
 		}
 		return s.post(ctx, cfg.URL, body, nil)
 	case "telegram":
-		body, err := json.Marshal(map[string]string{"chat_id": cfg.ChatID, "text": "NOCOne\n" + m.render(cfg)})
+		body, err := json.Marshal(map[string]string{"chat_id": cfg.ChatID, "text": branding.Name() + "\n" + m.render(cfg)})
 		if err != nil {
 			return err
 		}
@@ -278,7 +279,7 @@ func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Mes
 		if m.Event == "resolved" {
 			priority = "low"
 		}
-		return s.post(ctx, cfg.URL, []byte(m.render(cfg)), map[string]string{"Title": "NOCOne: " + sanitizeHeader(m.Device), "Priority": priority, "Content-Type": "text/plain; charset=utf-8"})
+		return s.post(ctx, cfg.URL, []byte(m.render(cfg)), map[string]string{"Title": sanitizeHeader(branding.Name() + ": " + m.Device), "Priority": priority, "Content-Type": "text/plain; charset=utf-8"})
 	case "pagerduty":
 		action := "trigger"
 		if m.Event == "resolved" {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net/http"
@@ -178,7 +179,7 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.OrgType != "" && !slices.Contains(auth.OrgTypes, req.OrgType) {
-		writeError(w, http.StatusBadRequest, "Choose how the tenant will use NOCOne.")
+		writeError(w, http.StatusBadRequest, "Choose how the tenant will use "+branding.Name()+".")
 		return
 	}
 	password, err := s.auth.CreateTenant(r.Context(), userFrom(r.Context()), clientOf(r).IP, req.Name, req.Username)

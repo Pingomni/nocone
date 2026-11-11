@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/db"
 )
 
@@ -210,10 +211,10 @@ func (s *Server) sendScheduled(ctx context.Context, d dueSchedule, now time.Time
 		return err
 	}
 	date := now.UTC().Format("2006-01-02")
-	subject := fmt.Sprintf("NOCOne %s report, %s", d.Report, date)
+	subject := fmt.Sprintf("%s %s report, %s", branding.Name(), d.Report, date)
 	body := fmt.Sprintf("Your %s report for the last %d days is attached.\n", d.Report, d.Days)
 	if d.Report == "summary" {
-		subject = fmt.Sprintf("NOCOne network summary, last %d days to %s", d.Days, date)
+		subject = fmt.Sprintf("%s network summary, last %d days to %s", branding.Name(), d.Days, date)
 		body = summaryText(table, subject)
 	}
 	return s.alerts.SendReport(ctx, d.tenantID, d.ChannelID, subject, body, fmt.Sprintf("nocone-%s-%s.csv", d.Report, date), csvData.Bytes())

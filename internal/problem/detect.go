@@ -383,7 +383,7 @@ func entityFindings(d deviceData, entities []entityData, ports []portData, lim L
 	if len(weak) > 0 {
 		out = append(out, Finding{Key: "optical_drop:" + d.ID, Kind: "optical_drop", DeviceID: d.ID, Severity: severity, Hold: 10 * time.Minute,
 			Title:  fmt.Sprintf("Fibre signal has weakened on %s", d.Name),
-			Cause:  "Received light has fallen since NOCOne first saw this module. A dirty connector, a bent or damaged fibre or an ageing optic can do this, often before the link fails.",
+			Cause:  "Received light has fallen since this module was first seen. A dirty connector, a bent or damaged fibre or an ageing optic can do this, often before the link fails.",
 			Advice: "Clean the connectors and inspect the fibre path.", Evidence: weak})
 	}
 	if len(subscribers) > 0 {

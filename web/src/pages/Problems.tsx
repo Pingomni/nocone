@@ -7,6 +7,7 @@ import { Affects } from '../components/Affects'
 import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import { deviceName, type Device, type Problem, type ProblemScan } from '../lib/types'
+import { brandName } from '../lib/brand'
 
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' } as const
 
@@ -84,7 +85,7 @@ export function Problems({ canAck, canScan, unscoped }: { canAck: boolean; canSc
   return (
     <>
       <div className="head">
-        <h1>Problems<span className="sub">Worked out each minute from everything NOCOne collects, for each device and across devices</span></h1>
+        <h1>Problems<span className="sub">Worked out each minute from everything {brandName()} collects, for each device and across devices</span></h1>
         <div className="problem-actions">
           <label className="sr-label" htmlFor="problem-device">Devices to look at</label>
           <select id="problem-device" className="input" value={device} onChange={e => { scan.reset(); setParams(e.target.value ? { device: e.target.value } : {}) }}>

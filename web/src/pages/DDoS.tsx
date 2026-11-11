@@ -6,6 +6,7 @@ import { Status, usePageTitle } from '../components/ui'
 import { Drawer } from '../components/Drawer'
 import { api } from '../lib/api'
 import { ago, count, duration } from '../lib/format'
+import { brandName } from '../lib/brand'
 
 interface Ranked { key: string; packets: number }
 interface DDoSEvent {
@@ -151,10 +152,10 @@ export function DDoS({ isAdmin, platformAdmin }: { isAdmin: boolean; platformAdm
         : <ul className="problems">{past.map(e => <Attack key={e.id} e={e} />)}</ul>)}
       <section className="panel ddos-help">
         <h2>Sending flows</h2>
-        <p>Flows name the address under attack, the kind of attack and where it comes from. Without them, NOCOne still sees floods on ports over SNMP, once it has learned a port's usual traffic (about two hours).</p>
+        <p>Flows name the address under attack, the kind of attack and where it comes from. Without them, {brandName()} still sees floods on ports over SNMP, once it has learned a port's usual traffic (about two hours).</p>
         <p>{platformAdmin ? <>Turn on the NetFlow and IPFIX listener in <Link to="/settings/system">System settings</Link>, then</> : 'Once your administrator has turned on flow collection,'} set each border router to export flows to this server, with a short active timeout so an attack is reported within a minute or two. On MikroTik RouterOS:</p>
         <pre className="mono ddos-cmd">{'/ip traffic-flow set enabled=yes interfaces=all active-flow-timeout=1m inactive-flow-timeout=15s\n/ip traffic-flow target add dst-address=<this server> port=<flow port> version=ipfix'}</pre>
-        <p className="dim">The router must be a device in NOCOne, with the address it sends flows from.</p>
+        <p className="dim">The router must be a device in {brandName()}, with the address it sends flows from.</p>
       </section>
       {settings && <SettingsDrawer open={editing} current={settings} onClose={() => setEditing(false)} />}
     </>

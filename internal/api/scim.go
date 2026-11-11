@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/branding"
 )
 
 const (
@@ -109,7 +110,7 @@ func handleSCIMConfig(w http.ResponseWriter, _ *http.Request) {
 		"bulk":           map[string]any{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
 		"filter":         map[string]any{"supported": true, "maxResults": 1000},
 		"changePassword": off, "sort": off, "etag": off,
-		"authenticationSchemes": []map[string]string{{"type": "oauthbearertoken", "name": "API token", "description": "An administrator's NOCOne API token"}},
+		"authenticationSchemes": []map[string]string{{"type": "oauthbearertoken", "name": "API token", "description": "An administrator's " + branding.Name() + " API token"}},
 	})
 }
 
