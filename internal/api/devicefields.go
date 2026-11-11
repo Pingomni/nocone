@@ -12,9 +12,9 @@ import (
 
 func (s *Server) deviceFieldRoutes(r chi.Router) {
 	r.Get("/device-fields", s.handleListDeviceFields)
-	r.With(requireAdmin, requireUnscoped).Post("/device-fields", s.handleSaveDeviceField)
-	r.With(requireAdmin, requireUnscoped, validParam("fieldID")).Put("/device-fields/{fieldID}", s.handleSaveDeviceField)
-	r.With(requireAdmin, requireUnscoped, validParam("fieldID")).Delete("/device-fields/{fieldID}", s.handleDeleteDeviceField)
+	r.With(requirePermission(auth.PermDeviceFields), requireUnscoped).Post("/device-fields", s.handleSaveDeviceField)
+	r.With(requirePermission(auth.PermDeviceFields), requireUnscoped, validParam("fieldID")).Put("/device-fields/{fieldID}", s.handleSaveDeviceField)
+	r.With(requirePermission(auth.PermDeviceFields), requireUnscoped, validParam("fieldID")).Delete("/device-fields/{fieldID}", s.handleDeleteDeviceField)
 }
 
 func (s *Server) deviceFieldError(w http.ResponseWriter, what string, err error) bool {

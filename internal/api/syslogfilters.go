@@ -16,9 +16,9 @@ const filterPreviewMessages = 5000
 
 func (s *Server) syslogFilterRoutes(r chi.Router) {
 	r.Get("/syslog/filters", s.handleListSyslogFilters)
-	r.With(requireAdmin, requireUnscoped).Post("/syslog/filters", s.handleAddSyslogFilter)
-	r.With(requireAdmin, requireUnscoped).Post("/syslog/filters/preview", s.handlePreviewSyslogFilter)
-	r.With(requireAdmin, requireUnscoped, validParam("filterID")).Delete("/syslog/filters/{filterID}", s.handleDeleteSyslogFilter)
+	r.With(requirePermission(auth.PermSyslogFilters), requireUnscoped).Post("/syslog/filters", s.handleAddSyslogFilter)
+	r.With(requirePermission(auth.PermSyslogFilters), requireUnscoped).Post("/syslog/filters/preview", s.handlePreviewSyslogFilter)
+	r.With(requirePermission(auth.PermSyslogFilters), requireUnscoped, validParam("filterID")).Delete("/syslog/filters/{filterID}", s.handleDeleteSyslogFilter)
 }
 
 func (s *Server) syslogFilterError(w http.ResponseWriter, what string, err error) bool {

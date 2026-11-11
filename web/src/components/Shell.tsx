@@ -10,6 +10,7 @@ import { deviceName, type Alert, type Device } from '../lib/types'
 import { ThemeContext, applyTheme, type Theme } from '../theme'
 import { applyPreferences, EMPTY_PREFERENCES, STARTED } from '../lib/prefs'
 import { useProfile, type TenantProfile } from '../lib/profile'
+import { SETTINGS_PERMISSIONS } from '../lib/permissions'
 import { brandName } from '../lib/brand'
 
 const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
@@ -172,6 +173,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   const away = !!user.home_tenant_id && user.home_tenant_id !== user.tenant_id
   const firing = alerts.data?.length ?? 0
   const isAdmin = user.role === 'admin'
+  const canSettings = isAdmin || (!user.scoped && SETTINGS_PERMISSIONS.some(p => user.permissions?.includes(p)))
   async function signOut() {
     try {
       await api.post('/auth/logout')
@@ -249,7 +251,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
         { label: 'What needs attention', to: '/alerts', group: 'Alerts', keywords: 'alerts active problems' }, { label: 'Problems and resolved ones', to: '/problems', group: 'Alerts' }, { label: 'Alert rules', to: '/alerts/rules', group: 'Alerts', keywords: 'checkers' }, { label: 'DDoS attacks', to: '/ddos', group: 'Alerts', keywords: 'ddos attack flood netflow' }, { label: 'Maintenance', to: '/maintenance', group: 'Alerts' }, { label: 'Logs', to: '/logs', group: 'Alerts', keywords: 'events syslog traps' },
         { label: 'Map', to: '/map', group: 'Network', keywords: 'topology' }, { label: 'Find a host', to: '/locate', group: 'Network', keywords: 'where plugged mac ip port switch locate' }, { label: 'Reports', to: '/reports', group: 'Network' },
         ...(user.scoped ? [] : [{ label: 'Path monitor', to: '/paths', group: 'Network', keywords: 'traceroute ping' }, ...ipamItems.map(i => ({ label: i.label, to: i.to, group: 'IPAM', keywords: 'ip address' }))]),
-        ...(isAdmin ? [{ label: 'Settings', to: '/settings', group: 'Settings' }] : []),
+        ...(canSettings ? [{ label: 'Settings', to: '/settings', group: 'Settings' }] : []),
         { label: 'Your account', to: '/account', group: 'Settings', keywords: 'password profile' },
       ]} />
       <Toaster />
@@ -265,7 +267,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}
           <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />
           <div className="side-foot">
-            {isAdmin && <SideLink to="/settings" label="Settings" icon={Settings} tight={tight} />}
+            {canSettings && <SideLink to="/settings" label="Settings" icon={Settings} tight={tight} />}
             {version.data && <span className="side-version" title={`${brandName()} version ${version.data.version}`}>{tight ? '' : `${brandName()} `}{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
           </div>
         </nav>

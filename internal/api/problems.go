@@ -19,7 +19,7 @@ import (
 func (s *Server) problemRoutes(r chi.Router) {
 	r.Get("/problems", s.handleListProblems)
 	r.Get("/problems/settings", s.handleProblemSettings)
-	r.With(requireAdmin, requireUnscoped).Put("/problems/settings", s.handleSaveProblemSettings)
+	r.With(requirePermission(auth.PermCheckSettings), requireUnscoped).Put("/problems/settings", s.handleSaveProblemSettings)
 	// Checking everything would close problems on devices a scoped user can't see.
 	r.With(requirePermission(auth.PermDevicesPoll), requireUnscoped).Post("/problems/scan", s.handleScanProblems)
 	r.With(requirePermission(auth.PermAlertsAck), validParam("problemID")).Post("/problems/{problemID}/ack", s.handleAckProblem)

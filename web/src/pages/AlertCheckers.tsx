@@ -1,3 +1,4 @@
+import { PolicySelect } from '../components/Escalation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, BatteryCharging, CircleCheck, Copy, Cpu, Database, Gauge, GitBranch, HardDrive, Layers, Link2, MemoryStick, Plus, Printer, Radio, RadioTower, Route, Server, Shuffle, ShieldCheck, Thermometer, Timer, Trash2, Waypoints, Zap, type LucideIcon, EthernetPort, Network } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -241,6 +242,7 @@ export function CheckerEditor() {
   const [severity, setSeverity] = useState<AlertRule['severity']>('critical')
   const [wait, setWait] = useState('300')
   const [escalate, setEscalate] = useState('0')
+  const [policy, setPolicy] = useState('')
   const [message, setMessage] = useState('')
   const [recovery, setRecovery] = useState(true)
   const [matchAll, setMatchAll] = useState(true)
@@ -252,7 +254,7 @@ export function CheckerEditor() {
   const [result, setResult] = useState<CheckerTest | null>(null)
   useEffect(() => {
     if (source) {
-      setName(id ? source.name : `Copy of ${source.name}`); setSeverity(source.severity); setWait(String(source.for_seconds)); setEscalate(String(source.escalate_after_s))
+      setName(id ? source.name : `Copy of ${source.name}`); setSeverity(source.severity); setWait(String(source.for_seconds)); setEscalate(String(source.escalate_after_s)); setPolicy(source.escalation_policy_id ?? '')
       setMessage(source.message); setRecovery(source.send_recovery); setMatchAll(source.match_all); setConditionText(conditionsText(source.conditions)); setRuleset(source.ruleset?.condition ? source.ruleset : emptyRuleset()); setChannelIds(source.channel_ids); setEnabled(source.enabled)
     } else if (example) {
       setName(example.name); setSeverity(example.severity ?? 'warning'); setWait(String(example.wait ?? 300)); setMatchAll(!example.any); setConditionText(example.conditions); setRuleset({ condition: 'AND', rules: example.rules ?? [] })
@@ -264,7 +266,7 @@ export function CheckerEditor() {
   function body() {
     const parsed = parseConditions(conditionText)
     if (parsed.bad) throw new Error(`Each condition needs a metric, a comparison and a value. This line doesn't read: ${parsed.bad}`)
-    return { name: name || 'Test', kind: 'checker', entity_type: entityType, severity, for_seconds: Number(wait), escalate_after_s: Number(escalate), enabled, threshold: null, pattern: '', message, send_recovery: recovery, match_all: matchAll, conditions: parsed.conditions, ruleset, channel_ids: channelIds }
+    return { name: name || 'Test', kind: 'checker', entity_type: entityType, severity, for_seconds: Number(wait), escalate_after_s: Number(escalate), escalation_policy_id: policy, enabled, threshold: null, pattern: '', message, send_recovery: recovery, match_all: matchAll, conditions: parsed.conditions, ruleset, channel_ids: channelIds }
   }
   const test = useMutation({
     mutationFn: () => api.post<CheckerTest>('/alert-rules/test', body()),
@@ -313,8 +315,12 @@ export function CheckerEditor() {
             <textarea id="checker-message" className="input" rows={3} maxLength={500} placeholder="{device} {entity}: {failed}" value={message} onChange={e => setMessage(e.target.value)} />
             <label className="checker-label" htmlFor="checker-delay">Alert delay (s)</label>
             <input id="checker-delay" className="input" required type="number" min={0} max={86400} value={wait} onChange={e => setWait(e.target.value)} />
-            <label className="checker-label" htmlFor="checker-repeat">Repeat every (s)</label>
-            <input id="checker-repeat" className="input" required type="number" min={0} max={604800} title="Repeats until acknowledged. 0 is off." value={escalate} onChange={e => setEscalate(e.target.value)} />
+            <label className="checker-label" htmlFor="checker-policy">If not acknowledged</label>
+            <PolicySelect id="checker-policy" value={policy} onChange={setPolicy} />
+            {!policy && <>
+              <label className="checker-label" htmlFor="checker-repeat">Repeat every (s)</label>
+              <input id="checker-repeat" className="input" required type="number" min={0} max={604800} title="Repeats until acknowledged. 0 is off." value={escalate} onChange={e => setEscalate(e.target.value)} />
+            </>}
             <label className="checker-label" htmlFor="checker-recovery">Send recovery</label>
             <div><input id="checker-recovery" type="checkbox" checked={recovery} onChange={e => setRecovery(e.target.checked)} /></div>
             <label className="checker-label" htmlFor="checker-severity">Severity</label>

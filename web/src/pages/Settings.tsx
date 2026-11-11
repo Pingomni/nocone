@@ -20,20 +20,34 @@ interface TenantSettings {
   syslog_keep_severity: number
 }
 
-const SECTIONS: { title: string; platform?: boolean; items: { to: string; label: string; icon: LucideIcon }[] }[] = [
-  { title: 'Organization', items: [{ to: '/settings/general', label: 'General', icon: SlidersHorizontal }, { to: '/settings/security', label: 'Security', icon: Shield }, { to: '/settings/data', label: 'Data and history', icon: Database }, { to: '/settings/device-fields', label: 'Device fields', icon: Tags }] },
-  { title: 'People', items: [{ to: '/settings/users', label: 'Users', icon: Users }, { to: '/settings/roles', label: 'Roles', icon: KeyRound }, { to: '/settings/groups', label: 'Device groups', icon: Boxes }] },
-  { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/setup-rules', label: 'Setup rules', icon: ListPlus }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter }, { to: '/settings/notifications', label: 'Notifications', icon: Send }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
-  { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log', icon: ClipboardList }] },
+// perm is the permission that opens a page to someone who isn't an administrator. Pages without
+// one are an administrator's alone.
+const SECTIONS: { title: string; platform?: boolean; items: { to: string; label: string; icon: LucideIcon; perm?: string }[] }[] = [
+  { title: 'Organization', items: [{ to: '/settings/general', label: 'General', icon: SlidersHorizontal }, { to: '/settings/security', label: 'Security', icon: Shield }, { to: '/settings/data', label: 'Data and history', icon: Database }, { to: '/settings/device-fields', label: 'Device fields', icon: Tags, perm: 'devices.fields' }] },
+  { title: 'People', items: [{ to: '/settings/users', label: 'Users', icon: Users }, { to: '/settings/roles', label: 'Roles', icon: KeyRound }, { to: '/settings/groups', label: 'Device groups', icon: Boxes, perm: 'devices.groups' }] },
+  { title: 'Monitoring', items: [{ to: '/settings/checks', label: 'Automatic checks', icon: ListChecks, perm: 'checks.settings' }, { to: '/settings/port-rules', label: 'Port rules', icon: SquareSplitHorizontal }, { to: '/settings/setup-rules', label: 'Setup rules', icon: ListPlus }, { to: '/settings/syslog', label: 'Syslog', icon: Terminal }, { to: '/settings/syslog-filters', label: 'Syslog filters', icon: Filter, perm: 'syslog.filters' }, { to: '/settings/notifications', label: 'Notifications', icon: Send, perm: 'notifications.manage' }, { to: '/settings/collectors', label: 'Remote collectors', icon: RadioTower, perm: 'collectors.manage' }, { to: '/settings/profiles', label: 'Device support', icon: Cpu }] },
+  { title: 'Records', items: [{ to: '/settings/audit', label: 'Audit log', icon: ClipboardList, perm: 'audit.view' }] },
   { title: 'Installation', platform: true, items: [{ to: '/settings/tenants', label: 'Tenants', icon: Building2 }, { to: '/settings/system', label: 'System', icon: HardDrive }, { to: '/settings/branding', label: 'Branding', icon: Palette }] },
 ]
+
+export { SETTINGS_PERMISSIONS } from '../lib/permissions'
+
+function visibleSections(user: User) {
+  const admin = user.role === 'admin'
+  return SECTIONS.filter(s => !s.platform || user.platform_admin)
+    .map(s => ({ ...s, items: s.items.filter(i => admin || (!user.scoped && !!i.perm && !!user.permissions?.includes(i.perm))) }))
+    .filter(s => s.items.length > 0)
+}
+
+/** The first settings page this person may open. */
+export const firstSetting = (user: User) => visibleSections(user)[0]?.items[0]?.to ?? '/account'
 
 export function SettingsLayout({ user }: { user: User }) {
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Settings">
         <h1>Settings</h1>
-        {SECTIONS.filter(s => !s.platform || user.platform_admin).map(section => (
+        {visibleSections(user).map(section => (
           <div key={section.title}>
             <h2>{section.title}</h2>
             {section.items.map(item => <NavLink key={item.to} to={item.to}><item.icon size={15} aria-hidden="true" />{item.label}</NavLink>)}

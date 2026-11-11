@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -58,6 +59,8 @@ type Rule struct {
 	OpenAlerts int      `json:"open_alerts"`
 	// EscalateAfter repeats a firing alert to all channels, including escalation-only ones, until acknowledged.
 	EscalateAfter int `json:"escalate_after_s"`
+	// EscalationPolicyID is the chain an unacknowledged alert follows instead, if set.
+	EscalationPolicyID string `json:"escalation_policy_id"`
 	// Pattern is what a syslog or trap rule looks for: text in a message, or the start of a trap OID.
 	Pattern string `json:"pattern"`
 	// The rest are for custom checkers: what to watch, what counts as a problem, and who hears.
@@ -250,7 +253,7 @@ func (s *Store) Rules(ctx context.Context, tenantID string) ([]Rule, error) {
 
 const ruleColumns = `r.id::text, r.name, r.kind, r.threshold, r.for_seconds, r.severity, r.enabled,
 	(SELECT count(*) FROM alerts a WHERE a.rule_id = r.id AND a.state = 'firing'), r.escalate_after_s, r.pattern,
-	r.entity_type, r.conditions, r.match_all, r.ruleset, r.message, r.send_recovery, r.channel_ids`
+	r.entity_type, r.conditions, r.match_all, r.ruleset, r.message, r.send_recovery, r.channel_ids, COALESCE(r.escalation_policy_id::text, '')`
 
 func scanRules(rows pgx.Rows) ([]Rule, error) {
 	defer rows.Close()
@@ -258,7 +261,7 @@ func scanRules(rows pgx.Rows) ([]Rule, error) {
 	for rows.Next() {
 		var r Rule
 		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Threshold, &r.ForSeconds, &r.Severity, &r.Enabled, &r.OpenAlerts, &r.EscalateAfter, &r.Pattern,
-			&r.EntityType, &r.Conditions, &r.MatchAll, &r.Ruleset, &r.Message, &r.SendRecovery, &r.ChannelIDs); err != nil {
+			&r.EntityType, &r.Conditions, &r.MatchAll, &r.Ruleset, &r.Message, &r.SendRecovery, &r.ChannelIDs, &r.EscalationPolicyID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -295,9 +298,12 @@ func ruleDetail(r Rule) map[string]any {
 func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rule) error {
 	r.normalize()
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		if err := knownPolicy(ctx, tx, r.EscalationPolicyID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s, pattern, entity_type, conditions, match_all, ruleset, message, send_recovery, channel_ids) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs)
+			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s, pattern, entity_type, conditions, match_all, ruleset, message, send_recovery, channel_ids, escalation_policy_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, '')::uuid)`,
+			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs, r.EscalationPolicyID)
 		if err != nil {
 			return err
 		}
@@ -309,10 +315,13 @@ func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rul
 func (s *Store) UpdateRule(ctx context.Context, user auth.User, ip, id string, r Rule) error {
 	r.normalize()
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
+		if err := knownPolicy(ctx, tx, r.EscalationPolicyID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE alert_rules SET name = $2, kind = $3, threshold = $4, for_seconds = $5, severity = $6, enabled = $7, escalate_after_s = $8, pattern = $9,
-				entity_type = $10, conditions = $11, match_all = $12, ruleset = $13, message = $14, send_recovery = $15, channel_ids = $16 WHERE id = $1`,
-			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs)
+				entity_type = $10, conditions = $11, match_all = $12, ruleset = $13, message = $14, send_recovery = $15, channel_ids = $16, escalation_policy_id = NULLIF($17, '')::uuid WHERE id = $1`,
+			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs, r.EscalationPolicyID)
 		if err != nil {
 			return err
 		}
@@ -634,4 +643,24 @@ func (s *Store) SearchLog(ctx context.Context, tenantID string, f LogSearch) ([]
 		return nil
 	})
 	return out, total, err
+}
+
+var policyID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// knownPolicy checks that a rule's escalation policy is one of this tenant's. The database's own
+// reference check doesn't apply row security, so it alone would accept another tenant's.
+func knownPolicy(ctx context.Context, tx pgx.Tx, id string) error {
+	if id == "" {
+		return nil
+	}
+	known := false
+	if policyID.MatchString(id) {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM escalation_policies WHERE id = $1)`, id).Scan(&known); err != nil {
+			return err
+		}
+	}
+	if !known {
+		return auth.FormError("That escalation policy doesn't exist.")
+	}
+	return nil
 }

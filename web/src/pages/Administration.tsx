@@ -11,7 +11,7 @@ import { brandName } from '../lib/brand'
 export function Roles() {
   usePageTitle('Roles')
   const queryClient = useQueryClient()
-  const list = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ roles: CustomRole[]; permissions: Record<string, string> }>('/roles') })
+  const list = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ roles: CustomRole[]; permissions: Record<string, string>; order?: string[]; admin_permissions?: Record<string, boolean> }>('/roles') })
   const [open, setOpen] = useState<CustomRole | 'new' | null>(null)
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
@@ -27,7 +27,14 @@ export function Roles() {
     onSuccess: () => { setDeleting(null); setOpen(null); refresh() },
     onError: () => setDeleting(null),
   })
-  const permissions = Object.entries(list.data?.permissions ?? {})
+  const all = list.data?.permissions ?? {}
+  const ordered = (list.data?.order ?? Object.keys(all)).filter(id => id in all)
+  const adminOnly = list.data?.admin_permissions ?? {}
+  const everyday = ordered.filter(id => !adminOnly[id])
+  const administrative = ordered.filter(id => adminOnly[id])
+  const tick = (id: string) => (
+    <label className="check" key={id}><input type="checkbox" checked={chosen.includes(id)} onChange={e => setChosen(e.target.checked ? [...chosen, id] : chosen.filter(p => p !== id))} /> {all[id]}</label>
+  )
   function show(role: CustomRole | 'new') {
     save.reset()
     setName(role === 'new' ? '' : role.name)
@@ -66,10 +73,14 @@ export function Roles() {
         <label className="field">Name<input className="input" required autoFocus maxLength={64} value={name} onChange={e => setName(e.target.value)} placeholder="Night shift" /></label>
         <fieldset className="drawer-checks">
           <legend>Can also</legend>
-          {permissions.map(([id, text]) => (
-            <label className="check" key={id}><input type="checkbox" checked={chosen.includes(id)} onChange={e => setChosen(e.target.checked ? [...chosen, id] : chosen.filter(p => p !== id))} /> {text}</label>
-          ))}
+          {everyday.map(tick)}
         </fieldset>
+        {administrative.length > 0 && (
+          <fieldset className="drawer-checks">
+            <legend>Otherwise only administrators can</legend>
+            {administrative.map(tick)}
+          </fieldset>
+        )}
         {editing && <DrawerDanger><button type="button" className="btn danger" onClick={() => setDeleting(editing)}>Delete role</button></DrawerDanger>}
       </Drawer>
       <Confirm open={!!deleting} title={`Delete role ${deleting?.name}?`} body="Its users stay, but can then only do what a viewer can." confirm="Delete" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />

@@ -13,7 +13,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 )
 
-// Actions a custom role can grant.
+// Actions a custom role can grant. Operators can take the first group without one.
 const (
 	PermDevicesManage = "devices.manage"
 	PermDevicesPoll   = "devices.poll"
@@ -24,6 +24,21 @@ const (
 	PermAgentReport   = "agent.report"
 	PermIPAMManage    = "ipam.manage"
 	PermTraceManage   = "traces.manage"
+)
+
+// Actions that are an administrator's unless a custom role grants them: each changes how the
+// whole tenant is monitored or told, or shows what most people shouldn't see.
+const (
+	PermNotifications = "notifications.manage"
+	PermSyslogFilters = "syslog.filters"
+	PermDDoSSettings  = "ddos.settings"
+	PermCheckSettings = "checks.settings"
+	PermDeviceFields  = "devices.fields"
+	PermDeviceGroups  = "devices.groups"
+	PermCollectors    = "collectors.manage"
+	PermReportSend    = "reports.schedule"
+	PermConfigView    = "config.view"
+	PermAuditView     = "audit.view"
 )
 
 // Permissions lists every action a custom role can grant, with its description.
@@ -37,11 +52,37 @@ var Permissions = map[string]string{
 	PermAgentReport:   "Send agent reports",
 	PermIPAMManage:    "Change the IP address plan, and scan subnets",
 	PermTraceManage:   "Add, change and delete monitored paths",
+	PermNotifications: "Manage notification channels and escalation policies",
+	PermSyslogFilters: "Add and delete syslog filters",
+	PermDDoSSettings:  "Change DDoS detection settings",
+	PermCheckSettings: "Turn automatic checks on and off, and change their limits",
+	PermDeviceFields:  "Manage custom device fields",
+	PermDeviceGroups:  "Manage device groups",
+	PermCollectors:    "Add and remove remote collectors",
+	PermReportSend:    "Schedule reports by email",
+	PermConfigView:    "Read device configuration backups",
+	PermAuditView:     "Read and export the audit log",
 }
 
-// Can reports whether a user may take an action. Operators and administrators can take them all.
+// AdminPermissions are the ones operators don't have unless a custom role grants them.
+var AdminPermissions = map[string]bool{
+	PermNotifications: true, PermSyslogFilters: true, PermDDoSSettings: true, PermCheckSettings: true, PermDeviceFields: true,
+	PermDeviceGroups: true, PermCollectors: true, PermReportSend: true, PermConfigView: true, PermAuditView: true,
+}
+
+// PermissionOrder is the order to list permissions in: everyday ones first.
+var PermissionOrder = []string{
+	PermDevicesManage, PermDevicesPoll, PermMaintenance, PermAlertsAck, PermAlertRules, PermChecksManage, PermAgentReport, PermIPAMManage, PermTraceManage,
+	PermNotifications, PermSyslogFilters, PermDDoSSettings, PermCheckSettings, PermDeviceFields, PermDeviceGroups, PermCollectors, PermReportSend, PermConfigView, PermAuditView,
+}
+
+// Can reports whether a user may take an action. Administrators can take them all, and operators
+// all but the administrator's own; anyone else needs a custom role that grants it.
 func (u User) Can(permission string) bool {
-	return u.Role == "admin" || u.Role == "operator" || slices.Contains(u.Permissions, permission)
+	if u.Role == "admin" || slices.Contains(u.Permissions, permission) {
+		return true
+	}
+	return u.Role == "operator" && !AdminPermissions[permission]
 }
 
 // Role is a custom role.

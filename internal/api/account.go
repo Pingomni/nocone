@@ -22,6 +22,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Post("/account/2fa/setup", s.handleTwoFactorSetup)
 	r.Post("/account/2fa/enable", s.handleTwoFactorEnable)
 	r.Post("/account/2fa/disable", s.handleTwoFactorDisable)
+	r.Get("/account/permissions", s.handleAccountPermissions)
 	r.Get("/account/tokens", s.handleListTokens)
 	r.Post("/account/tokens", s.handleCreateToken)
 	r.With(validParam("tokenID")).Delete("/account/tokens/{tokenID}", s.handleRevokeToken)
@@ -47,13 +48,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.Get("/settings", s.handleGetTenantSettings)
 		r.Put("/tenant/profile", s.handleSaveTenantProfile)
 		r.Put("/settings", s.handleSaveTenantSettings)
-		r.Get("/report-schedules", s.handleListSchedules)
-		r.Post("/report-schedules", s.handleCreateSchedule)
-		r.With(validParam("scheduleID")).Delete("/report-schedules/{scheduleID}", s.handleDeleteSchedule)
 		r.Get("/integrations", s.handleIntegrations)
-		r.With(validDeviceID).Get("/devices/{id}/config", s.handleDeviceConfig)
-		r.With(validDeviceID).Get("/devices/{id}/config/versions", s.handleConfigVersions)
-		r.With(validDeviceID, validParam("versionID")).Get("/devices/{id}/config/versions/{versionID}", s.handleConfigVersion)
 		r.With(validDeviceID).Get("/devices/{id}/gnmi", s.handleGetGNMI)
 		r.With(validDeviceID).Put("/devices/{id}/gnmi", s.handleSaveGNMI)
 		r.With(validDeviceID).Delete("/devices/{id}/gnmi", s.handleDeleteGNMI)
@@ -62,15 +57,6 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validParam("roleID")).Patch("/roles/{roleID}", s.handleUpdateRole)
 		r.With(validParam("roleID")).Delete("/roles/{roleID}", s.handleDeleteRole)
 		r.With(validUserID).Put("/users/{userID}/custom-role", s.handleSetUserRole)
-		r.Get("/collectors", s.handleListCollectors)
-		r.Post("/collectors", s.handleCreateCollector)
-		r.Get("/collectors/download", s.handleCollectorDownload)
-		r.With(validParam("collectorID")).Delete("/collectors/{collectorID}", s.handleDeleteCollector)
-		r.Get("/groups", s.handleListGroups)
-		r.Post("/groups", s.handleSaveGroup)
-		r.Post("/groups/preview", s.handlePreviewGroup)
-		r.With(validParam("groupID")).Put("/groups/{groupID}", s.handleSaveGroup)
-		r.With(validParam("groupID")).Delete("/groups/{groupID}", s.handleDeleteGroup)
 		r.Get("/users", s.handleListUsers)
 		r.Post("/users", s.handleCreateUser)
 		r.Route("/users/{userID}", func(r chi.Router) {
@@ -80,9 +66,27 @@ func (s *Server) accountRoutes(r chi.Router) {
 			r.Post("/password", s.handleResetPassword)
 			r.Delete("/2fa", s.handleResetTwoFactor)
 		})
-		r.Get("/audit", s.handleAudit)
-		r.Get("/audit/export", s.handleAuditExport)
 	})
+	// These were an administrator's alone. A custom role can now grant each one by itself. They act
+	// on the whole tenant, so someone limited to some devices can't have them.
+	with := func(permission string) chi.Router { return r.With(requirePermission(permission), requireUnscoped) }
+	with(auth.PermReportSend).Get("/report-schedules", s.handleListSchedules)
+	with(auth.PermReportSend).Post("/report-schedules", s.handleCreateSchedule)
+	with(auth.PermReportSend).With(validParam("scheduleID")).Delete("/report-schedules/{scheduleID}", s.handleDeleteSchedule)
+	with(auth.PermConfigView).With(validDeviceID).Get("/devices/{id}/config", s.handleDeviceConfig)
+	with(auth.PermConfigView).With(validDeviceID).Get("/devices/{id}/config/versions", s.handleConfigVersions)
+	with(auth.PermConfigView).With(validDeviceID, validParam("versionID")).Get("/devices/{id}/config/versions/{versionID}", s.handleConfigVersion)
+	with(auth.PermCollectors).Get("/collectors", s.handleListCollectors)
+	with(auth.PermCollectors).Post("/collectors", s.handleCreateCollector)
+	with(auth.PermCollectors).Get("/collectors/download", s.handleCollectorDownload)
+	with(auth.PermCollectors).With(validParam("collectorID")).Delete("/collectors/{collectorID}", s.handleDeleteCollector)
+	with(auth.PermDeviceGroups).Get("/groups", s.handleListGroups)
+	with(auth.PermDeviceGroups).Post("/groups", s.handleSaveGroup)
+	with(auth.PermDeviceGroups).Post("/groups/preview", s.handlePreviewGroup)
+	with(auth.PermDeviceGroups).With(validParam("groupID")).Put("/groups/{groupID}", s.handleSaveGroup)
+	with(auth.PermDeviceGroups).With(validParam("groupID")).Delete("/groups/{groupID}", s.handleDeleteGroup)
+	with(auth.PermAuditView).Get("/audit", s.handleAudit)
+	with(auth.PermAuditView).Get("/audit/export", s.handleAuditExport)
 }
 
 func requireAdmin(next http.Handler) http.Handler {
@@ -143,11 +147,16 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		ReadOnly bool   `json:"read_only"`
 		Days     int    `json:"days"`
+		// Limited makes the token able to change only what Permissions lists.
+		Limited     bool     `json:"limited"`
+		Permissions []string `json:"permissions"`
+		Networks    []string `json:"networks"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	token, err := s.auth.CreateToken(r.Context(), user, req.Name, req.ReadOnly, req.Days, clientOf(r).IP)
+	token, err := s.auth.CreateScopedToken(r.Context(), user, auth.TokenOptions{Name: req.Name, ReadOnly: req.ReadOnly, Days: req.Days,
+		Limited: req.Limited, Permissions: req.Permissions, Networks: req.Networks}, clientOf(r).IP)
 	if err != nil {
 		accountError(w, "create token", err)
 		return

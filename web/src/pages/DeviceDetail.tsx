@@ -93,8 +93,8 @@ const LOG_ITEMS = [
   { key: 'config', label: 'Configuration', icon: FileCode },
 ]
 
-function DeviceLogs({ deviceId, isAdmin }: { deviceId: string; isAdmin: boolean }) {
-  const items = LOG_ITEMS.filter(item => item.key !== 'config' || isAdmin)
+function DeviceLogs({ deviceId, isAdmin, canConfig }: { deviceId: string; isAdmin: boolean; canConfig: boolean }) {
+  const items = LOG_ITEMS.filter(item => item.key !== 'config' || canConfig)
   const [active, open] = useSubsection(items)
   return (
     <>
@@ -111,7 +111,7 @@ function ConfigBackupOrHelp({ deviceId }: { deviceId: string }) {
   return <ConfigBackup deviceId={deviceId} showWhenOff />
 }
 
-export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }: { canWrite: boolean; canPoll: boolean; canMaintain: boolean; canAck: boolean; isAdmin: boolean }) {
+export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, canConfig }: { canWrite: boolean; canPoll: boolean; canMaintain: boolean; canAck: boolean; isAdmin: boolean; canConfig: boolean }) {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -299,7 +299,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin }
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}
 
       {active === 'data' && <DataTab device={d} ports={portList} entities={entityList} />}
-      {active === 'logs' && <DeviceLogs deviceId={d.id} isAdmin={isAdmin} />}
+      {active === 'logs' && <DeviceLogs deviceId={d.id} isAdmin={isAdmin} canConfig={canConfig} />}
 
       {active === 'alerts' && (
         <div className="grid">

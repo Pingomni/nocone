@@ -13,6 +13,7 @@ import { DutyEditor } from '../components/DutyEditor'
 import { Drawer, DrawerDanger } from '../components/Drawer'
 import { TemplateEditor } from '../components/TemplateEditor'
 import { describeDuty } from '../lib/duty'
+import { EscalationPolicies, PolicySelect } from '../components/Escalation'
 import { brandName } from '../lib/brand'
 
 const LABEL = { warning: 'Warning', serious: 'Serious', critical: 'Critical' }
@@ -187,7 +188,7 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
   usePageTitle('What needs attention')
   const open = useQuery({ queryKey: ['alerts-open'], queryFn: () => api.get<Alert[]>('/alerts?open=1'), refetchInterval: 15_000 })
   const problems = useQuery({ queryKey: ['problems', 'attention'], queryFn: () => api.get<Problem[]>('/problems'), refetchInterval: 30_000 })
-  const me = useQuery<{ role: string } | null>({ queryKey: ['me'], enabled: false })
+  const me = useQuery<{ role: string; scoped?: boolean; permissions?: string[] | null } | null>({ queryKey: ['me'], enabled: false })
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'list' ? 'list' : 'grouped'
   // The overview's alert ring links here with a severity.
@@ -215,7 +216,7 @@ export function Alerts({ canWrite }: { canWrite: boolean }) {
   const problemList = showProblems ? (problems.data ?? []).filter(p => !severity || p.severity === severity) : []
   const nothing = shown.length === 0 && problemList.length === 0
   return (
-    <AlertTabs title="What needs attention" sub={`Problems ${brandName()} has worked out, and alerts, most urgent first.`} isAdmin={me.data?.role === 'admin'}>
+    <AlertTabs title="What needs attention" sub={`Problems ${brandName()} has worked out, and alerts, most urgent first.`} isAdmin={me.data?.role === 'admin' || (!me.data?.scoped && !!me.data?.permissions?.includes('notifications.manage'))}>
       <div className="alert-filter panel">
         <div className="segmented" role="group" aria-label="Show as">
           <button type="button" aria-pressed={view === 'grouped'} onClick={() => keep({})}>Grouped</button>
@@ -255,9 +256,10 @@ function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => vo
   const [wait, setWait] = useState(String(rule?.for_seconds ?? 300))
   const [severity, setSeverity] = useState<AlertRule['severity']>(rule?.severity ?? 'warning')
   const [escalate, setEscalate] = useState(String(rule?.escalate_after_s ?? 0))
+  const [policy, setPolicy] = useState(rule?.escalation_policy_id ?? '')
   const [pattern, setPattern] = useState(rule?.pattern ?? '')
   const [preview, setPreview] = useState<string[] | null>(null)
-  const body = () => ({ name: name || 'Preview', kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true, escalate_after_s: Number(escalate), pattern: usesPattern(kind) ? pattern : '' })
+  const body = () => ({ name: name || 'Preview', kind, threshold: usesThreshold(kind) ? Number(threshold) : null, for_seconds: Number(wait), severity, enabled: rule?.enabled ?? true, escalate_after_s: Number(escalate), escalation_policy_id: policy, pattern: usesPattern(kind) ? pattern : '' })
   const runPreview = useMutation({
     mutationFn: () => api.post<{ matches: string[] }>('/alert-rules/preview', body()),
     onSuccess: result => { setPreview(result.matches); setError('') },
@@ -301,10 +303,15 @@ function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => vo
           </select>
         </label>
       </div>
-      <label className="field">Escalate if not acknowledged after (s)
-        <input className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} />
-        <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
+      <label className="field">If nobody acknowledges it <span className="hint">A policy tells more people step by step. Policies are set up under Contacts.</span>
+        <PolicySelect value={policy} onChange={setPolicy} />
       </label>
+      {!policy && (
+        <label className="field">Or repeat it every (s)
+          <input className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} />
+          <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
+        </label>
+      )}
       {preview && (
         <div className="saved" role="status">
           {preview.length === 0 ? 'Nothing matches this rule right now.' : <>Right now this would catch {preview.length}:<ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{preview.slice(0, 10).map(m => <li key={m}>{m}</li>)}</ul></>}
@@ -577,6 +584,7 @@ export function Channels() {
         </Drawer>
       {editing && <ChannelDialog channel={editing} onClose={() => { setEditing(null); refresh() }} testing={test.isPending}
         onTest={() => { setNotice(''); test.mutate(editing) }} onToggle={() => { toggle.mutate(editing); setEditing(null) }} onDelete={() => { setDeleting(editing); setEditing(null) }} />}
+      {channels.data && <EscalationPolicies channels={channels.data} />}
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Alerts stop being sent here, and anything queued for it is dropped." confirm="Delete channel" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </AlertTabs>
   )

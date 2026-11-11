@@ -1900,3 +1900,10 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 .brand-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:6px 0 14px}
 .brand-swatch{display:inline-flex;align-items:center;gap:8px}
 .brand-swatch input[type=color]{width:38px;height:34px;padding:2px;border:1px solid var(--ring);border-radius:8px;background:var(--surface);cursor:pointer}
+
+/* Escalation policies */
+.escalation{margin-top:28px}
+.escalation-title{font-size:15px;font-weight:600;margin:0}
+.escalation-sub{margin:2px 0 0;font-size:13px;max-width:70ch}
+.escalation-step{border:1px solid var(--ring);border-radius:10px;padding:10px 14px 12px;margin:0 0 12px;display:flex;flex-direction:column;gap:10px}
+.escalation-step legend{font-size:12.5px;font-weight:600;padding:0 6px;color:var(--ink2)}

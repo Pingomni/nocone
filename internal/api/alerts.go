@@ -29,7 +29,8 @@ func (s *Server) alertRoutes(r chi.Router) {
 	r.With(requirePermission(auth.PermAlertRules), requireUnscoped, validParam("ruleID")).Patch("/alert-rules/{ruleID}", s.handleUpdateRule)
 	r.With(requirePermission(auth.PermAlertRules), requireUnscoped, validParam("ruleID")).Delete("/alert-rules/{ruleID}", s.handleDeleteRule)
 	r.Group(func(r chi.Router) {
-		r.Use(requireAdmin) // channels hold credentials and make outbound requests
+		// Channels hold credentials and make outbound requests, so they need their own permission.
+		r.Use(requirePermission(auth.PermNotifications), requireUnscoped)
 		r.Get("/channels", s.handleListChannels)
 		r.Post("/channels", s.handleCreateChannel)
 		r.Post("/channels/template-preview", s.handleTemplatePreview)

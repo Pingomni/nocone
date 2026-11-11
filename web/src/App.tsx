@@ -5,7 +5,7 @@ import { DDoS } from './pages/DDoS'
 import { BrandingSettings } from './pages/Branding'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
-import { DataSettings, GeneralSettings, SecuritySettings, SettingsLayout, SyslogSettings, SystemSettings } from './pages/Settings'
+import { DataSettings, firstSetting, GeneralSettings, SecuritySettings, SettingsLayout, SETTINGS_PERMISSIONS, SyslogSettings, SystemSettings } from './pages/Settings'
 import { Shell } from './components/Shell'
 import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
@@ -79,6 +79,10 @@ export default function App() {
   // Rules cover the whole tenant, so users limited to some devices only read them.
   const canRules = can('alerts.rules') && !me.data.scoped
   const isAdmin = me.data.role === 'admin'
+  // What was an administrator's alone, which a custom role can grant one at a time.
+  const has = (permission: string) => isAdmin || (!me.data?.scoped && !!me.data?.permissions?.includes(permission))
+  const canSettings = isAdmin || SETTINGS_PERMISSIONS.some(has)
+  const canContacts = has('notifications.manage')
   if (me.data.must_change_password) return <ForcePasswordChange user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
   if (me.data.two_factor_setup_required) return <ForceTwoFactor user={me.data} onDone={() => me.refetch()} onSignOut={() => queryClient.setQueryData(ME, null)} />
   // The wall screen fills a TV by itself, without the menus around it.
@@ -90,9 +94,9 @@ export default function App() {
         <Route path="/" element={<Overview canWrite={canManage} canAck={can('alerts.ack')} />} />
         <Route path="/devices" element={<Devices canWrite={canManage} />} />
         <Route path="/devices/new" element={canManage ? <><Devices canWrite={canManage} /><AddDevice /></> : <Navigate to="/devices" replace />} />
-        <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} />} />
+        <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} canConfig={has('config.view')} />} />
 <Route path="/devices/:id/ports/:portId" element={<PortDetail canAck={can('alerts.ack')} canWrite={canManage} />} />
-        <Route path="/devices/:id/edit" element={canManage ? <><DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} /><EditDevice /></> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/:id/edit" element={canManage ? <><DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} canConfig={has('config.view')} /><EditDevice /></> : <Navigate to="/devices" replace />} />
         <Route path="/devices/custom-oids" element={<CustomOids canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
@@ -115,9 +119,9 @@ export default function App() {
         <Route path="/bills/new" element={canManage ? <><Bills canWrite={canManage} /><BillForm /></> : <Navigate to="/bills" replace />} />
         <Route path="/bills/:id/edit" element={canManage ? <><BillDetail canWrite={canManage} /><BillForm /></> : <Navigate to="/bills" replace />} />
         <Route path="/bills/:id" element={<BillDetail canWrite={canManage} />} />
-        <Route path="/alerts/rules" element={<AlertRules canWrite={canRules} isAdmin={isAdmin} />} />
-        <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={canRules} isAdmin={isAdmin} />} />
-        <Route path="/alerts/log" element={<AlertLogPage isAdmin={isAdmin} />} />
+        <Route path="/alerts/rules" element={<AlertRules canWrite={canRules} isAdmin={canContacts} />} />
+        <Route path="/alerts/syslog" element={<AlertRules syslog canWrite={canRules} isAdmin={canContacts} />} />
+        <Route path="/alerts/log" element={<AlertLogPage isAdmin={canContacts} />} />
         <Route path="/ipam" element={<IpamSubnets canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/subnets/:id" element={<IpamSubnetPage canWrite={can('ipam.manage')} />} />
         <Route path="/ipam/vlans" element={<IpamVlans canWrite={can('ipam.manage')} />} />
@@ -135,40 +139,40 @@ export default function App() {
         <Route path="/ipam/import" element={can('ipam.manage') ? <IpamImport /> : <Navigate to="/ipam" replace />} />
         <Route path="/paths" element={<Paths canWrite={can('traces.manage')} />} />
         <Route path="/paths/:id" element={<PathDetail canWrite={can('traces.manage')} />} />
-        <Route path="/ddos" element={<DDoS isAdmin={isAdmin} platformAdmin={Boolean(me.data.platform_admin)} />} />
+        <Route path="/ddos" element={<DDoS isAdmin={has('ddos.settings')} platformAdmin={Boolean(me.data.platform_admin)} />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
-        <Route path="/alerts/contacts" element={isAdmin ? <Channels /> : <Navigate to="/alerts" replace />} />
-        <Route path="/alerts/checkers/new" element={canRules ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id/edit" element={canRules ? <><AlertRules canWrite isAdmin={isAdmin} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
-        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={canRules} isAdmin={isAdmin} />} />
+        <Route path="/alerts/contacts" element={canContacts ? <Channels /> : <Navigate to="/alerts" replace />} />
+        <Route path="/alerts/checkers/new" element={canRules ? <><AlertRules canWrite isAdmin={canContacts} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id/edit" element={canRules ? <><AlertRules canWrite isAdmin={canContacts} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
+        <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={canRules} isAdmin={canContacts} />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
         <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />
         {/* Older addresses keep working. */}
         {[['/users', 'users'], ['/groups', 'groups'], ['/collectors', 'collectors'], ['/roles', 'roles'], ['/tenants', 'tenants'], ['/audit', 'audit'], ['/alerts/channels', 'notifications']].map(([from, to]) => (
           <Route key={from} path={from} element={<Navigate to={`/settings/${to}`} replace />} />
         ))}
-        <Route path="/settings" element={isAdmin ? <SettingsLayout user={me.data} /> : <Navigate to="/account" replace />}>
-          <Route index element={<Navigate to="general" replace />} />
-          <Route path="general" element={<GeneralSettings />} />
-          <Route path="security" element={<SecuritySettings user={me.data} />} />
-          <Route path="data" element={<DataSettings />} />
-          <Route path="checks" element={<CheckSettings />} />
-          <Route path="port-rules" element={<PortRules />} />
-          <Route path="setup-rules" element={<SetupRules />} />
-          <Route path="device-fields" element={<DeviceFieldSettings />} />
-          <Route path="syslog-filters" element={<SyslogFilters />} />
-          <Route path="syslog" element={<SyslogSettings user={me.data} />} />
-          <Route path="users" element={<Users me={me.data} />} />
-          <Route path="roles" element={<Roles />} />
-          <Route path="groups" element={<Groups />} />
-          <Route path="notifications" element={<Channels />} />
-          <Route path="collectors" element={<Collectors />} />
-          <Route path="profiles" element={<Profiles />} />
-          <Route path="audit" element={<Audit />} />
+        <Route path="/settings" element={canSettings ? <SettingsLayout user={me.data} /> : <Navigate to="/account" replace />}>
+          <Route index element={<Navigate to={firstSetting(me.data)} replace />} />
+          {isAdmin && <Route path="general" element={<GeneralSettings />} />}
+          {isAdmin && <Route path="security" element={<SecuritySettings user={me.data} />} />}
+          {isAdmin && <Route path="data" element={<DataSettings />} />}
+          {has('checks.settings') && <Route path="checks" element={<CheckSettings />} />}
+          {isAdmin && <Route path="port-rules" element={<PortRules />} />}
+          {isAdmin && <Route path="setup-rules" element={<SetupRules />} />}
+          {has('devices.fields') && <Route path="device-fields" element={<DeviceFieldSettings />} />}
+          {has('syslog.filters') && <Route path="syslog-filters" element={<SyslogFilters />} />}
+          {isAdmin && <Route path="syslog" element={<SyslogSettings user={me.data} />} />}
+          {isAdmin && <Route path="users" element={<Users me={me.data} />} />}
+          {isAdmin && <Route path="roles" element={<Roles />} />}
+          {has('devices.groups') && <Route path="groups" element={<Groups />} />}
+          {canContacts && <Route path="notifications" element={<Channels />} />}
+          {has('collectors.manage') && <Route path="collectors" element={<Collectors />} />}
+          {isAdmin && <Route path="profiles" element={<Profiles />} />}
+          {has('audit.view') && <Route path="audit" element={<Audit />} />}
           {me.data.platform_admin && <Route path="tenants" element={<Tenants />} />}
           {me.data.platform_admin && <Route path="system" element={<SystemSettings />} />}
           {me.data.platform_admin && <Route path="branding" element={<BrandingSettings />} />}
-          <Route path="*" element={<Navigate to="general" replace />} />
+          <Route path="*" element={<Navigate to={firstSetting(me.data)} replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

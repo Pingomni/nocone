@@ -15,7 +15,7 @@ import (
 
 func (s *Server) ddosRoutes(r chi.Router) {
 	r.Get("/ddos", s.handleDDoS)
-	r.With(requireAdmin, requireUnscoped).Put("/ddos/settings", s.handleDDoSSettings)
+	r.With(requirePermission(auth.PermDDoSSettings), requireUnscoped).Put("/ddos/settings", s.handleDDoSSettings)
 }
 
 // handleDDoS returns the tenant's detection settings and its attacks: those going on, then the

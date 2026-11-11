@@ -185,6 +185,7 @@ func (s *Server) Handler() http.Handler {
 			s.portRuleRoutes(r)
 			s.syslogFilterRoutes(r)
 			s.ddosRoutes(r)
+			s.escalationRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)
 		})
@@ -297,7 +298,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-			user, err := s.auth.AuthenticateToken(r.Context(), bearer)
+			user, err := s.auth.AuthenticateTokenFrom(r.Context(), bearer, clientOf(r).IP)
 			if errors.Is(err, auth.ErrUnauthenticated) {
 				writeError(w, http.StatusUnauthorized, "That API token isn't valid.")
 				return

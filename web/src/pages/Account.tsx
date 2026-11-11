@@ -175,13 +175,18 @@ function TokensCard({ user }: { user: User }) {
   const queryClient = useQueryClient()
   const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<APIToken[]>('/account/tokens') })
   const [name, setName] = useState('')
-  const [readOnly, setReadOnly] = useState(true)
+  const [access, setAccess] = useState<'read' | 'limited' | 'full'>('read')
+  const [chosen, setChosen] = useState<string[]>([])
+  const [networks, setNetworks] = useState('')
+  // What this person may do beyond reading, which a token can be limited to part of.
+  const mine = useQuery({ queryKey: ['account-permissions'], queryFn: () => api.get<{ id: string; text: string }[]>('/account/permissions') })
+  const label = (id: string) => mine.data?.find(p => p.id === id)?.text ?? id
   const [days, setDays] = useState('90')
   const [created, setCreated] = useState('')
   const [error, setError] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['tokens'] })
   const create = useMutation({
-    mutationFn: () => api.post<{ token: string }>('/account/tokens', { name, read_only: readOnly, days: Number(days) }),
+    mutationFn: () => api.post<{ token: string }>('/account/tokens', { name, read_only: access === 'read', limited: access === 'limited', permissions: access === 'limited' ? chosen : [], networks: networks.split(/[\s,]+/).filter(Boolean), days: Number(days) }),
     onSuccess: result => { setCreated(result.token); setName(''); setError(''); refresh() },
     onError: e => setError(e.message),
   })
@@ -194,8 +199,8 @@ function TokensCard({ user }: { user: User }) {
           {tokens.data.length === 0 && <li className="slist-empty">No tokens. Create one for a script or integration that calls {brandName()}'s API as you.</li>}
           {tokens.data.map(t => (
             <li key={t.id} className="slist-row">
-              <div><span className="slist-name">{t.name}</span><span className="slist-sub">{t.read_only ? 'Read only' : 'Read and write'}, {t.expires_at ? `expires ${new Date(t.expires_at).toLocaleDateString()}` : 'never expires'}</span></div>
-              <div className="slist-facts">{t.last_used_at ? `Used ${ago(t.last_used_at)}` : 'Not used yet'}</div>
+              <div><span className="slist-name">{t.name}</span><span className="slist-sub">{t.read_only ? 'Read only' : t.limited ? `Reads, and can ${t.permissions.map(p => label(p).replace(/^./, c => c.toLowerCase())).join('; ')}` : 'Everything you can do'}, {t.expires_at ? `expires ${new Date(t.expires_at).toLocaleDateString()}` : 'never expires'}{t.networks.length > 0 && `, only from ${t.networks.join(', ')}`}</span></div>
+              <div className="slist-facts">{t.last_used_at ? `Used ${ago(t.last_used_at)}${t.last_used_ip ? ` from ${t.last_used_ip}` : ''}` : 'Not used yet'}</div>
               <div className="slist-flags" />
               <div className="slist-side"><button type="button" className="btn small" disabled={revoke.isPending} onClick={() => revoke.mutate(t.id)}>Revoke</button></div>
             </li>
@@ -203,7 +208,7 @@ function TokensCard({ user }: { user: User }) {
         </ul>
       )}
       <Drawer open={adding} onClose={() => setAdding(false)} title={created ? 'Copy your token' : 'Create token'}
-        sub={created ? "It isn't shown again. Send it in the Authorization header as Bearer <token>." : 'It acts as you, with your access.'}
+        sub={created ? "It isn't shown again. Send it in the Authorization header as Bearer <token>." : 'It acts as you, with all or part of your access.'}
         onSubmit={created ? undefined : () => { setError(''); create.mutate() }}
         footer={created ? <button type="button" className="btn primary" onClick={() => setAdding(false)}>Done</button> : <><button className="btn primary" disabled={create.isPending}>Create token</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
         {error && <div className="flash" role="alert">{error}</div>}
@@ -211,7 +216,36 @@ function TokensCard({ user }: { user: User }) {
           <>
             <label className="field">Name<input className="input" required autoFocus maxLength={128} value={name} onChange={e => setName(e.target.value)} placeholder="Backup script" /></label>
             <label className="field">Expires in (days)<input className="input" required type="number" min={0} max={3650} value={days} onChange={e => setDays(e.target.value)} /><span className="hint">0 never expires.</span></label>
-            {user.role !== 'viewer' && <label className="check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read only</label>}
+            {(mine.data?.length ?? 0) > 0 && (
+              <fieldset className="rule-action">
+                <legend>What it may do</legend>
+                <label className={access === 'read' ? 'rule-choice on' : 'rule-choice'}>
+                  <input type="radio" name="token-access" checked={access === 'read'} onChange={() => setAccess('read')} />
+                  <span className="rule-choice-title">Read only</span>
+                  <span className="rule-choice-text">See what you can see. Change nothing.</span>
+                </label>
+                <label className={access === 'limited' ? 'rule-choice on' : 'rule-choice'}>
+                  <input type="radio" name="token-access" checked={access === 'limited'} onChange={() => setAccess('limited')} />
+                  <span className="rule-choice-title">Read, and only what you tick</span>
+                  <span className="rule-choice-text">Best for a script with one job. It can never manage users or settings.</span>
+                </label>
+                <label className={access === 'full' ? 'rule-choice on' : 'rule-choice'}>
+                  <input type="radio" name="token-access" checked={access === 'full'} onChange={() => setAccess('full')} />
+                  <span className="rule-choice-title">Everything you can do</span>
+                  <span className="rule-choice-text">{user.role === 'admin' ? 'Including managing users and settings. Keep it somewhere safe.' : 'Whatever your role allows, now and later.'}</span>
+                </label>
+              </fieldset>
+            )}
+            {access === 'limited' && (
+              <fieldset className="drawer-checks">
+                <legend>It may</legend>
+                {mine.data?.map(p => (
+                  <label className="check" key={p.id}><input type="checkbox" checked={chosen.includes(p.id)} onChange={e => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter(x => x !== p.id))} /> {p.text}</label>
+                ))}
+              </fieldset>
+            )}
+            <label className="field">Only from these networks <span className="hint">Optional. Addresses or prefixes, separated by spaces, such as 203.0.113.10 or 10.0.0.0/8. From anywhere else the token is refused.</span>
+              <input className="input mono" spellCheck={false} value={networks} onChange={e => setNetworks(e.target.value)} placeholder="Anywhere" /></label>
           </>
         )}
       </Drawer>

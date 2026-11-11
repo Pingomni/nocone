@@ -80,6 +80,14 @@ paths:
     post: {summary: "Add a filter that drops matching messages, or gives them another severity. text_pattern and app_pattern are plain text to find, or patterns with * and ? (administrators)", responses: {'201': {description: Added}}}
   /syslog/filters/preview: {post: {summary: How a filter would have done on the latest 5000 messages (administrators), responses: {'200': {description: OK}}}}
   /syslog/filters/{filterID}: {delete: {summary: Delete a filter (administrators), parameters: [{name: filterID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}}
+  /escalation-policies:
+    get: {summary: "Escalation policies: chains of steps (after_s, channel_ids) an unacknowledged alert follows, with the channels' names and how many rules use each", responses: {'200': {description: OK}}}
+    post: {summary: "Add a policy: name, steps in order of after_s (1 to 8, each 60 s to 7 days with 1 to 20 channels), and repeat_s to keep telling the last step (needs notifications.manage)", responses: {'201': {description: Added}, '400': {description: Not valid}}}
+  /escalation-policies/{policyID}:
+    put: {summary: Change a policy (needs notifications.manage), parameters: [{name: policyID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}, '404': {description: Not found}}}
+    delete: {summary: "Delete a policy. Rules that used it stop escalating (needs notifications.manage)", parameters: [{name: policyID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
+  /account/permissions:
+    get: {summary: "What you may do beyond reading, in display order, to limit a token to part of it", responses: {'200': {description: OK}}}
   /ddos:
     get: {summary: "DDoS detection settings and attacks: those going on first, then the latest back to days ago (default 30, at most 90)", parameters: [{name: days, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}
   /ddos/settings:

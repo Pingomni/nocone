@@ -430,6 +430,7 @@ export interface AlertRule {
   enabled: boolean
   open_alerts: number
   escalate_after_s: number
+  escalation_policy_id?: string
   pattern: string
   entity_type: string
   conditions: CheckerCondition[]
@@ -586,8 +587,12 @@ export interface APIToken {
   id: string
   name: string
   read_only: boolean
+  limited: boolean
+  permissions: string[]
+  networks: string[]
   expires_at: string | null
   last_used_at: string | null
+  last_used_ip: string
 }
 
 export interface GroupRule { field: string; op: string; value: string }

@@ -51,6 +51,9 @@ type rule struct {
 	matchAll, sendRecovery             bool
 	ruleset                            Ruleset
 	channelIDs                         []string
+	// steps and repeatS are the rule's escalation policy, if it has one.
+	steps   []EscalationStep
+	repeatS int
 }
 
 type violation struct {
@@ -74,14 +77,17 @@ func (e *Engine) evaluateLocked(ctx context.Context, now time.Time) error {
 	}
 	var rules []rule
 	err = db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, ruleset, channel_ids FROM alert_rules WHERE `+db.TenantActive)
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, ruleset, channel_ids,
+			COALESCE((SELECT p.steps FROM escalation_policies p WHERE p.id = alert_rules.escalation_policy_id), '[]'),
+			COALESCE((SELECT p.repeat_s FROM escalation_policies p WHERE p.id = alert_rules.escalation_policy_id), 0)
+			FROM alert_rules WHERE `+db.TenantActive)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r rule
-			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.ruleset, &r.channelIDs); err != nil {
+			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.ruleset, &r.channelIDs, &r.steps, &r.repeatS); err != nil {
 				return err
 			}
 			rules = append(rules, r)
@@ -380,10 +386,11 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 		fired          *time.Time
 		lastEscalated  *time.Time
 		acked, ignored bool
+		step           int
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT a.id::text, a.entity_key, a.state, a.started_at, COALESCE(d.maintenance_until > $2, false) OR `+behindFailure+`,
-			a.fired_at, a.last_escalated_at, a.acked_at IS NOT NULL, a.ignored_until_ok OR COALESCE(a.ignored_until > $2, false)
+			a.fired_at, a.last_escalated_at, a.acked_at IS NOT NULL, a.ignored_until_ok OR COALESCE(a.ignored_until > $2, false), a.escalation_step
 		FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
 		WHERE a.rule_id = $1 AND a.state <> 'resolved'`, r.id, now)
 	if err != nil {
@@ -392,7 +399,7 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 	var existing []open
 	for rows.Next() {
 		var o open
-		if err := rows.Scan(&o.id, &o.key, &o.state, &o.started, &o.held, &o.fired, &o.lastEscalated, &o.acked, &o.ignored); err != nil {
+		if err := rows.Scan(&o.id, &o.key, &o.state, &o.started, &o.held, &o.fired, &o.lastEscalated, &o.acked, &o.ignored, &o.step); err != nil {
 			rows.Close()
 			return err
 		}
@@ -425,7 +432,12 @@ func evaluateRule(ctx context.Context, tx pgx.Tx, r rule, now time.Time) error {
 			if _, err := tx.Exec(ctx, `UPDATE alerts SET message = $2, details = $3 WHERE id = $1`, o.id, v.message, failedList(v.failed)); err != nil {
 				return err
 			}
-			if o.state == "firing" && !o.ignored && escalationDue(r, o.acked, o.fired, o.lastEscalated, now) {
+			if o.state == "firing" && !o.ignored && !o.acked && len(r.steps) > 0 {
+				// A policy takes the place of the rule's own single repeat.
+				if err := escalate(ctx, tx, r, o.id, o.step, o.fired, o.lastEscalated, now); err != nil {
+					return err
+				}
+			} else if o.state == "firing" && !o.ignored && escalationDue(r, o.acked, o.fired, o.lastEscalated, now) {
 				if _, err := tx.Exec(ctx, `UPDATE alerts SET last_escalated_at = $2 WHERE id = $1`, o.id, now); err != nil {
 					return err
 				}

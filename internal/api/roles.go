@@ -52,7 +52,7 @@ func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "list roles", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roles": roles, "permissions": auth.Permissions})
+	writeJSON(w, http.StatusOK, map[string]any{"roles": roles, "permissions": auth.Permissions, "order": auth.PermissionOrder, "admin_permissions": auth.AdminPermissions})
 }
 
 type roleRequest struct {
