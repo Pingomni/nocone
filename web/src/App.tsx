@@ -116,7 +116,7 @@ export default function App() {
         <Route path="/events" element={<Navigate to="/logs?view=events" replace />} />
         <Route path="/reports/downtime" element={<Downtime />} />
         <Route path="/locate" element={<Locate />} />
-        <Route path="/reports" element={<Reports isAdmin={isAdmin} />} />
+        <Route path="/reports" element={<Reports canSchedule={has('reports.schedule')} canBuild={can('reports.manage')} canGroups={has('devices.groups')} />} />
         <Route path="/search" element={<Search />} />
         <Route path="/alerts" element={<Alerts canWrite={can('alerts.ack')} />} />
         <Route path="/bills" element={<Bills canWrite={canManage} />} />

@@ -1929,3 +1929,14 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 /* Alert rule suggestions */
 .rule-suggestions{margin-bottom:18px}
 .rule-suggestions .escalation-title{margin-bottom:8px}
+
+/* Report builder */
+.builder-columns{list-style:none;margin:6px 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}
+.builder-columns li{display:flex;align-items:center;gap:4px;padding:5px 8px;border:1px solid var(--ring);border-radius:8px;background:var(--surface)}
+.builder-columns li span{flex:1;font-size:13.5px}
+.builder-add{display:flex;flex-wrap:wrap;gap:6px}
+.builder-devices{max-height:220px;overflow:auto;border:1px solid var(--ring);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:2px}
+.custom-reports-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}
+.icon-btn{display:inline-grid;place-items:center;width:26px;height:26px;border:0;border-radius:6px;background:none;color:var(--ink2);cursor:pointer}
+.icon-btn:hover:not(:disabled){background:var(--raise);color:var(--ink)}
+.icon-btn:disabled{opacity:.35;cursor:default}

@@ -26,6 +26,7 @@ const (
 	PermTraceManage   = "traces.manage"
 	PermActionApprove = "actions.approve"
 	PermDDoSMitigate  = "ddos.mitigate"
+	PermReportsManage = "reports.manage"
 )
 
 // Actions that are an administrator's unless a custom role grants them: each changes how the
@@ -59,6 +60,7 @@ var Permissions = map[string]string{
 	PermTraceManage:   "Add, change and delete monitored paths",
 	PermActionApprove: "Approve, reject and re-run response actions",
 	PermDDoSMitigate:  "Blackhole an address under attack, and end a blackhole",
+	PermReportsManage: "Save, change and delete custom reports",
 	PermNotifications: "Manage notification channels and escalation policies",
 	PermSyslogFilters: "Add and delete syslog filters",
 	PermDDoSSettings:  "Change DDoS detection and blackholing settings",
@@ -82,7 +84,7 @@ var AdminPermissions = map[string]bool{
 
 // PermissionOrder is the order to list permissions in: everyday ones first.
 var PermissionOrder = []string{
-	PermDevicesManage, PermDevicesPoll, PermMaintenance, PermAlertsAck, PermAlertRules, PermChecksManage, PermAgentReport, PermIPAMManage, PermTraceManage, PermActionApprove, PermDDoSMitigate,
+	PermDevicesManage, PermDevicesPoll, PermMaintenance, PermAlertsAck, PermAlertRules, PermChecksManage, PermAgentReport, PermIPAMManage, PermTraceManage, PermActionApprove, PermDDoSMitigate, PermReportsManage,
 	PermNotifications, PermSyslogFilters, PermDDoSSettings, PermCheckSettings, PermDeviceFields, PermDeviceGroups, PermCollectors, PermReportSend, PermConfigView, PermAuditView, PermActionsManage, PermAuditForward, PermConfigRules,
 }
 

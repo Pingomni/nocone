@@ -116,6 +116,14 @@ paths:
   /config-rules/{ruleID}:
     put: {summary: Change a rule (needs config.rules), parameters: [{name: ruleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
     delete: {summary: Delete a rule and its findings (needs config.rules), parameters: [{name: ruleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
+  /reports/custom:
+    get: {summary: "Saved custom reports, and the menu of columns they are made from (id, level device or port, label, help)", responses: {'200': {description: OK}}}
+    post: {summary: "Save a report: name, level (device or port), columns, optional group_id, device_ids and port_match, sort_by and sort_desc, limit, days (needs reports.manage)", responses: {'200': {description: Saved}, '400': {description: Not valid}}}
+  /reports/custom/run: {post: {summary: "Run a report as described in the body, without saving it; days and format=csv in the query", responses: {'200': {description: The report}}}}
+  /reports/custom/{reportID}:
+    get: {summary: "Run a saved report over its own period, or ?days=; format=csv downloads it", parameters: [{name: reportID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: The report}, '404': {description: Not found}}}
+    put: {summary: Change a saved report (needs reports.manage), parameters: [{name: reportID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: "Delete a saved report, and its schedules (needs reports.manage)", parameters: [{name: reportID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Deleted}}}
   /ddos:
     get: {summary: "DDoS detection settings and attacks: those going on first, then the latest back to days ago (default 30, at most 90)", parameters: [{name: days, in: query, schema: {type: integer}}], responses: {'200': {description: OK}}}
   /ddos/settings:

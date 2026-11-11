@@ -1,4 +1,5 @@
-import { BellRing, History, Plus, Radio, Terminal } from 'lucide-react'
+import { BellRing, History, Pencil, Plus, Radio, Terminal } from 'lucide-react'
+import { CustomReportView, ReportBuilder, useCustomReports, type CustomReport } from '../components/ReportBuilder'
 import { Drawer } from '../components/Drawer'
 import { LogViewer } from '../components/LogViewer'
 import { DowntimeChart } from '../components/DowntimeChart'
@@ -212,7 +213,7 @@ function SummaryView({ rows, days }: { rows: string[][]; days: string }) {
 }
 
 // Sends a report on a schedule, by email or to Telegram. Administrators only, since channels are.
-function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: string }) {
+function ReportSchedules({ kind, days, custom }: { kind: keyof typeof REPORTS | 'custom'; days: string; custom?: CustomReport }) {
   const queryClient = useQueryClient()
   const schedules = useQuery({ queryKey: ['report-schedules'], queryFn: () => api.get<ReportSchedule[]>('/report-schedules') })
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<Channel[]>('/channels') })
@@ -222,7 +223,7 @@ function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: str
   const [error, setError] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['report-schedules'] })
   const add = useMutation({
-    mutationFn: () => api.post('/report-schedules', { report: kind, days: Number(days), frequency, channel_id: channel || email[0]?.id }),
+    mutationFn: () => api.post('/report-schedules', { report: kind, custom_report_id: custom?.id ?? '', days: Number(days), frequency, channel_id: channel || email[0]?.id }),
     onSuccess: () => { setError(''); refresh() },
     onError: e => setError(e.message),
   })
@@ -236,7 +237,7 @@ function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: str
           <thead><tr><th>Report</th><th>How often</th><th className="num">Period</th><th className="num">Next</th><th>Last result</th><th /></tr></thead>
           <tbody>{schedules.data.map(s => (
             <tr key={s.id}>
-              <td>{REPORTS[s.report as keyof typeof REPORTS]?.label ?? s.report}</td>
+              <td>{s.report === 'custom' ? s.custom_name : REPORTS[s.report as keyof typeof REPORTS]?.label ?? s.report}</td>
               <td>{s.frequency}</td>
               <td className="num">{s.days} days</td>
               <td className="num nw">{new Date(s.next_run_at).toLocaleDateString()}</td>
@@ -250,46 +251,71 @@ function ReportSchedules({ kind, days }: { kind: keyof typeof REPORTS; days: str
         <form className="row" style={{ marginTop: 12 }} onSubmit={e => { e.preventDefault(); add.mutate() }}>
           <label className="field">How often<select className="input" value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
           <label className="field">Send to<select className="input" value={channel} onChange={e => setChannel(e.target.value)}>{email.map(c => <option key={c.id} value={c.id}>{c.name} ({c.kind === 'telegram' ? 'Telegram' : 'email'})</option>)}</select></label>
-          <div className="form-actions"><button className="btn" disabled={add.isPending}>Schedule {REPORTS[kind].label.toLowerCase()}</button></div>
+          <div className="form-actions"><button className="btn" disabled={add.isPending}>Schedule {kind === 'custom' ? custom?.name : REPORTS[kind].label.toLowerCase()}</button></div>
         </form>
       )}
     </Card>
   )
 }
 
-export function Reports({ isAdmin }: { isAdmin: boolean }) {
+export function Reports({ canSchedule, canBuild, canGroups }: { canSchedule: boolean; canBuild: boolean; canGroups: boolean }) {
   usePageTitle('Reports')
-  const [kind, setKind] = useState<keyof typeof REPORTS>('summary')
+  const [kind, setKind] = useState<keyof typeof REPORTS | 'custom'>('summary')
   const [days, setDays] = useState('30')
-  const report = useQuery({ queryKey: ['report', kind, days], queryFn: () => api.get<{ columns: string[]; rows: string[][] }>(`/reports/${kind}?days=${days}`) })
+  const custom = useCustomReports()
+  const [chosen, setChosen] = useState('')
+  const [building, setBuilding] = useState<CustomReport | 'new' | null>(null)
+  const selected = custom.data?.reports.find(r => r.id === chosen) ?? custom.data?.reports[0]
+  const report = useQuery({ queryKey: ['report', kind, days], queryFn: () => api.get<{ columns: string[]; rows: string[][] }>(`/reports/${kind}?days=${days}`), enabled: kind !== 'custom' })
+  const csv = kind === 'custom' ? (selected ? `/api/v1/reports/custom/${selected.id}?days=${days}&format=csv` : '') : `/api/v1/reports/${kind}?days=${days}&format=csv`
   return (
     <>
       <div className="head">
-        <h1>Reports<span className="sub">{REPORTS[kind].note}</span></h1>
+        <h1>Reports<span className="sub">{kind === 'custom' ? 'Reports put together from a menu of columns, for every device, a group or a chosen few.' : REPORTS[kind].note}</span></h1>
         <select className="btn" aria-label={kind === 'capacity' ? 'Days ahead' : 'Period'} value={days} onChange={e => setDays(e.target.value)}>
           {[7, 30, 90, 365].map(d => <option key={d} value={d}>{kind === 'capacity' ? `${d} days ahead` : `Last ${d} days`}</option>)}
         </select>
         <Link className="btn" to="/reports/downtime">Downtime calendar</Link>
-        <a className="btn" href={`/api/v1/reports/${kind}?days=${days}&format=csv`}>Download CSV</a>
+        {csv && <a className="btn" href={csv}>Download CSV</a>}
         <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
       <section className="card">
         <div className="subtabs" role="group" aria-label="Report">
           {Object.entries(REPORTS).map(([k, r]) => <button key={k} aria-pressed={k === kind} onClick={() => setKind(k as keyof typeof REPORTS)}>{r.label}</button>)}
+          <button aria-pressed={kind === 'custom'} onClick={() => setKind('custom')}>Your reports</button>
         </div>
-        {report.isPending && <p role="status">Building the report…</p>}
-        {report.isError && <div className="notice" role="alert">{report.error.message}</div>}
-        {report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
+        {kind === 'custom' && custom.data && (
+          <>
+            <div className="custom-reports-bar print-hide">
+              {custom.data.reports.length > 0 && (
+                <label className="sr-label" htmlFor="custom-report">Report</label>
+              )}
+              {custom.data.reports.length > 0 && (
+                <select id="custom-report" className="input" style={{ maxWidth: 320 }} value={selected?.id ?? ''} onChange={e => setChosen(e.target.value)}>
+                  {custom.data.reports.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              )}
+              {canBuild && selected && <button type="button" className="btn" onClick={() => setBuilding(selected)}><Pencil size={14} aria-hidden="true" /> Change</button>}
+              {canBuild && <button type="button" className="btn primary" onClick={() => setBuilding('new')}><Plus size={15} aria-hidden="true" /> New report</button>}
+            </div>
+            {custom.data.reports.length === 0 && <p className="dim">No reports of your own yet. {canBuild ? 'Put one together from the columns you need, for the devices you choose.' : 'Someone who can make reports can put one together for you.'}</p>}
+            {selected && <><p className="summary-when">{selected.name}, the last {days} days</p><CustomReportView report={selected} days={days} /></>}
+          </>
+        )}
+        {kind !== 'custom' && report.isPending && <p role="status">Building the report…</p>}
+        {kind !== 'custom' && report.isError && <div className="notice" role="alert">{report.error.message}</div>}
+        {kind !== 'custom' && report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
         {kind === 'summary' && !!report.data?.rows.length && <SummaryView rows={report.data.rows} days={days} />}
         {kind === 'availability' && !!report.data?.rows.length && <DowntimeChart rows={report.data.rows} days={Number(days)} />}
-        {kind !== 'summary' && !!report.data?.rows.length && (
+        {kind !== 'summary' && kind !== 'custom' && !!report.data?.rows.length && (
           <div className="tbl"><table>
             <thead><tr>{report.data.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
             <tbody>{report.data.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={/^-?[0-9.]+$/.test(cell) ? 'num' : ''}>{cell}</td>)}</tr>)}</tbody>
           </table></div>
         )}
       </section>
-      {isAdmin && <ReportSchedules kind={kind} days={days} />}
+      {canSchedule && (kind !== 'custom' || selected) && <ReportSchedules kind={kind} days={days} custom={kind === 'custom' ? selected : undefined} />}
+      {building && custom.data && <ReportBuilder key={building === 'new' ? 'new' : building.id} report={building === 'new' ? null : building} columns={custom.data.columns} canGroups={canGroups} onClose={() => setBuilding(null)} onSaved={id => { setChosen(id); setBuilding(null) }} />}
       <div className="grid" style={{ marginTop: 14 }}><TopTalkers /></div>
     </>
   )

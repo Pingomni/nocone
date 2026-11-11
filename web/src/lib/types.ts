@@ -1,6 +1,8 @@
 export interface ReportSchedule {
   id: string
   report: string
+  custom_report_id: string
+  custom_name: string
   days: number
   frequency: string
   channel_id: string
