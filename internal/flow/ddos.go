@@ -48,12 +48,14 @@ type Settings struct {
 	MinMbps  int     `json:"min_mbps"`
 	Factor   float64 `json:"factor"`
 	Networks string  `json:"networks"`
-	prefixes []netip.Prefix
+	// WatchPorts also looks for sudden surges on ports over SNMP, which needs no flows.
+	WatchPorts bool `json:"watch_ports"`
+	prefixes   []netip.Prefix
 }
 
 // DefaultSettings are used until a tenant changes them.
 func DefaultSettings() Settings {
-	return Settings{Enabled: true, MinPPS: 50000, MinMbps: 500, Factor: 4}
+	return Settings{Enabled: true, MinPPS: 50000, MinMbps: 500, Factor: 4, WatchPorts: true}
 }
 
 // ParseNetworks reads one prefix (or address) a line, ignoring blank lines and # comments.
@@ -692,26 +694,40 @@ func (d *DDoS) refreshSettings(ctx context.Context) error {
 // over the tenant's minimum: an attack seen by SNMP, where there are no flows to name the target.
 func (d *DDoS) scanPorts(ctx context.Context, now time.Time) error {
 	return db.AsSystem(ctx, d.pool, func(tx pgx.Tx) error {
+		// jumped: far above the last minutes' level and over the tenant's minimum. shifted: the average
+		// packet size moved by a quarter, as it does when a flood of small or large packets joins the
+		// usual mix; a jump of twice the factor needs no such sign. A sub-interface isn't reported
+		// when its own port is, since they carry the same traffic.
 		_, err := tx.Exec(ctx, `
 			WITH s AS (
-				SELECT t.id AS tenant_id, COALESCE(x.enabled, true) AS enabled, COALESCE(x.min_pps, $2) AS min_pps,
+				SELECT t.id AS tenant_id, COALESCE(x.enabled, true) AND COALESCE(x.watch_ports, true) AS enabled, COALESCE(x.min_pps, $2) AS min_pps,
 					COALESCE(x.min_mbps, $3) AS min_mbps, COALESCE(x.factor, $4) AS factor
 				FROM tenants t LEFT JOIN ddos_settings x ON x.tenant_id = t.id WHERE t.suspended_at IS NULL
-			), hit AS (
-				SELECT p.id AS port_id, p.tenant_id, p.device_id, p.in_pps, p.in_bps, p.pps_baseline_mean, p.baseline_mean,
-					COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) || ' port ' || p.name AS target
+			), live AS (
+				SELECT p.id AS port_id, p.tenant_id, p.device_id, p.name, p.in_pps, p.in_bps, p.pps_recent, p.bps_recent, s.factor,
+					COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) || ' port ' || p.name AS target,
+					(p.in_pps >= s.min_pps AND p.in_pps >= s.factor * p.pps_recent) OR (p.in_bps >= s.min_mbps * 1e6 AND p.in_bps >= s.factor * p.bps_recent) AS jumped,
+					p.in_pps >= 2 * s.factor * p.pps_recent OR p.in_bps >= 2 * s.factor * p.bps_recent
+						OR (p.in_pps > 0 AND p.pps_recent > 0 AND p.bps_recent > 0
+							AND abs(p.in_bps / p.in_pps - p.bps_recent / p.pps_recent) >= 0.25 * (p.bps_recent / p.pps_recent)) AS shifted,
+					p.in_pps >= 2 * p.pps_recent + 1000 OR p.in_bps >= 2 * p.bps_recent + 1000000 AS still_high
 				FROM ports p JOIN devices d ON d.id = p.device_id JOIN s ON s.tenant_id = p.tenant_id
 				WHERE s.enabled AND d.status = 'up' AND NOT p.ignored AND p.updated_at > $1::timestamptz - interval '10 minutes'
 				  AND (d.maintenance_until IS NULL OR d.maintenance_until <= $1)
-				  AND ((p.pps_baseline_samples >= 100 AND p.in_pps >= s.min_pps AND p.in_pps >= s.factor * p.pps_baseline_mean)
-				    OR (p.baseline_samples >= 500 AND p.in_bps >= s.min_mbps * 1e6 AND p.in_bps >= s.factor * p.baseline_mean))
+				  AND p.recent_samples >= 20 AND p.recent_skips BETWEEN 1 AND 30 AND p.pps_recent > 0
+			), hit AS (
+				SELECT l.* FROM live l
+				WHERE l.jumped AND l.shifted AND NOT EXISTS (
+					SELECT 1 FROM live parent WHERE parent.device_id = l.device_id AND parent.port_id <> l.port_id
+					  AND parent.jumped AND parent.shifted AND l.name LIKE parent.name || '.%')
 			), seen AS (
-				UPDATE ddos_events e SET last_seen_at = $1, peak_pps = GREATEST(e.peak_pps, h.in_pps), peak_bps = GREATEST(e.peak_bps, h.in_bps)
-				FROM hit h WHERE e.port_id = h.port_id AND e.ended_at IS NULL AND e.source = 'snmp'
+				-- Once reported, a jump stays reported while the port is well above where it was.
+				UPDATE ddos_events e SET last_seen_at = $1, peak_pps = GREATEST(e.peak_pps, l.in_pps), peak_bps = GREATEST(e.peak_bps, l.in_bps)
+				FROM live l WHERE e.port_id = l.port_id AND e.ended_at IS NULL AND e.source = 'snmp' AND l.still_high
 				RETURNING e.port_id
 			)
 			INSERT INTO ddos_events (tenant_id, device_id, port_id, source, target, vector, summary, started_at, last_seen_at, peak_pps, peak_bps, usual_pps, usual_bps)
-			SELECT h.tenant_id, h.device_id, h.port_id, 'snmp', h.target, 'Interface flood', '', $1, $1, h.in_pps, h.in_bps, h.pps_baseline_mean, h.baseline_mean
+			SELECT h.tenant_id, h.device_id, h.port_id, 'snmp', h.target, 'Sudden surge on a port', '', $1, $1, h.in_pps, h.in_bps, h.pps_recent, h.bps_recent
 			FROM hit h WHERE h.port_id NOT IN (SELECT port_id FROM seen)
 			ON CONFLICT (port_id) WHERE ended_at IS NULL AND source = 'snmp' DO NOTHING`,
 			now, DefaultSettings().MinPPS, DefaultSettings().MinMbps, DefaultSettings().Factor)
@@ -731,9 +747,9 @@ func (d *DDoS) scanPorts(ctx context.Context, now time.Time) error {
 				rows.Close()
 				return err
 			}
-			s := fmt.Sprintf("Possible DDoS on %s: incoming %s, %s", tg, Rate(pps, "pps"), Rate(bps, "bps"))
+			s := fmt.Sprintf("Possible DDoS on %s: incoming traffic jumped to %s, %s", tg, Rate(pps, "pps"), Rate(bps, "bps"))
 			if usualPPS > 0 {
-				s += fmt.Sprintf(" (usually %s)", Rate(usualPPS, "pps"))
+				s += fmt.Sprintf(" from %s minutes before", Rate(usualPPS, "pps"))
 			}
 			texts = append(texts, text{id, s})
 		}
@@ -810,7 +826,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 // LoadSettings reads a tenant's settings, or the defaults.
 func LoadSettings(ctx context.Context, tx pgx.Tx) (Settings, error) {
 	s := DefaultSettings()
-	err := tx.QueryRow(ctx, `SELECT enabled, min_pps, min_mbps, factor, networks FROM ddos_settings`).Scan(&s.Enabled, &s.MinPPS, &s.MinMbps, &s.Factor, &s.Networks)
+	err := tx.QueryRow(ctx, `SELECT enabled, min_pps, min_mbps, factor, networks, watch_ports FROM ddos_settings`).Scan(&s.Enabled, &s.MinPPS, &s.MinMbps, &s.Factor, &s.Networks, &s.WatchPorts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, nil
 	}
@@ -820,9 +836,9 @@ func LoadSettings(ctx context.Context, tx pgx.Tx) (Settings, error) {
 // SaveSettings stores a tenant's settings after checking them.
 func SaveSettings(ctx context.Context, tx pgx.Tx, s Settings) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO ddos_settings (tenant_id, enabled, min_pps, min_mbps, factor, networks, updated_at)
-		VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5, now())
-		ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, min_pps = $2, min_mbps = $3, factor = $4, networks = $5, updated_at = now()`,
-		s.Enabled, s.MinPPS, s.MinMbps, s.Factor, s.Networks)
+		INSERT INTO ddos_settings (tenant_id, enabled, min_pps, min_mbps, factor, networks, watch_ports, updated_at)
+		VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, now())
+		ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, min_pps = $2, min_mbps = $3, factor = $4, networks = $5, watch_ports = $6, updated_at = now()`,
+		s.Enabled, s.MinPPS, s.MinMbps, s.Factor, s.Networks, s.WatchPorts)
 	return err
 }

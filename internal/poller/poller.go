@@ -950,11 +950,17 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
 					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
 					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END,
-					-- The usual incoming packet rate, for DDoS detection. A flood isn't learned as usual.
-					pps_baseline_mean = CASE WHEN $14 AND (ports.pps_baseline_samples < 100 OR $19 < 4 * ports.pps_baseline_mean + 1000)
-						THEN ports.pps_baseline_mean + GREATEST(0.01, 1.0 / (ports.pps_baseline_samples + 1)) * ($19::double precision - ports.pps_baseline_mean) ELSE ports.pps_baseline_mean END,
-					pps_baseline_samples = CASE WHEN $14 AND (ports.pps_baseline_samples < 100 OR $19 < 4 * ports.pps_baseline_mean + 1000)
-						THEN ports.pps_baseline_samples + 1 ELSE ports.pps_baseline_samples END
+					-- The level of the last few minutes, for spotting a sudden jump (DDoS detection). While a
+					-- jump lasts the level is held still, for at most thirty polls: after that the new level
+					-- is simply how things are now.
+					pps_recent = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000))
+						THEN ports.pps_recent + GREATEST(0.1, 1.0 / (ports.recent_samples + 1)) * ($19::double precision - ports.pps_recent) ELSE ports.pps_recent END,
+					bps_recent = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000))
+						THEN ports.bps_recent + GREATEST(0.1, 1.0 / (ports.recent_samples + 1)) * ($10::double precision - ports.bps_recent) ELSE ports.bps_recent END,
+					recent_samples = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000)) THEN ports.recent_samples + 1 ELSE ports.recent_samples END,
+					-- Counted for as long as the port stays high, so that after thirty the level follows it and
+					-- isn't held again for the same jump.
+					recent_skips = CASE WHEN NOT $14 THEN ports.recent_skips WHEN (ports.recent_samples >= 10 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000)) THEN ports.recent_skips + 1 ELSE 0 END
 				RETURNING id::text`,
 				job.TenantID, job.ID, port.Index, port.Name, port.Alias, port.Type, port.SpeedBps, port.AdminUp, port.OperUp,
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,

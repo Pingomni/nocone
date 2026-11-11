@@ -178,45 +178,90 @@ func TestOnlyTheTenantsNetworksAreWatched(t *testing.T) {
 	}
 }
 
-func TestPortFloodIsFoundOverSNMP(t *testing.T) {
-	f, d := ddosSetup(t)
+// port puts one port on the fixture's device as the poller would leave it: what it carries now, and
+// the level of the minutes before. skips is how many polls the level has been held still for a jump.
+func port(t *testing.T, f fixture, index int, name string, pps, bps, recentPPS, recentBPS float64, skips int) string {
+	t.Helper()
+	var id string
 	ctx := context.Background()
-	var portID string
 	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE devices SET status = 'up' WHERE id = $1`, f.deviceA); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `
-			INSERT INTO ports (tenant_id, device_id, if_index, name, alias, in_pps, in_bps, pps_baseline_mean, pps_baseline_samples, updated_at)
-			VALUES (current_setting('app.tenant_id')::uuid, $1, 1, 'ether1', 'Uplink', 900000, 2e9, 20000, 500, now()) RETURNING id::text`, f.deviceA).Scan(&portID)
+			INSERT INTO ports (tenant_id, device_id, if_index, name, alias, in_pps, in_bps, pps_recent, bps_recent, recent_samples, recent_skips, updated_at)
+			VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, 'Uplink', $4, $5, $6, $7, 500, $8, now())
+			ON CONFLICT (device_id, if_index) DO UPDATE SET in_pps = $4, in_bps = $5, pps_recent = $6, bps_recent = $7, recent_skips = $8, updated_at = now()
+			RETURNING id::text`, f.deviceA, index, name, pps, bps, recentPPS, recentBPS, skips).Scan(&id)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Evaluate(ctx, time.Now()); err != nil {
-		t.Fatal(err)
+	return id
+}
+
+func TestPortSurgeIsFoundOverSNMP(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	evaluate := func(at time.Time) []Event {
+		t.Helper()
+		if err := d.Evaluate(ctx, at); err != nil {
+			t.Fatal(err)
+		}
+		return events(t, f, f.tenantA)
 	}
-	list := events(t, f, f.tenantA)
-	if len(list) != 1 || list[0].Source != "snmp" || !strings.Contains(list[0].Summary, "port ether1: incoming 900 kpps") {
+	now := time.Now()
+
+	// A busy evening: four times the night's traffic, but reached slowly, so the level of the last
+	// minutes is close behind. Nothing is held still, and nothing is reported.
+	port(t, f, 1, "xe-0/0/0", 60000, 480e6, 57000, 455e6, 0)
+	if list := evaluate(now); len(list) != 0 {
+		t.Fatalf("ordinary busy traffic reported: %+v", list)
+	}
+	// A sudden jump of five times, with the same mix of packets: a link took over another's
+	// traffic. Sudden, but not a flood.
+	port(t, f, 1, "xe-0/0/0", 300000, 2400e6, 60000, 480e6, 1)
+	if list := evaluate(now); len(list) != 0 {
+		t.Fatalf("moved traffic reported: %+v", list)
+	}
+	// The same jump made of small packets is a flood. Its sub-interface carries the same traffic,
+	// and isn't reported beside it.
+	port(t, f, 1, "xe-0/0/0", 300000, 600e6, 60000, 480e6, 1)
+	port(t, f, 2, "xe-0/0/0.0", 300000, 600e6, 60000, 480e6, 1)
+	list := evaluate(now)
+	if len(list) != 1 || list[0].Source != "snmp" || !strings.Contains(list[0].Summary, "port xe-0/0/0: incoming traffic jumped to 300 kpps") || !strings.Contains(list[0].Summary, "from 60 kpps") {
 		t.Fatalf("events %+v", list)
 	}
-	// Still flooded: the same event, not a second one.
-	if err := d.Evaluate(ctx, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if list := events(t, f, f.tenantA); len(list) != 1 {
+	// Still high a few polls later, though less than at first: the same event, kept open.
+	port(t, f, 1, "xe-0/0/0", 200000, 500e6, 60000, 480e6, 5)
+	port(t, f, 2, "xe-0/0/0.0", 200000, 500e6, 60000, 480e6, 5)
+	if list := evaluate(now.Add(time.Minute)); len(list) != 1 || list[0].EndedAt != nil {
 		t.Fatalf("events %+v", list)
 	}
+	// A jump so large needs no change in packet size to count.
+	port(t, f, 3, "xe-0/0/1", 900000, 7200e6, 60000, 480e6, 1)
+	if list := evaluate(now.Add(time.Minute)); len(list) != 2 {
+		t.Fatalf("events %+v", list)
+	}
+	// Back to the earlier level: both end.
+	port(t, f, 1, "xe-0/0/0", 61000, 490e6, 60000, 480e6, 0)
+	port(t, f, 2, "xe-0/0/0.0", 61000, 490e6, 60000, 480e6, 0)
+	port(t, f, 3, "xe-0/0/1", 61000, 490e6, 60000, 480e6, 0)
+	list = evaluate(now.Add(6 * time.Minute))
+	if len(list) != 2 || list[0].EndedAt == nil || list[1].EndedAt == nil {
+		t.Fatalf("after the surge: %+v", list)
+	}
+
+	// With the port check turned off, a flood on a port is left to the flows.
 	if err := db.InTenant(ctx, f.pool, f.tenantA, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE ports SET in_pps = 15000, in_bps = 1e8 WHERE id = $1`, portID)
-		return err
+		s := DefaultSettings()
+		s.WatchPorts = false
+		return SaveSettings(ctx, tx, s)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Evaluate(ctx, time.Now().Add(5*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if list := events(t, f, f.tenantA); len(list) != 1 || list[0].EndedAt == nil {
-		t.Fatalf("flood over: %+v", list)
+	port(t, f, 1, "xe-0/0/0", 900000, 700e6, 60000, 480e6, 1)
+	if list := evaluate(now.Add(7 * time.Minute)); len(list) != 2 {
+		t.Fatalf("the port check ran while off: %+v", list)
 	}
 }
 

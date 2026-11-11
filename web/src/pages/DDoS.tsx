@@ -30,7 +30,7 @@ interface DDoSEvent {
   top_ports: Ranked[]
   protocols: Record<string, number>
 }
-interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string }
+interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string; watch_ports: boolean }
 interface DDoSData { settings: DDoSSettings; events: DDoSEvent[] }
 
 // Packet and bit rates stay in the units attacks are reported in, whatever the traffic preference.
@@ -64,12 +64,12 @@ function Attack({ e }: { e: DDoSEvent }) {
         {e.device_id ? <span>{e.source === 'flow' ? 'Seen by ' : 'On '}<Link to={`/devices/${e.device_id}`}>{e.device_name}</Link></span> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>}
         <span>Started {ago(e.started_at)}</span>
         <span>{live ? `Going on for ${lasted(e)}` : `Lasted ${lasted(e)}, ended ${ago(e.ended_at)}`}</span>
-        <span>{e.source === 'flow' ? 'From flows' : 'From SNMP port counters'}</span>
+        <span>{e.source === 'flow' ? 'From flows' : 'From SNMP port counters: a sudden surge, not a named target'}</span>
       </p>
       <dl className="facts ddos-facts">
         <div><dt>Peak packets</dt><dd>{rate(e.peak_pps, 'pps')}</dd></div>
         <div><dt>Peak traffic</dt><dd>{rate(e.peak_bps, 'bps')}</dd></div>
-        <div><dt>Usually</dt><dd>{e.usual_pps > 0 || e.usual_bps > 0 ? `${rate(e.usual_pps, 'pps')}, ${rate(e.usual_bps, 'bps')}` : 'Little or nothing'}</dd></div>
+        <div><dt>{e.source === 'flow' ? 'Usually' : 'Minutes before'}</dt><dd>{e.usual_pps > 0 || e.usual_bps > 0 ? `${rate(e.usual_pps, 'pps')}, ${rate(e.usual_bps, 'bps')}` : 'Little or nothing'}</dd></div>
         {e.source === 'flow' && <div><dt>Sources</dt><dd>{e.sources > 0 ? count(e.sources) : 'Not counted'}</dd></div>}
         {share(e) && <div><dt>Packets</dt><dd>{share(e)}</dd></div>}
       </dl>
@@ -106,7 +106,8 @@ function SettingsDrawer({ open, current, onClose }: { open: boolean; current: DD
       footer={<><button className="btn primary" disabled={save.isPending}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></>}>
       {save.isError && <div className="flash" role="alert">{save.error.message}</div>}
       <label className="check"><input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} /> Watch for attacks</label>
-      <p className="hint">Traffic to an address, or to a port, counts as an attack when it is over one of the minimums and also many times its usual level.</p>
+      <label className="check"><input type="checkbox" checked={form.watch_ports} onChange={e => setForm({ ...form, watch_ports: e.target.checked })} /> Also watch ports for sudden surges, over SNMP</label>
+      <p className="hint">From flows, traffic to one address is an attack when it is over a minimum and many times that address's usual level. On a port, it is a jump of that many times within minutes, with a change in packet size, which a busy evening or moved traffic doesn't cause. Turn the port check off to rely on flows alone.</p>
       <div className="row even">
         <label className="field">Minimum packets a second<input className="input" type="number" min={100} value={form.min_pps} onChange={e => setForm({ ...form, min_pps: Number(e.target.value) })} /></label>
         <label className="field">Minimum Mbps<input className="input" type="number" min={1} value={form.min_mbps} onChange={e => setForm({ ...form, min_mbps: Number(e.target.value) })} /></label>
@@ -154,7 +155,7 @@ export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean
         : <ul className="problems">{past.map(e => <Attack key={e.id} e={e} />)}</ul>)}
       <section className="panel ddos-help">
         <h2>Sending flows</h2>
-        <p>Flows name the address under attack, the kind of attack and where it comes from. Without them, {brandName()} still sees floods on ports over SNMP, once it has learned a port's usual traffic (about two hours).</p>
+        <p>Flows name the address under attack, the kind of attack and where it comes from. Without them, {brandName()} only sees a sudden surge on a port over SNMP: it can't say which address is the target, and it reports a surge for about half an hour at most.</p>
         <p>{platformAdmin ? <>Turn on the NetFlow and IPFIX listener in <Link to="/settings/system">System settings</Link>, then</> : 'Once your administrator has turned on flow collection,'} set each border router to export flows to this server, with a short active timeout so an attack is reported within a minute or two. On MikroTik RouterOS:</p>
         <pre className="mono ddos-cmd">{'/ip traffic-flow set enabled=yes interfaces=all active-flow-timeout=1m inactive-flow-timeout=15s\n/ip traffic-flow target add dst-address=<this server> port=<flow port> version=ipfix'}</pre>
         <p className="dim">The router must be a device in {brandName()}, with the address it sends flows from.</p>
