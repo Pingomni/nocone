@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import cytoscape from 'cytoscape'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
@@ -30,6 +30,62 @@ export default function NetworkMap() {
   return <MapView />
 }
 
+const POSITIONS = 'nocone-map-positions'
+
+function savedPositions(): Record<string, { x: number; y: number }> {
+  try {
+    return JSON.parse(localStorage.getItem(POSITIONS) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+
+const GAP = 180
+const ROW = 150
+const WIDEST = 8
+
+// Linked devices are laid out as a tree from the best-connected one, so the same network always
+// draws the same way. Devices with no links sit in rows underneath instead of drifting about.
+function arrange(cy: cytoscape.Core) {
+  // The root is the monitored device with the most monitored neighbours: the core, not the access router with the most customers.
+  const weight = (n: cytoscape.NodeSingular) => (n.data('external') ? 0 : 1000 + 10 * n.neighborhood('node[!external]').length) + n.degree(false)
+  const byName = (x: cytoscape.NodeSingular, y: cytoscape.NodeSingular) => Number(x.data('external')) - Number(y.data('external')) || String(x.data('name')).localeCompare(String(y.data('name')))
+  const linked = cy.nodes().filter(n => n.degree(false) > 0)
+  const lone = cy.nodes().filter(n => n.degree(false) === 0)
+  let across = 0
+  let bottom = -ROW
+  // Components are found among nodes and their edges together; nodes alone are each their own.
+  for (const part of linked.union(linked.connectedEdges()).components()) {
+    const members = part.nodes().toArray()
+    const root = members.reduce((best, n) => (weight(n) > weight(best) ? n : best), members[0])
+    // Breadth first: each row holds what is one more link away from the root.
+    const placed = new Set([root.id()])
+    const rows: cytoscape.NodeSingular[][] = []
+    let level = [root]
+    while (level.length > 0) {
+      for (let i = 0; i < level.length; i += WIDEST) rows.push(level.slice(i, i + WIDEST))
+      const next: cytoscape.NodeSingular[] = []
+      for (const n of level) {
+        for (const m of (n.neighborhood('node').toArray() as cytoscape.NodeSingular[]).sort(byName)) {
+          if (placed.has(m.id())) continue
+          placed.add(m.id())
+          next.push(m)
+        }
+      }
+      level = next
+    }
+    const width = Math.max(...rows.map(r => r.length)) * GAP
+    rows.forEach((row, r) => row.forEach((n, i) => n.position({ x: across + width / 2 + (i - (row.length - 1) / 2) * GAP, y: r * ROW })))
+    across += width + GAP / 2
+    bottom = Math.max(bottom, (rows.length - 1) * ROW)
+  }
+  const columns = Math.min(WIDEST, Math.max(4, Math.round(across / GAP)))
+  const alone = lone.toArray() as cytoscape.NodeSingular[]
+  alone.sort(byName).forEach((n, i) => {
+    n.position({ x: GAP / 2 + (i % columns) * GAP, y: bottom + ROW + Math.floor(i / columns) * 100 })
+  })
+}
+
 // The map alone can sit in a dashboard, where the page's heading and table don't belong.
 export function MapView({ embedded }: { embedded?: boolean }) {
   const theme = useContext(ThemeContext)
@@ -38,28 +94,60 @@ export function MapView({ embedded }: { embedded?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const cy = useRef<cytoscape.Core | null>(null)
   const [showTable, setShowTable] = useState(false)
-  const signature = topology.data ? JSON.stringify([topology.data.nodes.map(n => n.id), topology.data.links.map(l => `${l.source}-${l.target}`)]) : ''
+  const [showOthers, setShowOthers] = useState(true)
+  const [arranged, setArranged] = useState(() => Object.keys(savedPositions()).length > 0)
+  const [layoutRun, setLayoutRun] = useState(0)
+  const all = topology.data
+  const others = all?.nodes.filter(n => n.external).length ?? 0
+  const shown = useMemo(() => {
+    if (!all || showOthers) return all
+    const keep = new Set(all.nodes.filter(n => !n.external).map(n => n.id))
+    return { nodes: all.nodes.filter(n => keep.has(n.id)), links: all.links.filter(l => keep.has(l.source) && keep.has(l.target)) }
+  }, [all, showOthers])
+  const signature = shown ? JSON.stringify([shown.nodes.map(n => n.id), shown.links.map(l => `${l.source}-${l.target}`)]) : ''
+  const unlinked = shown ? shown.nodes.filter(n => !n.external && !shown.links.some(l => l.source === n.id || l.target === n.id)).length : 0
 
   useEffect(() => {
-    if (!host.current || !topology.data || showTable) return
+    if (!host.current || !shown || showTable) return
+    const ink = token('--ink')
+    const ink2 = token('--ink2')
+    const surface = token('--surface')
+    const font = '"Inter Variable", system-ui, sans-serif'
     const instance = cytoscape({
       container: host.current,
       wheelSensitivity: 0.3,
       elements: [
-        ...topology.data.nodes.map(n => ({ data: { id: n.id, label: n.label, status: n.status, external: n.external } })),
-        ...topology.data.links.map(l => ({ data: { id: `${l.source}|${l.target}`, source: l.source, target: l.target } })),
+        ...shown.nodes.map(n => ({ data: { id: n.id, name: n.label, label: n.label, status: n.status, external: n.external, group: !!n.count } })),
+        ...shown.links.map(l => ({ data: { id: `${l.source}|${l.target}`, source: l.source, target: l.target } })),
       ],
       style: [
-        { selector: 'node', style: { width: 28, height: 28, shape: 'round-rectangle', label: 'data(label)', color: token('--ink'), 'font-size': 12, 'text-valign': 'bottom', 'text-margin-y': 6, 'font-family': 'system-ui, sans-serif', 'text-background-color': token('--surface'), 'text-background-opacity': 1, 'text-background-padding': '2px' } },
-        { selector: 'edge', style: { 'curve-style': 'bezier', label: 'data(text)', 'font-size': 11, color: token('--ink2'), 'text-background-color': token('--surface'), 'text-background-opacity': 1, 'text-background-padding': '2px', 'font-family': 'system-ui, sans-serif' } },
+        { selector: 'node', style: { width: 30, height: 30, shape: 'round-rectangle', label: 'data(label)', color: ink, 'font-size': 12, 'font-weight': 600, 'text-valign': 'bottom', 'text-margin-y': 7, 'font-family': font, 'text-wrap': 'wrap', 'text-max-width': '150px', 'text-background-color': surface, 'text-background-opacity': 0.9, 'text-background-padding': '2px', 'border-width': 2, 'border-color': surface } },
+        // Equipment this installation doesn't monitor is drawn hollow and small: it is context, not the network.
+        { selector: 'node[?external]', style: { width: 16, height: 16, shape: 'ellipse', 'background-color': surface, 'border-width': 1.5, 'border-style': 'dashed', 'border-color': ink2, color: ink2, 'font-size': 11, 'font-weight': 400 } },
+        { selector: 'node[?group]', style: { width: 34, height: 34, 'border-style': 'solid', 'background-color': token('--raise') } },
+        { selector: 'edge', style: { 'curve-style': 'bezier', label: 'data(text)', 'font-size': 10.5, color: ink2, 'text-wrap': 'wrap', 'text-background-color': surface, 'text-background-opacity': 1, 'text-background-padding': '2px', 'font-family': font } },
+        { selector: 'node:active', style: { 'overlay-opacity': 0.08 } },
       ],
-      // Laid out in a space of its own, so a container that is still sizing can't squeeze the network into a knot.
-      layout: { name: 'cose', animate: false, padding: 60, randomize: true, boundingBox: { x1: 0, y1: 0, w: 820, h: 440 }, nodeDimensionsIncludeLabels: true, nodeOverlap: 40, componentSpacing: 70, gravity: 1, numIter: 2500, nodeRepulsion: () => 120000, idealEdgeLength: () => 130 } as cytoscape.LayoutOptions,
-      maxZoom: 1.1, // a few devices shouldn't fill the screen
+      layout: { name: 'preset' },
+      maxZoom: 1.15, // a few devices shouldn't fill the screen
+      minZoom: 0.2,
     })
-    instance.fit(undefined, 60)
+    arrange(instance)
+    const saved = savedPositions()
+    instance.nodes().forEach(n => {
+      const at = saved[n.id()]
+      if (at) n.position(at)
+    })
+    instance.fit(undefined, 50)
     instance.on('tap', 'node', e => {
       if (!e.target.data('external')) navigate(`/devices/${e.target.id()}`)
+    })
+    // Where someone puts a device is where it stays, on this browser.
+    instance.on('dragfree', 'node', () => {
+      const next = savedPositions()
+      instance.nodes().forEach(n => { next[n.id()] = n.position() })
+      try { localStorage.setItem(POSITIONS, JSON.stringify(next)) } catch { /* it is arranged again next time */ }
+      setArranged(true)
     })
     cy.current = instance
     const observer = new ResizeObserver(() => instance.resize())
@@ -71,39 +159,54 @@ export function MapView({ embedded }: { embedded?: boolean }) {
     }
     // Rebuilt only when the shape of the network changes; live values are applied below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, theme, showTable])
+  }, [signature, theme, showTable, layoutRun])
 
   // Status and load update in place, so nodes a user has arranged stay where they are.
   useEffect(() => {
     const instance = cy.current
-    if (!instance || !topology.data) return
-    for (const n of topology.data.nodes) {
-      instance.getElementById(n.id).style({ 'background-color': nodeColor(n.status, n.external) }).data('label', `${GLYPH[n.status] ?? ''} ${n.label}`.trim())
+    if (!instance || !shown) return
+    for (const n of shown.nodes) {
+      const node = instance.getElementById(n.id)
+      if (n.count) node.data('label', `${n.count} neighbours\non ${n.label || 'one port'}`)
+      else if (n.external) node.data('label', n.label)
+      else node.style({ 'background-color': nodeColor(n.status, false) }).data('label', `${GLYPH[n.status] ?? ''} ${n.label}`.trim())
     }
-    for (const l of topology.data.links) {
+    const kinds = new Map(shown.nodes.map(n => [n.id, n]))
+    for (const l of shown.links) {
+      const outside = kinds.get(l.target)?.external || kinds.get(l.source)?.external
       instance.getElementById(`${l.source}|${l.target}`)
-        .style({ 'line-color': linkColor(l.use_percent), width: 2 + Math.min(6, l.use_percent / 15) })
-        .data('text', `${l.use_percent.toFixed(0)}% · ${bits(l.bps)}`)
+        .style({ 'line-color': l.bps > 0 ? linkColor(l.use_percent) : token('--base'), 'line-style': outside ? 'dashed' : 'solid', width: outside ? 1.5 : 2 + Math.min(6, l.use_percent / 15) })
+        .data('text', l.bps > 0 ? (l.use_percent > 0 ? `${l.use_percent.toFixed(0)}% · ${bits(l.bps)}` : bits(l.bps)) : '')
     }
-  }, [topology.data, signature, theme, showTable])
+  }, [shown, signature, theme, showTable, layoutRun])
 
-  const data = topology.data
+  function resetLayout() {
+    try { localStorage.removeItem(POSITIONS) } catch { /* nothing was kept */ }
+    setArranged(false)
+    setLayoutRun(n => n + 1)
+  }
+
+  const data = shown
   return (
     <div className={embedded ? 'map-embedded' : undefined}>
       {!embedded && <div className="head">
-        <h1>Network map<span className="sub">Built from LLDP and CDP. Link color shows current load. Drag to arrange, and select a device to open it.</span></h1>
+        <h1>Network map<span className="sub">How your devices connect, as they report it over LLDP and CDP. Drag a device to place it, and select one to open it.</span></h1>
+        {others > 0 && <label className="ipam-check"><input type="checkbox" checked={showOthers} onChange={e => setShowOthers(e.target.checked)} /> Show equipment that isn't monitored ({others})</label>}
+        {arranged && !showTable && <button className="btn" onClick={resetLayout}>Arrange again</button>}
         <button className="btn" aria-pressed={showTable} onClick={() => setShowTable(v => !v)}>{showTable ? 'Map' : 'Table'}</button>
       </div>}
       <section className="card">
         <div className="legend">
+          <span className="dim">Link load</span>
           <span><i className="sq" style={{ background: 'var(--series-1)' }} />Under 50%</span>
           <span><i className="sq" style={{ background: 'var(--warning)' }} />50–80%</span>
           <span><i className="sq" style={{ background: 'var(--serious)' }} />80–90%</span>
           <span><i className="sq" style={{ background: 'var(--critical)' }} />Over 90%</span>
+          {others > 0 && showOthers && <span><i className="map-key-other" />Not monitored</span>}
         </div>
         {topology.isError && <div className="notice" role="alert">{topology.error.message}</div>}
         {data && data.nodes.length === 0 && <p className="dim">No devices yet. Add some and the map fills in as neighbours are discovered.</p>}
-        {data && data.nodes.length > 0 && data.links.length === 0 && !showTable && <p className="dim">No links found yet. Links come from LLDP and CDP, which are collected every few minutes.</p>}
+        {data && unlinked > 0 && !showTable && <p className="dim map-note">{unlinked === 1 ? '1 device shows' : `${unlinked} devices show`} no links. Links come from LLDP and CDP: turn one of them on on the device and its links appear here within a few minutes.</p>}
         {showTable && data ? (
           <div className="tbl">
             <table>

@@ -316,6 +316,9 @@ type TopologyNode struct {
 	Label    string `json:"label"`
 	Status   string `json:"status"`
 	External bool   `json:"external"`
+	// Count is set on a node that stands for many unmonitored neighbours seen on one port, such
+	// as the customer routers on an access VLAN, which would otherwise bury the network itself.
+	Count int `json:"count,omitempty"`
 }
 
 // TopologyLink is a connection seen by a discovery protocol.
@@ -333,6 +336,9 @@ type Topology struct {
 	Nodes []TopologyNode `json:"nodes"`
 	Links []TopologyLink `json:"links"`
 }
+
+// sharedSegment is how many unmonitored neighbours one port may show before they are drawn as one.
+const sharedSegment = 2
 
 // GetTopology builds the map from LLDP and CDP neighbours. Each link's load comes from the
 // local port it was seen on, so the map doubles as a live traffic view.
@@ -405,13 +411,33 @@ func (s *Store) GetTopology(ctx context.Context, tenantID string) (Topology, err
 	}
 	seen := map[string]bool{}
 	external := map[string]bool{}
-	for _, n := range neighbours {
+	resolve := func(n neighbour) string {
 		target := byName[strings.ToLower(n.name)]
 		if target == "" {
 			target = byName[strings.ToLower(shortName(n.name))]
 		}
 		if target == "" && n.address != "" {
 			target = byName[strings.ToLower(n.address)]
+		}
+		return target
+	}
+	// A port with one neighbour is a link. A port with several unmonitored ones is a shared
+	// segment, and is drawn once.
+	shared := map[string]int{}
+	for _, n := range neighbours {
+		if resolve(n) == "" {
+			shared[n.device+"|"+n.localPort]++
+		}
+	}
+	groups := map[string]bool{}
+	for _, n := range neighbours {
+		target := resolve(n)
+		if count := shared[n.device+"|"+n.localPort]; target == "" && count > sharedSegment {
+			target = "group:" + n.device + "|" + n.localPort
+			if !groups[target] {
+				groups[target] = true
+				topo.Nodes = append(topo.Nodes, TopologyNode{ID: target, Label: n.localPort, Status: "unknown", External: true, Count: count})
+			}
 		}
 		if target == "" {
 			target = "external:" + strings.ToLower(n.name)

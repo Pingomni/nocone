@@ -542,7 +542,7 @@ export interface SearchResult {
 }
 
 export interface Topology {
-  nodes: { id: string; label: string; status: string; external: boolean }[]
+  nodes: { id: string; label: string; status: string; external: boolean; count?: number }[]
   links: { source: string; target: string; source_port: string; target_port: string; use_percent: number; bps: number }[]
 }
 
