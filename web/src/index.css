@@ -1975,3 +1975,12 @@ a.slist-name{text-decoration:none;color:var(--accent)}a.slist-name:hover{text-de
 @media (max-width:900px){.summary-columns{grid-template-columns:minmax(0,1fr)}}
 @media print{.summary-figures,.summary-figures>div{border-color:#bbb}.summary-columns{grid-template-columns:minmax(0,1fr)}}
 .period-stats.one th:first-child{width:14%}
+/* Alert filters: status sits with the view switch; the type switch scrolls when it can't fit. */
+.alert-filter>*{order:2}
+.alert-filter>.segmented:first-child{order:0}
+.alert-filter>.alert-status-filter{order:1;margin-left:0}
+.alert-filter>.segmented{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.alert-filter>.segmented button{flex:none;white-space:nowrap}
+/* A list longer than its panel fades out at the bottom, which says there is more to scroll to. */
+.widget-recent_changes .card-body{-webkit-mask-image:linear-gradient(#000 calc(100% - 32px),transparent);mask-image:linear-gradient(#000 calc(100% - 32px),transparent)}
+.widget-recent_changes .card-body>*:last-child{padding-bottom:24px}

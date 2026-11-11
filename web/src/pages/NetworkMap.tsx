@@ -53,7 +53,8 @@ export function MapView({ embedded }: { embedded?: boolean }) {
         { selector: 'node', style: { width: 28, height: 28, shape: 'round-rectangle', label: 'data(label)', color: token('--ink'), 'font-size': 12, 'text-valign': 'bottom', 'text-margin-y': 6, 'font-family': 'system-ui, sans-serif', 'text-background-color': token('--surface'), 'text-background-opacity': 1, 'text-background-padding': '2px' } },
         { selector: 'edge', style: { 'curve-style': 'bezier', label: 'data(text)', 'font-size': 11, color: token('--ink2'), 'text-background-color': token('--surface'), 'text-background-opacity': 1, 'text-background-padding': '2px', 'font-family': 'system-ui, sans-serif' } },
       ],
-      layout: { name: 'cose', animate: false, padding: 60, nodeRepulsion: () => 40000, idealEdgeLength: () => 220 },
+      // Laid out in a space of its own, so a container that is still sizing can't squeeze the network into a knot.
+      layout: { name: 'cose', animate: false, padding: 60, randomize: true, boundingBox: { x1: 0, y1: 0, w: 820, h: 440 }, nodeDimensionsIncludeLabels: true, nodeOverlap: 40, componentSpacing: 70, gravity: 1, numIter: 2500, nodeRepulsion: () => 120000, idealEdgeLength: () => 130 } as cytoscape.LayoutOptions,
       maxZoom: 1.1, // a few devices shouldn't fill the screen
     })
     instance.fit(undefined, 60)
