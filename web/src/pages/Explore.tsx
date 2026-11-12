@@ -1,4 +1,5 @@
 import { VendorLogo } from '../components/VendorLogo'
+import { searchLabel, SEARCH_NOTE } from '../lib/search'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Radar } from 'lucide-react'
@@ -75,35 +76,56 @@ export function Ports() {
   )
 }
 
+// Shows where the text that was searched for sits in a result, so it is plain why it matched.
+function Marked({ text, query }: { text: string; query: string }) {
+  const at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1
+  if (at < 0) return <>{text}</>
+  return <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>
+}
+
 export function Search() {
   const [params] = useSearchParams()
-  const query = params.get('q') ?? ''
+  const query = (params.get('q') ?? '').trim()
   usePageTitle(`Search: ${query}`)
   const results = useQuery({ queryKey: ['search', query], queryFn: () => api.get<SearchResult[]>(`/search?q=${encodeURIComponent(query)}`), enabled: !!query })
+  // Results arrive best first within each kind, and kinds in a fixed order.
+  const groups: { type: string; rows: SearchResult[] }[] = []
+  for (const r of results.data ?? []) {
+    const last = groups[groups.length - 1]
+    if (last?.type === r.type) last.rows.push(r)
+    else groups.push({ type: r.type, rows: [r] })
+  }
+  const total = results.data?.length ?? 0
   return (
     <>
-      <div className="head"><h1>Search<span className="sub">Results for “{query}”</span></h1></div>
-      <section className="card">
-        {results.isPending && query && <p role="status">Searching…</p>}
-        {results.isError && <div className="notice" role="alert">{results.error.message}</div>}
-        {results.data?.length === 0 && <p className="dim">Nothing matches. You can search device names, addresses, port names and descriptions, MAC addresses and more.</p>}
-        {!!results.data?.length && (
-          <div className="tbl">
-            <table>
-              <thead><tr><th>Type</th><th>Match</th><th>Where</th></tr></thead>
-              <tbody>
-                {results.data.map((r, i) => (
-                  <tr key={`${r.device_id}-${i}`}>
-                    <td className="dim nw">{r.type.charAt(0).toUpperCase() + r.type.slice(1)}</td>
-                    <td><Link to={r.link || `/devices/${r.device_id}`}>{r.title}</Link></td>
-                    <td className="dim">{r.detail}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <div className="head"><h1>Search<span className="sub">{!query ? 'Type in the box at the top to search.' : results.data ? `${total === 0 ? 'Nothing' : total === 1 ? '1 result' : `${total} results`} for “${query}”` : `Searching for “${query}”`}</span></h1></div>
+      {results.isError && <div className="notice" role="alert">{results.error.message}</div>}
+      {results.isPending && query && <p role="status">Searching…</p>}
+      {results.data && total === 0 && (
+        <section className="card search-empty">
+          <p>Nothing matches “{query}”.</p>
+          <p className="dim">Search looks at device names and addresses, port names and descriptions, VLANs, IP and MAC addresses devices have seen, serial numbers, routing peers, and the address plan. A number such as 712 is matched as a whole number, and a MAC address can be typed with any punctuation.</p>
+        </section>
+      )}
+      {groups.length > 1 && (
+        <nav className="search-jump" aria-label="Kinds of result">
+          {groups.map(g => <a key={g.type} href={`#found-${g.type.replaceAll(' ', '-')}`}>{searchLabel(g.type)} <small>{g.rows.length}</small></a>)}
+        </nav>
+      )}
+      {groups.map(g => (
+        <section className="card search-group" key={g.type} id={`found-${g.type.replaceAll(' ', '-')}`}>
+          <h2>{searchLabel(g.type)} <small>{g.rows.length}</small></h2>
+          {SEARCH_NOTE[g.type] && <p className="dim search-note">{SEARCH_NOTE[g.type]}</p>}
+          <ul className="search-list">
+            {g.rows.map((r, i) => (
+              <li key={`${r.link}-${r.device_id}-${r.title}-${i}`}>
+                <Link to={r.link || `/devices/${r.device_id}`}><Marked text={r.title} query={query} /></Link>
+                {r.detail && <span className="dim"><Marked text={r.detail} query={query} /></span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </>
   )
 }

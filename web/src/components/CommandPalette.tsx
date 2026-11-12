@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { searchLabel } from '../lib/search'
 import { Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -7,10 +8,7 @@ import type { SearchResult } from '../lib/types'
 
 export interface PaletteEntry { label: string; to: string; group: string; keywords?: string }
 
-const typeLabel = (type: string) => {
-  const names: Record<string, string> = { device: 'Devices', port: 'Ports', subnet: 'Subnets', client: 'Clients', vlan: 'VLANs', 'address plan': 'IP addresses', 'ip address': 'Addresses on devices', arp: 'Seen in ARP tables' }
-  return names[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
-}
+const typeLabel = searchLabel
 
 // Jump to any page, device, port, IP or client from anywhere.
 export function CommandPalette({ pages }: { pages: PaletteEntry[] }) {

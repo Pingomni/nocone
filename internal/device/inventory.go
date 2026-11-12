@@ -260,43 +260,136 @@ func likePattern(query string) string {
 
 // SearchResult is one hit from the global search.
 type SearchResult struct {
+	// Type is what was found, in words: "device", "port", "seen host" and so on.
 	Type     string `json:"type"`
 	Title    string `json:"title"`
 	Detail   string `json:"detail"`
 	DeviceID string `json:"device_id"`
-	// Link is where it opens, when that is not a device.
+	// Link is where it opens, when that is not the device's own page.
 	Link string `json:"link"`
 }
 
-// Search looks across devices, ports and collected data such as IP and MAC addresses.
+var (
+	allDigits = regexp.MustCompile(`^[0-9]+$`)
+	macish    = regexp.MustCompile(`^[0-9a-f]{4,12}$`)
+)
+
+// searchTerms turns what someone typed into the forms the query compares with.
+type searchTerms struct {
+	contains string // LIKE pattern for anywhere in the text
+	exact    string // the text itself, lower case
+	starts   string // LIKE pattern for the beginning
+	ends     string // LIKE pattern for the end, as in a sub-interface's ".712"
+	// whole matches a number only as a whole number, so 712 doesn't find 17123 or port 7120.
+	whole   string
+	numeric bool
+	raw     string
+	// mac is the text as bare hexadecimal when it could be part of a MAC address, however it was
+	// punctuated: 00:1a:2b, 001a.2b3c and 00-1A-2B all look for the same thing.
+	mac string
+}
+
+func newSearchTerms(query string) (searchTerms, bool) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return searchTerms{}, false
+	}
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
+	t := searchTerms{contains: "%" + escaped + "%", exact: strings.ToLower(query), starts: escaped + "%", ends: "%" + escaped, raw: query, whole: "^$"}
+	if allDigits.MatchString(query) {
+		t.numeric = true
+		t.whole = `(^|[^0-9])` + query + `([^0-9]|$)`
+	}
+	bare := strings.ToLower(strings.NewReplacer(":", "", "-", "", ".", "", " ", "").Replace(query))
+	if macish.MatchString(bare) && (len(bare) >= 6 || bare != strings.ToLower(query)) {
+		t.mac = "%" + bare + "%"
+	}
+	return t, true
+}
+
+// Parameters of the search query: $1 contains, $2 exact, $3 whole number, $4 numeric, $5 starts,
+// $6 the text as typed, $7 bare MAC, $8 ends.
+//
+// hit is the condition for a column matching, and rank orders matches: the text itself first,
+// then text that starts or ends with it, then text that only contains it.
+func hit(column string) string {
+	return "(CASE WHEN $4 THEN " + column + " ~ $3 ELSE " + column + " ILIKE $1 END)"
+}
+
+func rank(column string) string {
+	return "(CASE WHEN lower(" + column + ") = $2 THEN 0 WHEN " + column + " ILIKE $5 OR " + column + " ILIKE $8 THEN 1 ELSE 2 END)"
+}
+
+func macHit(column string) string {
+	return "($7 <> '' AND translate(lower(" + column + "), ':-. ', '') LIKE $7)"
+}
+
+// Search looks across devices, ports, what devices report about the network, and the address
+// plan. It compares with the fields people know things by, such as names, descriptions, addresses
+// and serial numbers, and never with a record's internals, which would match by accident.
 func (s *Store) Search(ctx context.Context, tenantID, query string) ([]SearchResult, error) {
 	out := []SearchResult{}
-	pattern := likePattern(query)
-	if pattern == "" {
+	t, ok := newSearchTerms(query)
+	if !ok {
 		return out, nil
 	}
+	const device = `COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host)`
+	attr := func(key string) string { return "COALESCE(e.attrs->>'" + key + "', '')" }
+	// One part per kind of thing. Each returns: order of its group, type, title, detail, device,
+	// link and rank, and keeps only its best few so one kind can't crowd out the rest.
+	part := func(group int, kind, title, detail, deviceID, link, from, where, rankBy string, limit int) string {
+		return fmt.Sprintf(`(SELECT %d AS grp, '%s' AS type, %s AS title, %s AS detail, %s AS device_id, %s AS link, %s AS rnk FROM %s WHERE %s ORDER BY rnk, title LIMIT %d)`,
+			group, kind, title, detail, deviceID, link, rankBy, from, where, limit)
+	}
+	entity := func(group int, kind, kinds, title, detail, tab, where, rankBy string, limit int) string {
+		link := `''`
+		if tab != "" {
+			link = `'/devices/' || d.id::text || '?tab=` + tab + `'`
+		}
+		return part(group, kind, title, detail, "d.id::text", link, "entities e JOIN devices d ON d.id = e.device_id", "e.kind IN ("+kinds+") AND ("+where+")", rankBy, limit)
+	}
+	parts := []string{
+		part(0, "device", device, "concat_ws(' · ', d.host, NULLIF(d.sys_location, ''), NULLIF(left(d.sys_descr, 80), ''))", "d.id::text", "''", "devices d",
+			hit("d.display_name")+" OR "+hit("d.sys_name")+" OR "+hit("d.host")+" OR "+hit("d.sys_descr")+" OR "+hit("d.sys_location"),
+			"LEAST("+rank("d.display_name")+", "+rank("d.sys_name")+", "+rank("d.host")+")", 12),
+		part(1, "port", "p.name", "concat_ws(' · ', "+device+", NULLIF(p.alias, ''))", "d.id::text", "'/devices/' || d.id::text || '/ports/' || p.id::text",
+			"ports p JOIN devices d ON d.id = p.device_id",
+			hit("p.name")+" OR "+hit("p.alias")+" OR "+macHit("p.mac"),
+			"LEAST("+rank("p.name")+", "+rank("p.alias")+")", 25),
+		entity(2, "vlan", "'vlan'", "e.name", device, "vlans",
+			hit("e.name")+" OR "+attr("vlan")+" = $6", "(CASE WHEN "+attr("vlan")+" = $6 THEN 0 ELSE "+rank("e.name")+" END)", 15),
+		entity(3, "address", "'ip_address'", attr("address"), "concat_ws(' · ', "+device+", NULLIF("+attr("port")+", ''))", "ports",
+			attr("address")+" <> '' AND "+hit(attr("address")), rank(attr("address")), 15),
+		// Hosts the network has seen: an address or MAC in a device's ARP or forwarding table.
+		// They open in Find a host, which says which switch port it is behind.
+		// One line for each address, however many devices have seen it.
+		`(SELECT * FROM (SELECT DISTINCT ON (title) 4 AS grp, 'seen host' AS type, COALESCE(NULLIF(` + attr("address") + `, ''), ` + attr("mac") + `) AS title,
+			CASE WHEN ` + attr("address") + ` <> '' THEN ` + attr("mac") + ` ELSE '' END AS detail, d.id::text AS device_id,
+			'/locate?q=' || COALESCE(NULLIF(` + attr("address") + `, ''), ` + attr("mac") + `) AS link, ` + rank(attr("address")) + ` AS rnk
+			FROM entities e JOIN devices d ON d.id = e.device_id
+			WHERE e.kind IN ('arp', 'fdb') AND ((` + attr("address") + ` <> '' AND ` + hit(attr("address")) + `) OR ` + macHit(attr("mac")) + `)
+			ORDER BY title, rnk) seen ORDER BY rnk, title LIMIT 15)`,
+		entity(5, "neighbour", "'neighbour'", "COALESCE(NULLIF("+attr("remote_name")+", ''), e.name)", "concat_ws(' · ', "+device+", NULLIF("+attr("local_port")+", ''), NULLIF("+attr("remote_port")+", ''))", "network",
+			hit("e.name")+" OR "+hit(attr("remote_name"))+" OR "+macHit(attr("remote_chassis")), "LEAST("+rank("e.name")+", "+rank(attr("remote_name"))+")", 10),
+		entity(6, "routing peer", "'bgp_peer', 'ospf_neighbour', 'eigrp_peer'", "e.name", "concat_ws(' · ', "+device+", NULLIF('AS ' || "+attr("remote_as")+", 'AS '))", "network",
+			hit("e.name")+" OR ("+attr("remote_as")+" <> '' AND "+attr("remote_as")+" = $6)", "(CASE WHEN "+attr("remote_as")+" = $6 THEN 0 ELSE "+rank("e.name")+" END)", 10),
+		entity(7, "hardware", "'inventory'", "e.name", "concat_ws(' · ', "+device+", NULLIF("+attr("model")+", ''), NULLIF('serial ' || "+attr("serial")+", 'serial '))", "inventory",
+			hit("e.name")+" OR "+hit(attr("serial"))+" OR "+hit(attr("model")), "LEAST("+rank("e.name")+", "+rank(attr("serial"))+", "+rank(attr("model"))+")", 10),
+		entity(8, "sensor", "'sensor', 'status', 'power'", "e.name", device, "health", hit("e.name"), rank("e.name"), 10),
+		entity(9, "service", "'service'", "e.name", device, "apps", hit("e.name"), rank("e.name"), 10),
+		part(10, "subnet", "n.cidr::text", "n.description", "''", "'/ipam/subnets/' || n.id::text", "ipam_subnets n",
+			hit("n.cidr::text")+" OR "+hit("n.description")+" OR "+hit("n.location"), rank("n.cidr::text"), 12),
+		part(11, "address plan", "host(a.address)", "concat_ws(' · ', NULLIF(a.hostname, ''), NULLIF(a.description, ''), NULLIF(a.owner, ''), NULLIF(a.mac, ''))", "''", "'/ipam/subnets/' || a.subnet_id::text", "ipam_addresses a",
+			hit("host(a.address)")+" OR "+hit("a.hostname")+" OR "+hit("a.description")+" OR "+hit("a.owner")+" OR "+macHit("a.mac")+" OR "+hit("a.dns_name")+" OR "+hit("a.custom::text"),
+			"LEAST("+rank("host(a.address)")+", "+rank("a.hostname")+")", 15),
+		part(12, "client", "c.name", "concat_ws(' · ', NULLIF(c.contact, ''), NULLIF(c.email, ''), NULLIF(c.phone, ''))", "''", "'/ipam/clients/' || c.id::text", "ipam_clients c",
+			hit("c.name")+" OR "+hit("c.contact")+" OR "+hit("c.email")+" OR "+hit("c.phone")+" OR "+hit("c.notes")+" OR "+hit("c.custom::text"), rank("c.name"), 12),
+		part(13, "planned vlan", "'VLAN ' || v.number::text", "v.name", "''", "'/ipam/vlans/' || v.id::text", "ipam_vlans v",
+			"v.number::text = $6 OR "+hit("v.name")+" OR "+hit("v.description"), "(CASE WHEN v.number::text = $6 THEN 0 ELSE "+rank("v.name")+" END)", 12),
+	}
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			(SELECT 'device', COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.host || ' ' || d.sys_descr, d.id::text, ''
-			 FROM devices d WHERE d.display_name ILIKE $1 OR d.sys_name ILIKE $1 OR d.host ILIKE $1 OR d.sys_descr ILIKE $1 OR d.sys_location ILIKE $1 LIMIT 20)
-			UNION ALL
-			(SELECT 'port', p.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) || ' ' || p.alias, d.id::text, ''
-			 FROM ports p JOIN devices d ON d.id = p.device_id WHERE p.name ILIKE $1 OR p.alias ILIKE $1 LIMIT 20)
-			UNION ALL
-			(SELECT replace(e.kind, '_', ' '), e.name, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), d.id::text, ''
-			 FROM entities e JOIN devices d ON d.id = e.device_id WHERE e.name ILIKE $1 OR e.attrs::text ILIKE $1 LIMIT 30)
-			UNION ALL
-			(SELECT 'subnet', n.cidr::text, n.description, '', '/ipam/subnets/' || n.id::text
-			 FROM ipam_subnets n WHERE n.cidr::text ILIKE $1 OR n.description ILIKE $1 OR n.location ILIKE $1 LIMIT 20)
-			UNION ALL
-			(SELECT 'address plan', host(a.address), concat_ws(' ', NULLIF(a.hostname, ''), NULLIF(a.description, ''), NULLIF(a.owner, ''), NULLIF(a.mac, '')), '', '/ipam/subnets/' || a.subnet_id::text
-			 FROM ipam_addresses a WHERE host(a.address) ILIKE $1 OR a.hostname ILIKE $1 OR a.description ILIKE $1 OR a.owner ILIKE $1 OR a.mac ILIKE $1 OR a.dns_name ILIKE $1 OR a.custom::text ILIKE $1 LIMIT 30)
-			UNION ALL
-			(SELECT 'client', c.name, concat_ws(' ', NULLIF(c.contact, ''), NULLIF(c.email, ''), NULLIF(c.phone, '')), '', '/ipam/clients/' || c.id::text
-			 FROM ipam_clients c WHERE c.name ILIKE $1 OR c.contact ILIKE $1 OR c.email ILIKE $1 OR c.phone ILIKE $1 OR c.notes ILIKE $1 OR c.custom::text ILIKE $1 LIMIT 20)
-			UNION ALL
-			(SELECT 'vlan', v.number::text, v.name, '', '/ipam/vlans/' || v.id::text
-			 FROM ipam_vlans v WHERE v.number::text = $2 OR v.name ILIKE $1 OR v.description ILIKE $1 LIMIT 20)`, pattern, strings.TrimSpace(query))
+		rows, err := tx.Query(ctx, `SELECT type, title, COALESCE(detail, ''), device_id, link FROM (`+strings.Join(parts, " UNION ALL ")+`) found ORDER BY grp, rnk, title`,
+			t.contains, t.exact, t.whole, t.numeric, t.starts, t.raw, t.mac, t.ends)
 		if err != nil {
 			return err
 		}
