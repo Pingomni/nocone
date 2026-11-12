@@ -432,7 +432,7 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
   )
 }
 
-const KINDS = { email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram', ntfy: 'ntfy', pagerduty: 'PagerDuty', servicenow: 'ServiceNow', jira: 'Jira', splunk: 'Splunk', kafka: 'Kafka' } as const
+const KINDS = { push: 'App notification', email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram', ntfy: 'ntfy', pagerduty: 'PagerDuty', servicenow: 'ServiceNow', jira: 'Jira', splunk: 'Splunk', kafka: 'Kafka' } as const
 // Each of these has several settings, entered together as JSON.
 const JSON_SETTINGS: Record<string, string> = {
   servicenow: 'JSON with url, username and password.',
@@ -473,8 +473,8 @@ function ChannelDialog({ channel, onClose, onTest, onToggle, onDelete, testing }
         </label>
         <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only</label>
         <DutyEditor value={duty} onChange={setDuty} />
-        {channel.kind !== 'webhook' && <TemplateEditor value={template ?? channel.template ?? ''} onChange={setTemplate} />}
-        <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings</label>
+        {channel.kind !== 'webhook' && channel.kind !== 'push' && <TemplateEditor value={template ?? channel.template ?? ''} onChange={setTemplate} />}
+        {channel.kind !== 'push' && <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings</label>}
         {replace && <label className="field">New settings<input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /><span className="hint">{help}</span></label>}
         <DrawerDanger>
           <button type="button" className="btn" disabled={testing} onClick={onTest}>Send a test</button>
@@ -527,7 +527,7 @@ export function Channels() {
   const [jsonSettings, setJsonSettings] = useState('')
   const create = useMutation({
     mutationFn: () => {
-      const config = JSON_SETTINGS[kind] ? JSON.parse(jsonSettings) : kind === 'email'
+      const config = kind === 'push' ? {} : JSON_SETTINGS[kind] ? JSON.parse(jsonSettings) : kind === 'email'
         ? { smtp_host: smtpHost, smtp_port: Number(smtpPort), username, password, from, to }
         : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
         : kind === 'pagerduty' ? { routing_key: botToken }
@@ -591,6 +591,7 @@ export function Channels() {
               </label>
               <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
             </div>
+            {kind === 'push' && <p className="hint">Goes to the installed app, or the browser, of everyone here who turned notifications on under Your account. People limited to certain devices only hear about those. The text is the alert's own, so there is no template.</p>}
             {kind === 'email' && (
               <>
                 <div className="row">
@@ -617,7 +618,7 @@ export function Channels() {
                 <label className="field">Chat ID<input className="input" required spellCheck={false} value={chatId} onChange={e => setChatId(e.target.value)} /></label>
               </div>
             )}
-            {kind !== 'webhook' && <TemplateEditor value={template} onChange={setTemplate} />}
+            {kind !== 'webhook' && kind !== 'push' && <TemplateEditor value={template} onChange={setTemplate} />}
             <label className="field">Send alerts of at least
               <select className="input" value={minSeverity} onChange={e => setMinSeverity(e.target.value as Channel['min_severity'])}>
                 {Object.entries(LABEL).map(([k, text]) => <option key={k} value={k}>{text}</option>)}

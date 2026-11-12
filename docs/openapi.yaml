@@ -106,6 +106,11 @@ paths:
   /audit/forwarders/{forwarderID}:
     put: {summary: "Change a destination; without a secret or token the stored one is kept (needs audit.forward)", parameters: [{name: forwarderID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
     delete: {summary: Remove a destination (needs audit.forward), parameters: [{name: forwarderID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /push:
+    get: {summary: "What a browser needs to receive notifications from this server (public_key), and the browsers and installed apps the signed-in person already receives them in", responses: {'200': {description: OK}}}
+  /push/devices: {post: {summary: "Turn notifications on in this browser: the subscription the browser made (endpoint, keys.p256dh, keys.auth) and a label. Only the browser makers' own push services are accepted", responses: {'204': {description: On}, '400': {description: Not valid}}}}
+  /push/devices/remove: {post: {summary: "Turn notifications off in one of your browsers, by id or by the endpoint the browser knows", responses: {'204': {description: Off}}}}
+  /push/test: {post: {summary: Send a test notification to your own browsers, responses: {'204': {description: Sent}, '400': {description: Notifications aren't on anywhere}, '502': {description: The push service refused it}}}}
   /alert-rules/suggestions:
     get: {summary: "Rules whose alerts of the last 30 days mostly cleared by themselves soon after firing, with the longer wait that would have spared at least half of them and how many", responses: {'200': {description: OK}}}
   /config-rules:

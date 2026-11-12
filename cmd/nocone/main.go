@@ -52,6 +52,7 @@ import (
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
+	"github.com/Pingomni/nocone/internal/webpush"
 	"github.com/Pingomni/nocone/web"
 )
 
@@ -231,6 +232,8 @@ func runServer(ctx context.Context) error {
 		}()
 	}
 	sender := alert.NewSender()
+	push := webpush.New(pool, box)
+	sender.Push = push
 	checker := checks.NewService(pool)
 	var writer poller.Writer = metricsClient
 	if cfg.MetricSpool != "" {
@@ -271,6 +274,7 @@ func runServer(ctx context.Context) error {
 	apiServer.UseConfigRules(configRules)
 	start(cfg.Roles["alerts"], func() { configRules.Run(ctx) })
 	apiServer.UseForwarding(forward.NewStore(pool, box))
+	apiServer.UsePush(push)
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)
 	apiServer.UseOIDReader(localPoller)

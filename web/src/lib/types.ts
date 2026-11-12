@@ -491,7 +491,7 @@ export interface CheckerTest {
 export interface Channel {
   id: string
   name: string
-  kind: 'webhook' | 'slack' | 'telegram' | 'email' | 'ntfy' | 'pagerduty'
+  kind: 'webhook' | 'slack' | 'telegram' | 'email' | 'ntfy' | 'pagerduty' | 'push'
   target: string
   min_severity: Alert['severity']
   enabled: boolean

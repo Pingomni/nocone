@@ -43,6 +43,7 @@ import (
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
+	"github.com/Pingomni/nocone/internal/webpush"
 )
 
 const maxBodyBytes = 1 << 20
@@ -57,6 +58,7 @@ const (
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
 	forwarding    *forward.Store
+	push          *webpush.Service
 	configRules   *configbackup.Rules
 	diskMu        sync.Mutex
 	diskCheckedAt time.Time
@@ -192,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 			s.escalationRoutes(r)
 			s.actionRoutes(r)
 			s.forwardingRoutes(r)
+			s.pushRoutes(r)
 			s.configRuleRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)

@@ -568,7 +568,7 @@ func (s *Store) TestChannel(ctx context.Context, tenantID, id string) error {
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	sendErr := s.sender.Send(sendCtx, kind, cfg, Message{
-		Event: "test", Severity: "warning", Rule: "Test", Device: branding.Name(), Text: "This is a test notification from " + branding.Name() + ".", StartedAt: time.Now(),
+		Tenant: tenantID, Event: "test", Severity: "warning", Rule: "Test", Device: branding.Name(), Text: "This is a test notification from " + branding.Name() + ".", StartedAt: time.Now(),
 	})
 	saveErr := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		if sendErr != nil {

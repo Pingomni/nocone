@@ -9,6 +9,7 @@ import type { APIToken } from '../lib/types'
 import { localZone, ZONES } from '../lib/duty'
 import type { Preferences } from '../lib/prefs'
 import { brandName } from '../lib/brand'
+import { currentSubscription, pushSupported, turnOffPush, turnOnPush, type PushState } from '../lib/push'
 
 const ROLE: Record<User['role'], string> = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' }
 
@@ -256,6 +257,64 @@ function TokensCard({ user }: { user: User }) {
 const START_PAGES: [string, string][] = [['', 'Network overview'], ['/alerts', 'Alerts'], ['/problems', 'Problems'], ['/devices', 'Devices'], ['/map', 'Map'], ['/dashboard', 'Dashboards']]
 
 // Your own display choices. Saving reloads the page, so everything already on screen follows them.
+// Alerts as notifications on this device, also while the app is closed. Each browser is turned
+// on by the person using it, because the browser asks them for permission.
+function NotificationsCard() {
+  const queryClient = useQueryClient()
+  const supported = pushSupported()
+  const state = useQuery({ queryKey: ['push'], queryFn: () => api.get<PushState>('/push'), enabled: supported })
+  const [here, setHere] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const look = () => currentSubscription().then(s => setHere(s?.endpoint ?? '')).catch(() => setHere(''))
+  useEffect(() => { void look() }, [])
+  const done = () => { setError(''); void look(); void queryClient.invalidateQueries({ queryKey: ['push'] }) }
+  const fail = (e: Error) => { setNotice(''); setError(e.message) }
+  const on = useMutation({ mutationFn: () => turnOnPush(state.data?.public_key ?? ''), onSuccess: () => { done(); setNotice('Notifications are on in this browser.') }, onError: fail })
+  const off = useMutation({ mutationFn: turnOffPush, onSuccess: () => { done(); setNotice('') }, onError: fail })
+  const remove = useMutation({ mutationFn: (id: string) => api.post('/push/devices/remove', { id }), onSuccess: done, onError: fail })
+  const test = useMutation({ mutationFn: () => api.post('/push/test', {}), onSuccess: () => { setError(''); setNotice('Sent. It should appear within a few seconds.') }, onError: fail })
+  const devices = state.data?.devices ?? []
+  // This browser counts as on only when the server knows it too.
+  const isOn = !!here && devices.length > 0 && state.isSuccess
+  const iphone = /iPhone|iPad/.test(navigator.userAgent)
+  return (
+    <Card title="Notifications on this device" note="Alerts appear here even when the app is closed">
+      {!supported ? (
+        <p className="dim">{iphone ? `On an iPhone or iPad, add ${brandName()} to the home screen first (Share, then Add to Home Screen), open it from there, and come back to this page.` : "This browser can't show notifications from web apps. Chrome, Edge and Firefox can."}</p>
+      ) : (
+        <>
+          {error && <div className="flash" role="alert">{error}</div>}
+          {notice && <p className="push-notice" role="status">{notice}</p>}
+          <div className="push-actions">
+            {isOn
+              ? <button type="button" className="btn" disabled={off.isPending} onClick={() => off.mutate()}>Turn off in this browser</button>
+              : <button type="button" className="btn primary" disabled={on.isPending || !state.data} onClick={() => on.mutate()}>{on.isPending ? 'Turning on…' : 'Turn on in this browser'}</button>}
+            {devices.length > 0 && <button type="button" className="btn" disabled={test.isPending} onClick={() => test.mutate()}>Send a test</button>}
+          </div>
+          {devices.length > 0 && (
+            <div className="tbl"><table>
+              <thead><tr><th>Where</th><th>Carried by</th><th>Turned on</th><th>Last notification</th><th><span className="sr-only">Remove</span></th></tr></thead>
+              <tbody>
+                {devices.map(d => (
+                  <tr key={d.id}>
+                    <td>{d.label || 'Browser'}</td>
+                    <td className="dim">{d.service}</td>
+                    <td className="dim nw">{ago(d.created_at)}</td>
+                    <td className="dim">{d.last_error ? <span className="push-error">{d.last_error}</span> : d.last_sent_at ? ago(d.last_sent_at) : 'None yet'}</td>
+                    <td className="num"><button type="button" className="btn small" disabled={remove.isPending} onClick={() => remove.mutate(d.id)}>Remove</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          )}
+          <p className="hint">Which alerts arrive is set by an administrator: a contact of the type "App notification" under Alerts, Contacts. The alert travels sealed through the browser maker's notification service, which can deliver it but not read it.</p>
+        </>
+      )}
+    </Card>
+  )
+}
+
 function DisplayCard() {
   const saved = useQuery({ queryKey: ['preferences'], queryFn: () => api.get<Preferences>('/account/preferences') })
   const dashboards = useQuery({ queryKey: ['dashboards'], queryFn: () => api.get<{ id: string; name: string }[]>('/dashboards') })
@@ -316,6 +375,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
       <div className="head"><h1>Your account<span className="sub">{user.display_name || user.username} · {ROLE[user.role]}</span></h1></div>
       <div className="stack">
         <DisplayCard />
+        <NotificationsCard />
         <Card title="Change password"><PasswordForm onDone={onChanged} submitLabel="Change password" /></Card>
         <TwoFactorCard user={user} onChanged={onChanged} />
         <TokensCard user={user} />

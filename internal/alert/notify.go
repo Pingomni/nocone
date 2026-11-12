@@ -29,6 +29,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/webpush"
 )
 
 const maxAttempts = 10
@@ -104,6 +105,8 @@ func (c ChannelConfig) Validate(kind string) error {
 		if c.Username != "" && !c.UseTLS {
 			return errors.New("Kafka passwords need TLS turned on")
 		}
+	case "push":
+		// Nothing to set: it goes to the app of everyone who turned notifications on.
 	case "telegram":
 		if c.BotToken == "" || c.ChatID == "" {
 			return errors.New("enter the bot token and chat ID")
@@ -138,6 +141,8 @@ func (c ChannelConfig) Target(kind string) string {
 		}
 	case "kafka":
 		return c.Topic
+	case "push":
+		return "Everyone's installed app"
 	case "telegram":
 		return "Chat " + c.ChatID
 	case "email":
@@ -148,6 +153,8 @@ func (c ChannelConfig) Target(kind string) string {
 
 // Message is the content of one notification.
 type Message struct {
+	// Tenant is whose alert it is, for channels that deliver to the tenant's own people.
+	Tenant   string `json:"-"`
 	AlertID  string `json:"alert_id"`
 	Event    string `json:"event"`
 	Severity string `json:"severity"`
@@ -240,6 +247,8 @@ type Sender struct {
 	HTTP         *http.Client
 	TelegramAPI  string
 	PagerDutyAPI string
+	// Push delivers to people's installed apps. Nil where that isn't set up.
+	Push *webpush.Service
 }
 
 // NewSender creates a Sender with a bounded timeout.
@@ -250,6 +259,21 @@ func NewSender() *Sender {
 // Send delivers one message. Errors never include the URL, which can contain a secret token.
 func (s *Sender) Send(ctx context.Context, kind string, cfg ChannelConfig, m Message) error {
 	switch kind {
+	case "push":
+		if s.Push == nil || m.Tenant == "" {
+			return errors.New("app notifications aren't available here")
+		}
+		path := "/alerts"
+		if m.DeviceID != "" {
+			path = "/devices/" + m.DeviceID
+		}
+		title := m.Device
+		if title == "" {
+			title = branding.Name()
+		}
+		return s.Push.SendToTenant(ctx, m.Tenant, m.DeviceID, webpush.Notification{
+			Title: title, Body: m.subject(), Path: path, Tag: "alert-" + m.AlertID, Urgent: m.Severity == "critical" && m.Event != "resolved",
+		})
 	case "webhook":
 		body, err := json.Marshal(m)
 		if err != nil {
@@ -535,6 +559,7 @@ func (n *Notifier) Deliver(ctx context.Context) error {
 				&d.msg.Host, &d.msg.Location, &d.msg.Fields, &d.msg.Affected); err != nil {
 				return err
 			}
+			d.msg.Tenant = d.tenantID
 			items = append(items, d)
 		}
 		return rows.Err()
