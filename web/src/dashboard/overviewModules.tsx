@@ -2,7 +2,7 @@ import { useContext, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { historyPath } from '../charts/history'
 import type { Range } from '../charts/RangeSelect'
-import { AttentionList, groupAlerts } from '../components/Attention'
+import { AttentionList, attentionCounts, groupAlerts } from '../components/Attention'
 import { CountUp, LiveDevices, Ring, TrafficSpark, type PortRole, type RingPart } from '../components/Live'
 import { DeviceStatus, Events, Status, Tile } from '../components/ui'
 import { bits, count } from '../lib/format'
@@ -180,17 +180,25 @@ function AttentionSummary() {
   )
 }
 
+// The overview lists what nobody has taken on yet. What was acknowledged is still wrong, so it is
+// counted in a line underneath and kept in full on the alerts page.
 export function AttentionModule() {
   const canAck = useContext(AckContext)
   const alerts = useAlerts().data ?? []
   const problems = useProblems().data ?? []
-  const total = attentionCount(problems, alerts)
-  if (total === 0) return <AttentionSummary />
+  const { all, handled } = attentionCounts(problems, alerts)
+  const waiting = all - handled
+  if (all === 0) return <AttentionSummary />
   return (
     <>
       <AttentionSummary />
-      <AttentionList problems={problems} alerts={alerts} canAck={canAck} limit={6} />
-      {total > 6 && <p className="widget-more"><Link className="btn small" to="/alerts">View all {count(total)}</Link></p>}
+      {waiting > 0 && <AttentionList problems={problems} alerts={alerts} canAck={canAck} limit={6} openOnly />}
+      {(waiting > 6 || handled > 0) && (
+        <p className="widget-more">
+          {waiting > 6 && <Link className="btn small" to="/alerts">View all {count(waiting)}</Link>}
+          {handled > 0 && <Link className="attention-handled" to="/alerts">{count(handled)} acknowledged and still open</Link>}
+        </p>
+      )}
     </>
   )
 }

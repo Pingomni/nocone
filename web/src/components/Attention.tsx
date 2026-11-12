@@ -118,9 +118,19 @@ function ProblemRow({ problem, related, canAck }: { problem: Problem; related: A
   )
 }
 
+/** How many lines the list shows, and how many of them someone has already acknowledged. */
+export function attentionCounts(problems: Problem[], alerts: Alert[]): { all: number; handled: number } {
+  const order = [...problems].sort((a, b) => RANK[a.severity] - RANK[b.severity])
+  const home = new Map<string, Problem>()
+  for (const p of order) if (p.device_id && !home.has(p.device_id)) home.set(p.device_id, p)
+  const loose = groupAlerts(alerts).filter(g => { const p = home.get(g.deviceId); return !(p && RANK[g.severity] >= RANK[p.severity]) })
+  return { all: problems.length + loose.length, handled: problems.filter(p => p.acked_at).length + loose.filter(g => g.alerts.every(a => a.acked_at)).length }
+}
+
 // One list of what's wrong: problems NOCOne worked out, and alerts, with the most urgent first.
-// Acknowledging something keeps it where it is, because it's still wrong until it clears or is closed.
-export function AttentionList({ problems, alerts, canAck, limit }: { problems: Problem[]; alerts: Alert[]; canAck: boolean; limit?: number }) {
+// On the alerts page, acknowledging something keeps it where it is, because it's still wrong until it
+// clears or is closed. A dashboard asks for only what nobody has taken on yet.
+export function AttentionList({ problems, alerts, canAck, limit, openOnly }: { problems: Problem[]; alerts: Alert[]; canAck: boolean; limit?: number; openOnly?: boolean }) {
   const groups = groupAlerts(alerts)
   const onProblemDevice = new Map<string, Problem>()
   for (const p of [...problems].sort((a, b) => RANK[a.severity] - RANK[b.severity])) {
@@ -134,9 +144,13 @@ export function AttentionList({ problems, alerts, canAck, limit }: { problems: P
     if (home && RANK[g.severity] >= RANK[home.severity]) relatedTo.set(home.id, [...(relatedTo.get(home.id) ?? []), g])
     else loose.push(g)
   }
+  // Something is taken on once it is acknowledged: a problem by itself, a group once every alert in it is.
+  const handled = (g: AlertGroup) => g.alerts.every(item => item.acked_at)
+  const listed = openOnly ? problems.filter(p => !p.acked_at) : problems
+  const listedLoose = openOnly ? loose.filter(g => !handled(g)) : loose
   const items = [
-    ...problems.map(p => ({ key: `p-${p.id}`, rank: RANK[p.severity], at: p.opened_at ?? p.last_seen, node: <ProblemRow key={`p-${p.id}`} problem={p} related={relatedTo.get(p.id) ?? []} canAck={canAck} /> })),
-    ...loose.map(g => ({ key: g.key, rank: RANK[g.severity], at: g.since, node: <GroupRow key={g.key} group={g} canAck={canAck} /> })),
+    ...listed.map(p => ({ key: `p-${p.id}`, rank: RANK[p.severity], at: p.opened_at ?? p.last_seen, node: <ProblemRow key={`p-${p.id}`} problem={p} related={relatedTo.get(p.id) ?? []} canAck={canAck} /> })),
+    ...listedLoose.map(g => ({ key: g.key, rank: RANK[g.severity], at: g.since, node: <GroupRow key={g.key} group={g} canAck={canAck} /> })),
   ].sort((a, b) => a.rank - b.rank || b.at.localeCompare(a.at))
   const shown = limit ? items.slice(0, limit) : items
   return <ul className="attention-list">{shown.map(item => item.node)}</ul>

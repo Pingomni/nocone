@@ -2009,3 +2009,6 @@ dialog.device-picker::backdrop{background:rgba(15,20,26,.45)}
 .device-pick-name{font-weight:550}
 .device-picker-foot{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--grid)}
 @media (max-width:560px){.device-pick{grid-template-columns:auto minmax(0,1fr)}.device-pick>span:nth-child(n+3){display:none}}
+.widget-more{display:flex;align-items:center;gap:12px}
+.attention-handled{font-size:13px;color:var(--ink2)}
+.attention-handled:hover{color:var(--accent)}
