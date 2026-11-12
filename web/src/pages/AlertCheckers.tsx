@@ -1,12 +1,12 @@
 import { PolicySelect } from '../components/Escalation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, BatteryCharging, CircleCheck, Copy, Cpu, Database, Gauge, GitBranch, HardDrive, Layers, Link2, MemoryStick, Plus, Printer, Radio, RadioTower, Route, Server, Shuffle, ShieldCheck, Thermometer, Timer, Trash2, Waypoints, Zap, type LucideIcon, EthernetPort, Network } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Activity, BatteryCharging, CircleCheck, Copy, Cpu, Database, Gauge, GitBranch, HardDrive, Layers, Link2, ListChecks, MemoryStick, Plus, Printer, Radio, RadioTower, Route, Server, Shuffle, ShieldCheck, Thermometer, Timer, Trash2, Waypoints, Zap, type LucideIcon, EthernetPort, Network } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { agoShort, count } from '../lib/format'
-import type { AlertRule, Channel, CheckerCatalog, CheckerCondition, CheckerEntry, CheckerMetric, CheckerRuleset, CheckerTest } from '../lib/types'
+import type { Device, AlertRule, Channel, CheckerCatalog, CheckerCondition, CheckerEntry, CheckerMetric, CheckerRuleset, CheckerTest } from '../lib/types'
 import { AlertTabs } from './Alerts'
 import { Drawer } from '../components/Drawer'
 
@@ -99,6 +99,75 @@ function MetricTable({ metrics, onPick }: { metrics: CheckerMetric[]; onPick: (m
   )
 }
 
+const deviceName = (d: Device) => d.display_name || d.sys_name || d.host
+
+// Picks devices from the list rather than typing their names. What is chosen becomes an
+// "in list" rule, which is what typing the names with commas would have made.
+function DevicePicker({ value, onChoose }: { value: string; onChoose: (names: string[]) => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const devices = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: open })
+  useEffect(() => {
+    if (!open) return
+    setChosen(new Set(value.split(',').map(v => v.trim().toLowerCase()).filter(Boolean)))
+    setSearch('')
+    ref.current?.showModal()
+  }, [open, value])
+  const all = useMemo(() => [...(devices.data ?? [])].sort((a, b) => deviceName(a).localeCompare(deviceName(b))), [devices.data])
+  const needle = search.trim().toLowerCase()
+  const shown = all.filter(d => !needle || `${deviceName(d)} ${d.host} ${d.sys_location ?? ''} ${d.vendor ?? ''}`.toLowerCase().includes(needle))
+  const toggle = (name: string, on: boolean) => setChosen(prev => {
+    const next = new Set(prev)
+    if (on) next.add(name.toLowerCase())
+    else next.delete(name.toLowerCase())
+    return next
+  })
+  const picked = all.filter(d => chosen.has(deviceName(d).toLowerCase()))
+  const close = () => { ref.current?.close(); setOpen(false) }
+  return (
+    <>
+      <button type="button" className="btn small" onClick={() => setOpen(true)}><ListChecks size={14} aria-hidden="true" /> Choose devices</button>
+      {open && (
+        <dialog ref={ref} className="device-picker" onCancel={close} onClose={() => setOpen(false)} aria-label="Choose devices">
+          <div className="device-picker-head">
+            <h2>Choose devices</h2>
+            <input className="input" type="search" autoFocus placeholder="Search by name, address, location or vendor" value={search} onChange={e => setSearch(e.target.value)} />
+            <div className="device-picker-tools">
+              <span className="dim">{picked.length} chosen of {all.length}</span>
+              <button type="button" className="link" disabled={shown.length === 0} onClick={() => setChosen(prev => new Set([...prev, ...shown.filter(d => !deviceName(d).includes(',')).map(d => deviceName(d).toLowerCase())]))}>Tick all shown</button>
+              <button type="button" className="link" disabled={chosen.size === 0} onClick={() => setChosen(new Set())}>Clear</button>
+            </div>
+          </div>
+          <div className="device-picker-list">
+            {devices.isPending && <p className="dim" role="status">Loading devices…</p>}
+            {devices.isError && <p className="flash" role="alert">Couldn't load the devices.</p>}
+            {devices.data && shown.length === 0 && <p className="dim">No device matches "{search}".</p>}
+            {shown.map(d => {
+              const name = deviceName(d)
+              // Names are kept as a comma-separated list, so one with a comma can't be in it.
+              const unusable = name.includes(',')
+              return (
+                <label key={d.id} className="device-pick" title={unusable ? "A name with a comma can't be chosen here. Use a \"matches\" rule for it." : undefined}>
+                  <input type="checkbox" disabled={unusable} checked={chosen.has(name.toLowerCase())} onChange={e => toggle(name, e.target.checked)} />
+                  <span className="device-pick-name">{name}</span>
+                  <span className="dim mono">{d.host}</span>
+                  <span className="dim">{d.sys_location || d.vendor || ''}</span>
+                </label>
+              )
+            })}
+          </div>
+          <div className="device-picker-foot">
+            <button type="button" className="btn primary" disabled={picked.length === 0} onClick={() => { onChoose(picked.map(deviceName)); close() }}>{picked.length === 1 ? 'Use 1 device' : `Use ${picked.length} devices`}</button>
+            <button type="button" className="btn" onClick={close}>Cancel</button>
+          </div>
+        </dialog>
+      )}
+    </>
+  )
+}
+
 function RulesetEditor({ node, onChange, onRemove, entityLabel, entityMetrics, deviceFields, allowAttrs, depth }: {
   node: CheckerRuleset
   onChange: (next: CheckerRuleset) => void
@@ -152,6 +221,8 @@ function RulesetEditor({ node, onChange, onRemove, entityLabel, entityMetrics, d
               {OPS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
             {!noValue && <input className="input" aria-label="Rule value" spellCheck={false} value={rule.value ?? ''} onChange={e => setRule(i, { ...rule, value: e.target.value })} />}
+            {rule.scope === 'device' && rule.metric === 'name' && <DevicePicker value={rule.op === 'in' || rule.op === 'notin' || rule.op === 'eq' || rule.op === 'ne' ? rule.value ?? '' : ''}
+              onChoose={names => setRule(i, { ...rule, op: rule.op === 'notin' || rule.op === 'ne' ? 'notin' : 'in', value: names.join(', ') })} />}
             <button type="button" className="btn small danger" aria-label="Delete this rule" onClick={() => removeRule(i)}><Trash2 size={14} aria-hidden="true" /></button>
           </div>
         )
