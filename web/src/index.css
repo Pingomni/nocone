@@ -2105,3 +2105,5 @@ dialog.device-picker::backdrop{background:rgba(15,20,26,.45)}
 .health-matrix th,.health-matrix td{padding-left:6px}
 .health-matrix .health-value{padding:2px 6px;min-width:40px}
 .health-matrix .health-port{max-width:118px}
+a.health-row,a.health-use{text-decoration:none;color:inherit}
+.health-panel .health-row:focus-visible,.health-panel .health-use:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

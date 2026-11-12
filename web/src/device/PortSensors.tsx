@@ -1,11 +1,9 @@
-import { History } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { historyPath } from '../charts/history'
 import { Status } from '../components/ui'
 import type { Entity } from '../lib/types'
 import { valueText } from './health'
 import { PeriodRow } from './PeriodGraphs'
 import { EVENT_STATUS } from './ReadingLimits'
+import { ReadingHistory } from './readingHistory'
 
 // What a port's sensors measure, by the unit they report in. Readings that share a unit are drawn
 // on one graph, so a transceiver's receive and transmit power can be compared at a glance.
@@ -20,13 +18,7 @@ function limitText(limits: Entity['limits'], unit: string) {
 }
 
 /** The link to one sensor's own page of history. */
-export function SensorHistory({ deviceId, sensor }: { deviceId: string; sensor: Entity }) {
-  return (
-    <Link className="chart-history" to={historyPath(sensor.name, { src: sourceOf(deviceId, [sensor.id]), unit: 'value', suffix: sensor.unit, fit: sensor.unit !== '%' })} title="Open with its whole history">
-      <History size={13} aria-hidden="true" /> History
-    </Link>
-  )
-}
+export const SensorHistory = ({ deviceId, sensor }: { deviceId: string; sensor: Entity }) => <ReadingHistory deviceId={deviceId} reading={sensor} />
 
 // A port's sensors: how each stands now, then graphs over four periods, with their history.
 export function PortSensors({ deviceId, sensors, portName = '' }: { deviceId: string; sensors: Entity[]; portName?: string }) {

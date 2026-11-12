@@ -4,6 +4,7 @@ import type { Entity } from '../lib/types'
 import { healthGroups, statusItems, valueText, type HealthGroup } from './health'
 import { PeriodRow } from './PeriodGraphs'
 import { EVENT_STATUS } from './ReadingLimits'
+import { ReadingHistory } from './readingHistory'
 import { Subnav, useSubsection } from './Subnav'
 
 // More lines than this on one graph can't be told apart.
@@ -29,20 +30,21 @@ function StatusTable({ items }: { items: Entity[] }) {
   )
 }
 
-function ValueTable({ group }: { group: HealthGroup }) {
+function ValueTable({ deviceId, group }: { deviceId: string; group: HealthGroup }) {
   const asPercent = group.unit === '%'
   return (
     <section className="period-row">
       <h2>All {group.label.toLowerCase()} <small>{group.items.length}</small></h2>
       <div className="tbl">
         <table>
-          <thead><tr><th>Name</th><th className="num">Now</th>{asPercent && <th />}</tr></thead>
+          <thead><tr><th>Name</th><th className="num">Now</th>{asPercent && <th />}<th><span className="sr-only">History</span></th></tr></thead>
           <tbody>
             {group.items.map(e => (
               <tr key={e.id}>
                 <td>{e.name}</td>
                 <td className="num nw">{valueText(e.value ?? 0, e.unit)}</td>
                 {asPercent && <td style={{ width: 200 }}><Meter percent={e.value ?? 0} /></td>}
+                <td className="num"><ReadingHistory deviceId={deviceId} reading={e} /></td>
               </tr>
             ))}
           </tbody>
@@ -80,14 +82,14 @@ function limitText(limits: Entity['limits'], unit: string) {
 }
 
 // Every sensor with what applies to it, worst first.
-function SensorTable({ sensors }: { sensors: Entity[] }) {
+function SensorTable({ deviceId, sensors }: { deviceId: string; sensors: Entity[] }) {
   const rank: Record<string, number> = { alert: 0, warning: 1, ok: 2, ignore: 3 }
   const list = [...sensors].sort((a, b) => (rank[a.event] ?? 9) - (rank[b.event] ?? 9) || a.class.localeCompare(b.class) || a.name.localeCompare(b.name))
   return (
     <section className="period-row">
       <h2>Sensors <small>{list.length}</small></h2>
       <div className="tbl"><table>
-        <thead><tr><th>Description</th><th>Class</th><th>Limits <small className="dim">low / warn / warn / high</small></th><th className="num">Changed</th><th>Status</th><th className="num">Value</th></tr></thead>
+        <thead><tr><th>Description</th><th>Class</th><th>Limits <small className="dim">low / warn / warn / high</small></th><th className="num">Changed</th><th>Status</th><th className="num">Value</th><th><span className="sr-only">History</span></th></tr></thead>
         <tbody>
           {list.map(e => {
             const status = EVENT_STATUS[e.event]
@@ -99,6 +101,7 @@ function SensorTable({ sensors }: { sensors: Entity[] }) {
                 <td className="num nw">{e.event_changed_at ? agoShort(e.event_changed_at) : '–'}</td>
                 <td>{status && <Status kind={status.kind}>{status.label}</Status>}</td>
                 <td className="num nw">{valueText(e.value ?? 0, e.unit)}</td>
+                <td className="num"><ReadingHistory deviceId={deviceId} reading={e} /></td>
               </tr>
             )
           })}
@@ -134,8 +137,8 @@ export function HealthTab({ deviceId, entities }: { deviceId: string; entities: 
       {group && group.key !== 'processors' && group.items.slice(0, MAX_ROWS).map(e => (
         <PeriodRow key={e.id} title={e.name} path={`/devices/${deviceId}/metrics?kind=entities&ids=${e.id}`} fmt={v => valueText(v, e.unit)} unit="value" suffix={e.unit} yMax={e.unit === '%' ? 100 : undefined} fit={e.unit !== '%'} />
       ))}
-      {group && (group.key === 'processors' || group.items.length > MAX_ROWS) && <ValueTable group={group} />}
-      {active === 'sensors' && <SensorTable sensors={sensors} />}
+      {group && (group.key === 'processors' || group.items.length > MAX_ROWS) && <ValueTable deviceId={deviceId} group={group} />}
+      {active === 'sensors' && <SensorTable deviceId={deviceId} sensors={sensors} />}
       {active === 'status' && <section className="period-row"><h2>Status</h2><StatusTable items={statuses} /></section>}
     </>
   )

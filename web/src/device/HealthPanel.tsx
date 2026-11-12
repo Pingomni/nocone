@@ -5,7 +5,9 @@ import { Sparkline } from '../charts/Sparkline'
 import { Status } from '../components/ui'
 import { api } from '../lib/api'
 import type { Entity, Port, RangeResult } from '../lib/types'
+import { historyPath } from '../charts/history'
 import { healthGroups, valueText } from './health'
+import { readingHistoryPath } from './readingHistory'
 
 // Past this many readings the little graphs are left out, so a chassis with hundreds of sensors
 // still opens at once. The values are all shown either way.
@@ -56,15 +58,19 @@ function useGraphs(deviceId: string, ids: string[]): Map<string, RangeResult> {
   return out
 }
 
-function Row({ entity, name, graph, spark, onOpen }: { entity: Entity; name?: string; graph: RangeResult | undefined; spark: boolean; onOpen: () => void }) {
+// One reading: its name, its last day and its value. It opens the reading's whole history, or the
+// Health tab for something that only has a state and so nothing to draw.
+function Row({ deviceId, entity, name, graph, spark, onOpen }: { deviceId: string; entity: Entity; name?: string; graph: RangeResult | undefined; spark: boolean; onOpen: () => void }) {
   const label = name ?? entity.name
-  return (
-    <button type="button" className="health-row" onClick={onOpen} title={entity.name}>
+  const inner = (
+    <>
       <span className="health-name">{label}</span>
       {spark ? <Sparkline data={graph} label={`${entity.name}, last 24 hours`} /> : <span />}
       <span className={`health-value ${level(entity)}`}>{entity.value == null ? entity.state_text || '–' : format(entity.value, entity.unit)}</span>
-    </button>
+    </>
   )
+  if (entity.value == null) return <button type="button" className="health-row" onClick={onOpen} title={entity.name}>{inner}</button>
+  return <Link className="health-row" to={readingHistoryPath(deviceId, entity)} title={`${entity.name}: open its history`}>{inner}</Link>
 }
 
 // What a transceiver's readings are called once the port they belong to is said above them.
@@ -141,26 +147,26 @@ function PortSensors({ deviceId, sensors, ports, graphs, sparks, onOpenHealth }:
       ) : groups.map(g => (
         <div className="health-port-group" key={g.port}>
           <h4><PortName port={g.port} /></h4>
-          {g.rows.map(({ sensor, name }) => <Row key={sensor.id} entity={sensor} name={name} graph={graphs.get(sensor.id)} spark={sparks && sensor.value != null} onOpen={onOpenHealth} />)}
+          {g.rows.map(({ sensor, name }) => <Row key={sensor.id} deviceId={deviceId} entity={sensor} name={name} graph={graphs.get(sensor.id)} spark={sparks && sensor.value != null} onOpen={onOpenHealth} />)}
         </div>
       ))}
     </div>
   )
 }
 
-function UseRow({ deviceId, entity, onOpen }: { deviceId: string; entity: Entity; onOpen: () => void }) {
+function UseRow({ deviceId, entity }: { deviceId: string; entity: Entity }) {
   const graph = useGraph(deviceId, entity.id, true)
   const percent = Math.max(0, Math.min(100, entity.value ?? 0))
   const tone = percent >= 90 ? 'critical' : percent >= 75 ? 'warning' : 'good'
   const total = Number(entity.attrs?.total)
   return (
-    <button type="button" className="health-use" onClick={onOpen}>
+    <Link className="health-use" to={readingHistoryPath(deviceId, entity)} title={`${entity.name}: open its history`}>
       <span className="health-use-head"><span className="health-name">{entity.name}</span><span className="health-figure">{format(percent, '%')}{total > 0 && <small> of {sizeOf(total)}</small>}</span></span>
       <span className="health-use-body">
         <span className="use-bar" role="img" aria-label={`${Math.round(percent)}% used`}><i className={tone} style={{ width: `${percent}%` }} /></span>
         <Sparkline data={graph.data} label={`${entity.name}, last 24 hours`} />
       </span>
-    </button>
+    </Link>
   )
 }
 
@@ -199,24 +205,25 @@ export function HealthPanel({ deviceId, entities, ports = [], cpu, onOpenHealth 
       <h2 className="panel-title">Health{problems > 0 ? <Status kind="critical">{problems === 1 ? '1 needs attention' : `${problems} need attention`}</Status> : <Status kind="good">All good</Status>}</h2>
       {average != null && (
         <div className="health-group">
-          <h3>Processors <span className="dim">{processors.length}</span></h3>
-          <button type="button" className="health-use" onClick={onOpenHealth}>
+          <h3>Processors <span className="dim">{processors.length}</span>{processors.length > 4 && <button type="button" className="health-toggle" onClick={onOpenHealth}>Each processor</button>}</h3>
+          <Link className="health-use" to={historyPath('Processors', { src: `/devices/${deviceId}/metrics?kind=cpu`, unit: 'percent', area: true, yMax: 100 })} title="Processor use: open its history">
             <span className="health-use-head"><span className="health-name">Average</span><span className="health-figure">{format(average, '%')}<small> busiest {Math.round(busiest ?? 0)}%</small></span></span>
             <span className="health-use-body">
               <span className="use-bar" role="img" aria-label={`${Math.round(average)}% used`}><i className={average >= 90 ? 'critical' : average >= 75 ? 'warning' : 'good'} style={{ width: `${Math.min(100, average)}%` }} /></span>
               <Sparkline data={cpu} label="Average processor use, last 24 hours" />
             </span>
-          </button>
+          </Link>
+          {processors.length > 1 && processors.length <= 4 && processors.map(e => <Row key={e.id} deviceId={deviceId} entity={e} graph={undefined} spark={false} onOpen={onOpenHealth} />)}
         </div>
       )}
-      {memory.length > 0 && <div className="health-group"><h3>Memory</h3>{memory.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} onOpen={onOpenHealth} />)}</div>}
-      {storage.length > 0 && <div className="health-group"><h3>Storage</h3>{storage.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} onOpen={onOpenHealth} />)}</div>}
-      {others.length > 0 && <div className="health-group"><h3>Status</h3>{others.map(e => <Row key={e.id} entity={e} graph={undefined} spark={false} onOpen={onOpenHealth} />)}</div>}
+      {memory.length > 0 && <div className="health-group"><h3>Memory</h3>{memory.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} />)}</div>}
+      {storage.length > 0 && <div className="health-group"><h3>Storage</h3>{storage.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} />)}</div>}
+      {others.length > 0 && <div className="health-group"><h3>Status</h3>{others.map(e => <Row key={e.id} deviceId={deviceId} entity={e} graph={undefined} spark={false} onOpen={onOpenHealth} />)}</div>}
       {onPorts.length > 0 && <PortSensors deviceId={deviceId} sensors={onPorts} ports={ports} graphs={graphs} sparks={sparks} onOpenHealth={onOpenHealth} />}
       {groups.map(({ label: name, items }) => (
         <div className="health-group" key={name}>
           <h3>{name} <span className="dim">{items.length}</span></h3>
-          {items.map(e => <Row key={e.id} entity={e} graph={graphs.get(e.id)} spark={sparks && e.value != null} onOpen={onOpenHealth} />)}
+          {items.map(e => <Row key={e.id} deviceId={deviceId} entity={e} graph={graphs.get(e.id)} spark={sparks && e.value != null} onOpen={onOpenHealth} />)}
         </div>
       ))}
     </section>
