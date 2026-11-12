@@ -40,13 +40,16 @@ function savedPositions(): Record<string, { x: number; y: number }> {
   }
 }
 
-const GAP = 180
 const ROW = 150
-const WIDEST = 8
 
 // Linked devices are laid out as a tree from the best-connected one, so the same network always
 // draws the same way. Devices with no links sit in rows underneath instead of drifting about.
-function arrange(cy: cytoscape.Core) {
+function arrange(cy: cytoscape.Core, width: number) {
+  // A narrow screen gets fewer devices to a row, closer together, so their names stay readable
+  // instead of the whole map shrinking to fit.
+  const narrow = width < 560
+  const GAP = narrow ? 128 : 180
+  const WIDEST = narrow ? Math.max(2, Math.floor(width / GAP)) : 8
   // The root is the monitored device with the most monitored neighbours: the core, not the access router with the most customers.
   const weight = (n: cytoscape.NodeSingular) => (n.data('external') ? 0 : 1000 + 10 * n.neighborhood('node[!external]').length) + n.degree(false)
   const byName = (x: cytoscape.NodeSingular, y: cytoscape.NodeSingular) => Number(x.data('external')) - Number(y.data('external')) || String(x.data('name')).localeCompare(String(y.data('name')))
@@ -75,11 +78,14 @@ function arrange(cy: cytoscape.Core) {
       level = next
     }
     const width = Math.max(...rows.map(r => r.length)) * GAP
-    rows.forEach((row, r) => row.forEach((n, i) => n.position({ x: across + width / 2 + (i - (row.length - 1) / 2) * GAP, y: r * ROW })))
-    across += width + GAP / 2
-    bottom = Math.max(bottom, (rows.length - 1) * ROW)
+    // Side by side where there is room; one under another on a narrow screen.
+    const top = narrow ? bottom + ROW : 0
+    const left = narrow ? 0 : across
+    rows.forEach((row, r) => row.forEach((n, i) => n.position({ x: left + width / 2 + (i - (row.length - 1) / 2) * GAP, y: top + r * ROW })))
+    across = narrow ? Math.max(across, width) : across + width + GAP / 2
+    bottom = Math.max(bottom, top + (rows.length - 1) * ROW)
   }
-  const columns = Math.min(WIDEST, Math.max(4, Math.round(across / GAP)))
+  const columns = Math.min(WIDEST, Math.max(narrow ? 2 : 4, Math.round(across / GAP)))
   const alone = lone.toArray() as cytoscape.NodeSingular[]
   alone.sort(byName).forEach((n, i) => {
     n.position({ x: GAP / 2 + (i % columns) * GAP, y: bottom + ROW + Math.floor(i / columns) * 100 })
@@ -132,13 +138,23 @@ export function MapView({ embedded }: { embedded?: boolean }) {
       maxZoom: 1.15, // a few devices shouldn't fill the screen
       minZoom: 0.2,
     })
-    arrange(instance)
+    arrange(instance, host.current.clientWidth)
     const saved = savedPositions()
     instance.nodes().forEach(n => {
       const at = saved[n.id()]
       if (at) n.position(at)
     })
-    instance.fit(undefined, 50)
+    const wide = host.current.clientWidth
+    const box = instance.elements().boundingBox({})
+    if (wide < 560 && box.w > 0 && !Object.keys(saved).length) {
+      // On a narrow screen the map is as wide as the screen and runs downwards, to be dragged
+      // through, rather than shrunk until its names can't be read.
+      const zoom = Math.min(1.1, (wide - 28) / box.w)
+      instance.zoom(zoom)
+      instance.pan({ x: (wide - box.w * zoom) / 2 - box.x1 * zoom, y: 18 - box.y1 * zoom })
+    } else {
+      instance.fit(undefined, 50)
+    }
     instance.on('tap', 'node', e => {
       if (!e.target.data('external')) navigate(`/devices/${e.target.id()}`)
     })

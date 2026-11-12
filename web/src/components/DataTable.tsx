@@ -136,7 +136,7 @@ export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, em
         <button type="button" className="btn small" onClick={exportCsv}><Download size={13} aria-hidden="true" /> CSV</button>
       </div>
       {matching.length === 0 ? <p className="dim data-empty">{query ? 'Nothing matches that search.' : empty}</p> : (
-        <div className="tbl"><table>
+        <div className="tbl stack"><table>
           <thead><tr>{shownColumns.map(c => {
             const sorted = sortKey === c.key
             return (
@@ -151,7 +151,7 @@ export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, em
               return (
                 <Fragment key={rowKey(row)}>
                   <tr className={rowClass?.(row)}>
-                    {shownColumns.map(c => <td key={c.key} className={`${c.num ? 'num ' : ''}${c.nowrap ? 'nw ' : ''}${c.className ?? ''}`}>{c.render ? c.render(row) : (c.value?.(row) ?? <span className="dim">–</span>)}</td>)}
+                    {shownColumns.map(c => <td key={c.key} data-label={c.label || undefined} className={`${c.num ? 'num ' : ''}${c.nowrap ? 'nw ' : ''}${c.className ?? ''}`}>{c.render ? c.render(row) : (c.value?.(row) ?? <span className="dim">–</span>)}</td>)}
                   </tr>
                   {extra && <tr className="ipam-lookup-row"><td colSpan={shownColumns.length}>{extra}</td></tr>}
                 </Fragment>

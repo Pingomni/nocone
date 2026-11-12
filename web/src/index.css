@@ -2107,3 +2107,127 @@ dialog.device-picker::backdrop{background:rgba(15,20,26,.45)}
 .health-matrix .health-port{max-width:118px}
 a.health-row,a.health-use{text-decoration:none;color:inherit}
 .health-panel .health-row:focus-visible,.health-panel .health-use:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* ───────── Phones and foldables ─────────
+   Three widths: a phone (up to 700px) with a bar of tabs under the thumb; a foldable opened out or
+   a small tablet (701 to 1100px) with the menu as a rail of icons; and everything wider, unchanged. */
+.tabbar,.top-find{display:none}
+.port-name{overflow-wrap:normal;white-space:nowrap}
+
+/* The search box is in the bar wherever there is room for it. */
+@media (min-width:701px){
+  .top form[role=search].top-search{display:block;order:0;flex:1 1 220px;width:auto;max-width:440px;margin:0 auto}
+  .top{flex-wrap:nowrap;height:48px;padding:0 16px 0 8px}
+}
+
+/* Foldable opened out, small tablet: a rail of icons that opens over the page. */
+@media (min-width:701px) and (max-width:1100px){
+  .app-frame{display:grid;grid-template-columns:50px minmax(0,1fr)}
+  .app-main{grid-column:2}
+  .side{position:sticky;top:48px;left:auto;z-index:20;width:50px;max-width:none;height:calc(100dvh - 48px);transform:none;box-shadow:none;transition:none}
+  .side.tight{width:50px}
+  .side.tight .side-head,.side.tight .side-link{justify-content:center;padding:0}
+  .side.tight .side-text,.side.tight .chev,.side.tight .side-sub{display:none}
+  .side.open{position:fixed;top:0;left:0;z-index:40;width:280px;height:100dvh;box-shadow:var(--shadow)}
+  .side.open + .side-scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(7,16,31,.45);border:0}
+  main{padding:18px 20px 32px}
+  .crumbs{padding:0 20px;min-height:36px}
+  .slist{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto auto}
+  .slist-row{grid-template-columns:subgrid}
+}
+
+@media (max-width:700px){
+  /* The bar: brand, then search and the account. The menu moves to the tabs below. */
+  .top{flex-wrap:nowrap;height:48px;min-height:48px;padding:0 6px 0 12px;gap:6px}
+  .top .top-toggle{display:none}
+  .top .brand{margin-right:auto}
+  .top-find{display:inline-grid;place-items:center;width:40px;height:40px;border:0;border-radius:8px;background:none;color:var(--ink2);cursor:pointer}
+  .top-find:active{background:var(--nav-hover)}
+
+  /* Tabs under the thumb. */
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0 4px env(safe-area-inset-bottom);background:var(--nav);border-top:1px solid var(--grid)}
+  .tabbar a,.tabbar button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:56px;padding:0;border:0;background:none;color:var(--ink2);font:inherit;font-size:10.5px;font-weight:500;letter-spacing:.01em;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .tabbar a.active{color:var(--accent);font-weight:650}
+  .tabbar a.active::before{content:"";position:absolute;top:0;left:50%;width:28px;height:3px;margin-left:-14px;border-radius:0 0 3px 3px;background:var(--accent)}
+  .tabbar-icon{position:relative;display:inline-flex}
+  .tabbar .badge{position:absolute;top:-6px;left:12px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;font-size:10px;line-height:16px;font-weight:700}
+  main{padding:14px 14px calc(76px + env(safe-area-inset-bottom))}
+  .side{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+
+  /* Headings: smaller, and their buttons sized for a row of three. */
+  .head,.page-head{gap:8px;margin-bottom:12px}
+  .head h1,.page-head h1{font-size:21px;flex-basis:100%}
+  .head .sub{font-size:13px;line-height:1.4}
+  .head .btn,.head select.btn,.page-head .btn{padding:7px 11px;font-size:13px}
+  .page-head{flex-direction:column;align-items:stretch}
+  .page-head .actions{flex-wrap:wrap}
+  .crumbs{padding:0 14px;min-height:34px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+  .crumbs ol{flex-wrap:nowrap}
+
+  /* Rows of tabs stay on one line and scroll, fading where there is more. */
+  .tabs,.subtabs,.device-subnav,.alert-tabs,.search-jump{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);padding-right:22px}
+  .tabs::-webkit-scrollbar,.subtabs::-webkit-scrollbar,.device-subnav::-webkit-scrollbar,.crumbs::-webkit-scrollbar{display:none}
+  .tabs>*,.subtabs>*,.device-subnav>*,.alert-tabs>*,.search-jump>*{flex:none;white-space:nowrap}
+  .segmented{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .segmented button{flex:none;white-space:nowrap}
+
+  /* Cards and panels use the width. */
+  .card,.panel,.period-row{padding:12px 12px;border-radius:10px}
+  .data-tools{gap:6px}
+  .data-search{flex:1 1 100%}
+  .data-search .input{width:100%;max-width:none}
+  .data-spacer{display:none}
+
+  /* A table of many columns becomes a list: the first column is the heading of each entry, and
+     the rest are named values underneath, two to a line. */
+  .tbl.stack{overflow:visible}
+  .tbl.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .tbl.stack table,.tbl.stack tbody{display:block}
+  .tbl.stack tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3px 16px;padding:11px 0;border-bottom:1px solid var(--grid)}
+  .tbl.stack tr:last-child{border-bottom:0}
+  .tbl.stack tbody tr:hover td{background:none}
+  .tbl.stack td{display:block;min-width:0;padding:0;border:0;text-align:right;font-size:13px;overflow:hidden}
+  .tbl.stack td::before{content:attr(data-label);float:left;margin-right:10px;color:var(--muted);font-size:12px;font-weight:400;line-height:1.6}
+  .tbl.stack td:first-child{grid-column:1 / -1;font-size:15px;font-weight:620;text-align:left;margin-bottom:2px}
+  .tbl.stack td:first-child::before,.tbl.stack td:not([data-label])::before{display:none}
+  .tbl.stack td>*{overflow-wrap:anywhere}
+  .tbl.stack td .sev,.tbl.stack td .meter{display:inline-flex}
+  .tbl.stack td .meter{width:90px;vertical-align:middle}
+  .tbl.stack td.num{font-variant-numeric:tabular-nums}
+  .tbl.stack tr.ipam-lookup-row{display:block}
+  .tbl.stack tr.ipam-lookup-row td{display:block;text-align:left}
+
+  /* Other tables scroll sideways, with a shadow at the edge that still has more. */
+  .tbl:not(.stack){background:linear-gradient(90deg,var(--surface) 30%,transparent) left / 28px 100% no-repeat local,linear-gradient(270deg,var(--surface) 30%,transparent) right / 28px 100% no-repeat local,linear-gradient(90deg,rgba(0,0,0,.16),transparent) left / 12px 100% no-repeat scroll,linear-gradient(270deg,rgba(0,0,0,.16),transparent) right / 12px 100% no-repeat scroll}
+  .tbl:not(.stack) th,.tbl:not(.stack) td{background:none}
+  .tbl:not(.stack) td{white-space:nowrap}
+
+
+  /* Drawers take the whole screen. */
+  .health-panel .health-row{grid-template-columns:minmax(0,1fr) 72px 84px}
+  .usage-banner{padding:10px 12px;font-size:13px}
+}
+
+/* A finger needs more to aim at than a pointer. */
+@media (pointer:coarse){
+  .btn{min-height:38px}
+  .btn.small{min-height:32px;padding:5px 10px}
+  .tabs a,.tabs button,.subtabs button,.device-subnav button{min-height:40px}
+  .side-head,.side-link{min-height:40px}
+  .side-sub a{min-height:36px;display:flex;align-items:center}
+}
+
+/* Installed as an app, the page runs under the status bar and the home indicator. */
+@media (display-mode:standalone){
+  .top{padding-top:env(safe-area-inset-top);height:calc(48px + env(safe-area-inset-top))}
+}
+@media (display-mode:standalone) and (max-width:700px){
+  .crumbs,main{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+}
+@media print{.tabbar{display:none}}
+
+/* One value to a line on the narrowest screens, such as a folded phone's cover. */
+@media (max-width:430px){.tbl.stack tr{grid-template-columns:minmax(0,1fr)}}
+/* An iPhone zooms the page when a box with small type is tapped. Larger type there stops it. */
+@supports (-webkit-touch-callout:none){@media (max-width:700px){.input,.search,select.btn,textarea.input{font-size:16px}}}
+.side.tight .side-version{display:none}

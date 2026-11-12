@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, MonitorDown, Moon, Network, Receipt, Route, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, MonitorDown, Moon, Network, Receipt, Route, ScrollText, Search as SearchIcon, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useInstall } from '../lib/install'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -15,6 +15,19 @@ import { SETTINGS_PERMISSIONS } from '../lib/permissions'
 import { brandName } from '../lib/brand'
 
 const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
+
+// Whether the window is in a width range now, and as it changes: a phone turned, a foldable opened.
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const list = window.matchMedia(query)
+    const changed = () => setMatches(list.matches)
+    changed()
+    list.addEventListener('change', changed)
+    return () => list.removeEventListener('change', changed)
+  }, [query])
+  return matches
+}
 
 function SearchBox() {
   const navigate = useNavigate()
@@ -209,12 +222,17 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     ...(profile.billing ? [{ to: '/bills', label: 'Traffic accounting', icon: Receipt }] : []),
     { to: '/devices/custom-oids', label: 'Custom OIDs', icon: Binary },
   ]
+  // A phone has a bar of tabs along the bottom, and the menu is a drawer. A foldable opened out, or
+  // a small tablet, keeps the menu as a rail of icons that opens as a drawer over the page.
+  const phone = useMedia('(max-width:700px)')
+  const rail = useMedia('(min-width:701px) and (max-width:1100px)')
+  const sideTight = rail ? !drawer : tight && !phone
   const toggleSide = () => {
-    if (window.matchMedia('(max-width:900px)').matches) { setDrawer(!drawer); return }
+    if (phone || rail) { setDrawer(!drawer); return }
     setTight(!tight)
     remember('nocone-side-tight', tight ? '0' : '1')
   }
-  const openSide = () => { setTight(false); remember('nocone-side-tight', '0') }
+  const openSide = () => { if (rail) { setDrawer(true); return } setTight(false); remember('nocone-side-tight', '0') }
   const ipamItems: MenuItem[] = [
     { to: '/ipam', label: 'Subnets', icon: Binary, end: true }, { to: '/ipam/subnets', label: '', icon: Binary },
     { to: '/ipam/clients', label: profile.plural, icon: Binary }, { to: '/ipam/services', label: 'Services', icon: Binary }, { to: '/ipam/vlans', label: 'VLANs', icon: Binary }, { to: '/ipam/vrfs', label: 'VRFs', icon: Binary },
@@ -223,9 +241,10 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   return (
     <>
       <header className="top">
-        <button type="button" className="top-toggle" aria-label={tight ? 'Expand the menu' : 'Collapse the menu'} aria-expanded={drawer || !tight} onClick={toggleSide}><MenuIcon size={18} aria-hidden="true" /></button>
+        <button type="button" className="top-toggle" aria-label={sideTight ? 'Expand the menu' : 'Collapse the menu'} aria-expanded={drawer || !sideTight} onClick={toggleSide}><MenuIcon size={18} aria-hidden="true" /></button>
         <NavLink className="brand" to="/" aria-label={`${brandName()} home`}><BrandIcon /><Wordmark /></NavLink>
         <SearchBox />
+        <button type="button" className="top-find" aria-label="Search" onClick={() => window.dispatchEvent(new Event('nocone:palette'))}><SearchIcon size={18} aria-hidden="true" /></button>
         {away && <span className="tenant-chip" title={`You're working in ${user.organization}, not your own tenant`}><Building2 size={14} aria-hidden="true" />{user.organization} ({ROLE_NAME[user.role].toLowerCase()})</span>}
         <Menu align="right" label={<><CircleUser size={18} aria-hidden="true" /><span className="user-name">{user.display_name || user.username}</span></>}>
           <div className="menu-note">
@@ -260,19 +279,19 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
       ]} />
       <Toaster />
       <div className="app-frame">
-        <nav className={`side${tight ? ' tight' : ''}${drawer ? ' open' : ''}`} aria-label="Main">
-          <SideGroup label="Overview" icon={LayoutDashboard} tight={tight} onOpenMenu={openSide} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
-          <SideGroup label="Devices" icon={Server} tight={tight} onOpenMenu={openSide} items={deviceItems} />
-          <SideGroup label="Alerts" icon={Bell} tight={tight} onOpenMenu={openSide} badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
+        <nav className={`side${sideTight ? ' tight' : ''}${drawer ? ' open' : ''}`} aria-label="Main">
+          <SideGroup label="Overview" icon={LayoutDashboard} tight={sideTight} onOpenMenu={openSide} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
+          <SideGroup label="Devices" icon={Server} tight={sideTight} onOpenMenu={openSide} items={deviceItems} />
+          <SideGroup label="Alerts" icon={Bell} tight={sideTight} onOpenMenu={openSide} badge={firing > 0 ? <span className="badge" aria-label={`${firing} active`}>{firing}</span> : undefined}
             items={[{ to: '/alerts', label: 'What needs attention', icon: BellRing, end: true }, { to: '/alerts/rules', label: 'Alert rules', icon: ListChecks }, { to: '/ddos', label: 'DDoS attacks', icon: ListChecks }, { to: '/maintenance', label: 'Maintenance', icon: Wrench }, { to: '/logs', label: 'Logs', icon: ScrollText }]} />
-          <SideLink to="/map" label="Map" icon={Network} tight={tight} />
-          <SideLink to="/locate" label="Find a host" icon={Cable} tight={tight} />
-          {!user.scoped && <SideLink to="/paths" label="Path monitor" icon={Route} tight={tight} />}
-          {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={tight} onOpenMenu={openSide} items={ipamItems} />}
-          <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={tight} />
+          <SideLink to="/map" label="Map" icon={Network} tight={sideTight} />
+          <SideLink to="/locate" label="Find a host" icon={Cable} tight={sideTight} />
+          {!user.scoped && <SideLink to="/paths" label="Path monitor" icon={Route} tight={sideTight} />}
+          {!user.scoped && <SideGroup label="IPAM" icon={Binary} tight={sideTight} onOpenMenu={openSide} items={ipamItems} />}
+          <SideLink to="/reports" label="Reports" icon={ChartColumn} tight={sideTight} />
           <div className="side-foot">
-            {canSettings && <SideLink to="/settings" label="Settings" icon={Settings} tight={tight} />}
-            {version.data && <span className="side-version" title={`${brandName()} version ${version.data.version}`}>{tight ? '' : `${brandName()} `}{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
+            {canSettings && <SideLink to="/settings" label="Settings" icon={Settings} tight={sideTight} />}
+            {version.data && <span className="side-version" title={`${brandName()} version ${version.data.version}`}>{sideTight ? '' : `${brandName()} `}{version.data.version === 'dev' ? 'dev' : `v${version.data.version}`}</span>}
           </div>
         </nav>
         {drawer && <button type="button" className="side-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
@@ -283,6 +302,14 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           </ThemeContext.Provider>
         </div>
       </div>
+      {/* On a phone the places people go most sit under the thumb. Everything else is in the menu. */}
+      <nav className="tabbar" aria-label="Quick">
+        <NavLink to="/" end><Activity size={20} aria-hidden="true" /><span>Overview</span></NavLink>
+        <NavLink to="/alerts"><span className="tabbar-icon"><Bell size={20} aria-hidden="true" />{firing > 0 && <b className="badge" aria-label={`${firing} active`}>{firing > 99 ? '99+' : firing}</b>}</span><span>Alerts</span></NavLink>
+        <NavLink to="/devices"><Server size={20} aria-hidden="true" /><span>Devices</span></NavLink>
+        <button type="button" onClick={() => window.dispatchEvent(new Event('nocone:palette'))}><SearchIcon size={20} aria-hidden="true" /><span>Search</span></button>
+        <button type="button" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}><MenuIcon size={20} aria-hidden="true" /><span>Menu</span></button>
+      </nav>
     </>
   )
 }
