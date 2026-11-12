@@ -285,7 +285,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             </section>
           </div>
           <div className="device-col">
-            {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
+            {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
           </div>
         </div>
       )}

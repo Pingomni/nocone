@@ -2074,3 +2074,34 @@ dialog.device-picker::backdrop{background:rgba(15,20,26,.45)}
 .search-empty p{margin:0 0 8px;max-width:78ch}
 @media (max-width:640px){.search-list li{grid-template-columns:minmax(0,1fr);gap:2px}}
 .search-group .search-list a{text-decoration:none}.search-group .search-list a:hover{text-decoration:underline}.search-list mark,.search-empty mark{box-shadow:none}
+/* Health panel: readings as a name, the last day and a value that says how it stands */
+.health-panel .health-group{margin-top:16px}
+.health-panel .health-group:first-of-type{margin-top:0}
+.health-panel .health-group h3{display:flex;align-items:baseline;gap:6px;margin:0 0 4px;padding-bottom:5px;border-bottom:1px solid var(--grid);font-size:13px;font-weight:620;letter-spacing:0;color:var(--ink)}
+.health-panel .health-group h3 .dim{font-size:12px;font-weight:400}
+.health-toggle{margin-left:auto;padding:0;border:0;background:none;color:var(--accent);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.health-toggle:hover{text-decoration:underline}
+.health-port-group{margin-top:8px}
+.health-port-group:first-of-type{margin-top:4px}
+.health-port-group h4{margin:0 0 1px;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.health-port-group h4 a,.health-port a{color:var(--accent);text-decoration:none}
+.health-port-group h4 a:hover,.health-port a:hover{text-decoration:underline}
+.health-port-group .health-row{box-shadow:inset 2px 0 0 var(--grid);padding-left:10px}
+.health-panel .health-row{grid-template-columns:minmax(0,1fr) 84px minmax(62px,auto);padding-top:4px;padding-bottom:4px}
+.health-panel .health-value{min-width:54px;text-align:center;padding:2px 8px;border-radius:5px;font-size:12px;font-weight:600}
+.health-panel .health-value.good{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--up)}
+.health-panel .health-value.warning{background:color-mix(in srgb,var(--warning) 26%,transparent);color:var(--ink)}
+.health-panel .health-value.critical{background:var(--critical);color:#fff}
+.health-panel .health-value.off{background:var(--raise);color:var(--ink2)}
+.health-matrix{margin-top:2px}
+.health-matrix table{font-size:12.5px}
+.health-matrix th,.health-matrix td{padding:5px 0 5px 8px}
+.health-matrix th:first-child,.health-matrix td:first-child{padding-left:0}
+.health-matrix .health-port{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.health-matrix .health-value{min-width:0;display:inline-block}
+.health-panel .health-row{grid-template-columns:minmax(0,1fr) 84px 88px}
+.health-panel .health-row .health-value{justify-self:stretch;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.health-matrix th small{font-weight:400;color:var(--muted)}
+.health-matrix th,.health-matrix td{padding-left:6px}
+.health-matrix .health-value{padding:2px 6px;min-width:40px}
+.health-matrix .health-port{max-width:118px}

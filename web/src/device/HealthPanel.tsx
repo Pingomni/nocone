@@ -1,19 +1,28 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { Status } from '../components/ui'
 import { api } from '../lib/api'
-import type { Entity, RangeResult } from '../lib/types'
+import type { Entity, Port, RangeResult } from '../lib/types'
 import { healthGroups, valueText } from './health'
 
-// Graphs are fetched per item, so a device with very many sensors only draws the first ones.
-const MAX_SPARKLINES = 16
+// Past this many readings the little graphs are left out, so a chassis with hundreds of sensors
+// still opens at once. The values are all shown either way.
+const MAX_SPARKLINES = 120
+// How many readings one request for history may name.
+const BATCH = 12
 
 const format = valueText
 
-function level(e: Entity): 'good' | 'warning' | 'critical' | 'off' {
-  if (e.state === 'critical') return 'critical'
-  if (e.state === 'warning') return 'warning'
-  return e.state === 'ok' ? 'good' : 'off'
+type Tone = 'good' | 'warning' | 'critical' | 'off'
+
+// How a reading stands: by its state, or by where it sits against its limits.
+function level(e: Entity): Tone {
+  if (e.ignored || e.event === 'ignore') return 'off'
+  if (e.state === 'critical' || e.event === 'alert') return 'critical'
+  if (e.state === 'warning' || e.event === 'warning') return 'warning'
+  return e.state === 'ok' || e.event === 'ok' ? 'good' : 'off'
 }
 
 function useGraph(deviceId: string, entityId: string, show: boolean) {
@@ -25,15 +34,117 @@ function useGraph(deviceId: string, entityId: string, show: boolean) {
   })
 }
 
-function Row({ deviceId, entity, spark, onOpen }: { deviceId: string; entity: Entity; spark: boolean; onOpen: () => void }) {
-  const graph = useGraph(deviceId, entity.id, spark)
-  const state = level(entity)
+// The last day of many readings, asked for a dozen at a time instead of one request each.
+function useGraphs(deviceId: string, ids: string[]): Map<string, RangeResult> {
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += BATCH) chunks.push(ids.slice(i, i + BATCH))
+  const results = useQueries({
+    queries: chunks.map(chunk => ({
+      queryKey: ['entity-sparks', deviceId, chunk.join(',')],
+      refetchInterval: 120_000,
+      queryFn: () => api.get<RangeResult>(`/devices/${deviceId}/metrics?kind=entities&ids=${chunk.join(',')}&range=24h`),
+    })),
+  })
+  const out = new Map<string, RangeResult>()
+  results.forEach((result, c) => {
+    // The series come back in the order they were asked for.
+    result.data?.series.forEach((series, i) => {
+      const id = chunks[c]?.[i]
+      if (id) out.set(id, { times: result.data.times, series: [series] })
+    })
+  })
+  return out
+}
+
+function Row({ entity, name, graph, spark, onOpen }: { entity: Entity; name?: string; graph: RangeResult | undefined; spark: boolean; onOpen: () => void }) {
+  const label = name ?? entity.name
   return (
-    <button type="button" className="health-row" onClick={onOpen}>
-      <span className="health-name">{entity.name}</span>
-      {spark ? <Sparkline data={graph.data} label={`${entity.name}, last 24 hours`} /> : <span />}
-      <span className={`health-value ${state}`}>{entity.value == null ? entity.state_text || '–' : format(entity.value, entity.unit)}</span>
+    <button type="button" className="health-row" onClick={onOpen} title={entity.name}>
+      <span className="health-name">{label}</span>
+      {spark ? <Sparkline data={graph} label={`${entity.name}, last 24 hours`} /> : <span />}
+      <span className={`health-value ${level(entity)}`}>{entity.value == null ? entity.state_text || '–' : format(entity.value, entity.unit)}</span>
     </button>
+  )
+}
+
+// What a transceiver's readings are called once the port they belong to is said above them.
+const PORT_READINGS: [RegExp, string][] = [
+  [/temp/i, 'Temperature'], [/volt/i, 'Voltage'], [/bias/i, 'Bias current'],
+  [/(receive|rx|input)\b.*power|power.*\b(receive|rx|input)/i, 'RX power'], [/(transmit|tx|output)\b.*power|power.*\b(transmit|tx|output)/i, 'TX power'], [/wavelength/i, 'Wavelength'],
+]
+const READING_ORDER = ['Temperature', 'Voltage', 'Bias current', 'RX power', 'TX power', 'Wavelength']
+
+function readingName(sensor: Entity, port: string): string {
+  const rest = sensor.name.startsWith(`${port} `) ? sensor.name.slice(port.length + 1) : sensor.name
+  for (const [pattern, name] of PORT_READINGS) if (pattern.test(rest)) return name
+  return rest.charAt(0).toUpperCase() + rest.slice(1)
+}
+
+const byReading = (a: string, b: string) => {
+  const x = READING_ORDER.indexOf(a)
+  const y = READING_ORDER.indexOf(b)
+  return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.localeCompare(b)
+}
+
+const COMPACT_KEY = 'nocone-port-sensors-compact'
+
+// Each port's transceiver readings together, under the port's name: one line each with its last
+// day and its value, or one line a port when there are many.
+function PortSensors({ deviceId, sensors, ports, graphs, sparks, onOpenHealth }: { deviceId: string; sensors: Entity[]; ports: Port[]; graphs: Map<string, RangeResult>; sparks: boolean; onOpenHealth: () => void }) {
+  const [compact, setCompact] = useState(() => {
+    try { return localStorage.getItem(COMPACT_KEY) === '1' } catch { return false }
+  })
+  const choose = (next: boolean) => {
+    setCompact(next)
+    try { localStorage.setItem(COMPACT_KEY, next ? '1' : '0') } catch { /* it is asked again next time */ }
+  }
+  const byPort = new Map<string, { sensor: Entity; name: string }[]>()
+  for (const sensor of sensors) {
+    const port = sensor.attrs.port
+    byPort.set(port, [...(byPort.get(port) ?? []), { sensor, name: readingName(sensor, port) }])
+  }
+  const groups = [...byPort].map(([port, rows]) => ({ port, rows: rows.sort((a, b) => byReading(a.name, b.name)) }))
+    .sort((a, b) => a.port.localeCompare(b.port, undefined, { numeric: true }))
+  const columns = [...new Set(groups.flatMap(g => g.rows.map(r => r.name)))].sort(byReading)
+  // The unit is said once, in the column's heading, which leaves the cells room to fit a narrow panel.
+  const unitOf = (column: string) => groups.flatMap(g => g.rows).find(r => r.name === column)?.sensor.unit ?? ''
+  const linkOf = (port: string) => {
+    const found = ports.find(p => p.name === port)
+    return found ? `/devices/${deviceId}/ports/${found.id}?tab=sensors` : null
+  }
+  const PortName = ({ port }: { port: string }) => {
+    const to = linkOf(port)
+    return to ? <Link to={to}>{port}</Link> : <span>{port}</span>
+  }
+  return (
+    <div className="health-group">
+      <h3>Port sensors <span className="dim">{groups.length} {groups.length === 1 ? 'port' : 'ports'}</span>
+        <button type="button" className="health-toggle" aria-pressed={compact} onClick={() => choose(!compact)}>{compact ? 'Show each reading' : 'Compact view'}</button>
+      </h3>
+      {compact ? (
+        <div className="tbl health-matrix">
+          <table>
+            <thead><tr><th>Port</th>{columns.map(c => <th key={c} className="num">{c.replace(' power', '').replace(' current', '').replace('Temperature', 'Temp').replace('Voltage', 'Volt')}{unitOf(c) && <small> {unitOf(c)}</small>}</th>)}</tr></thead>
+            <tbody>
+              {groups.map(g => (
+                <tr key={g.port}>
+                  <td className="health-port"><PortName port={g.port} /></td>
+                  {columns.map(c => {
+                    const row = g.rows.find(r => r.name === c)
+                    return <td key={c} className="num">{row ? <span className={`health-value ${level(row.sensor)}`} title={`${row.sensor.name}: ${row.sensor.value == null ? '–' : format(row.sensor.value, row.sensor.unit)}`}>{row.sensor.value == null ? '–' : format(row.sensor.value, '')}</span> : <span className="dim">–</span>}</td>
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : groups.map(g => (
+        <div className="health-port-group" key={g.port}>
+          <h4><PortName port={g.port} /></h4>
+          {g.rows.map(({ sensor, name }) => <Row key={sensor.id} entity={sensor} name={name} graph={graphs.get(sensor.id)} spark={sparks && sensor.value != null} onOpen={onOpenHealth} />)}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -64,23 +175,27 @@ function sizeOf(bytes: number) {
   return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`
 }
 
-export function HealthPanel({ deviceId, entities, cpu, onOpenHealth }: { deviceId: string; entities: Entity[]; cpu: RangeResult | undefined; onOpenHealth: () => void }) {
+export function HealthPanel({ deviceId, entities, ports = [], cpu, onOpenHealth }: { deviceId: string; entities: Entity[]; ports?: Port[]; cpu: RangeResult | undefined; onOpenHealth: () => void }) {
   const processors = entities.filter(e => e.kind === 'processor' && e.value != null)
   const memory = entities.filter(e => e.kind === 'memory' && e.value != null)
   const storage = entities.filter(e => e.kind === 'storage' && e.value != null)
   const sensors = entities.filter(e => e.kind === 'sensor')
-  const others = entities.filter(e => (e.kind === 'status' || e.kind === 'power') && e.state)
-  const problems = entities.filter(e => e.state === 'critical' || e.state === 'warning').length
-  const groups = healthGroups(entities).filter(g => g.items[0].kind === 'sensor')
-  let sparkLeft = MAX_SPARKLINES
-  const nextSpark = () => sparkLeft-- > 0
+  // A transceiver's readings belong with their port. The rest are the device's own.
+  const onPorts = sensors.filter(e => e.attrs?.port)
+  const own = entities.filter(e => !(e.kind === 'sensor' && e.attrs?.port))
+  const others = entities.filter(e => (e.kind === 'status' || e.kind === 'power') && e.state && e.value == null)
+  const problems = entities.filter(e => level(e) === 'critical' || level(e) === 'warning').length
+  const groups = healthGroups(own).filter(g => g.items[0].kind === 'sensor')
+  const graphed = [...onPorts, ...groups.flatMap(g => g.items)].filter(e => e.value != null)
+  const sparks = graphed.length <= MAX_SPARKLINES
+  const graphs = useGraphs(deviceId, sparks ? graphed.map(e => e.id) : [])
   if (!processors.length && !memory.length && !storage.length && !sensors.length && !others.length) {
     return <section className="panel"><h2 className="panel-title">Health</h2><p className="dim">This device hasn't reported any health data yet.</p></section>
   }
   const average = processors.length ? processors.reduce((sum, p) => sum + (p.value ?? 0), 0) / processors.length : null
   const busiest = processors.length ? Math.max(...processors.map(p => p.value ?? 0)) : null
   return (
-    <section className="panel">
+    <section className="panel health-panel">
       <h2 className="panel-title">Health{problems > 0 ? <Status kind="critical">{problems === 1 ? '1 needs attention' : `${problems} need attention`}</Status> : <Status kind="good">All good</Status>}</h2>
       {average != null && (
         <div className="health-group">
@@ -96,13 +211,14 @@ export function HealthPanel({ deviceId, entities, cpu, onOpenHealth }: { deviceI
       )}
       {memory.length > 0 && <div className="health-group"><h3>Memory</h3>{memory.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} onOpen={onOpenHealth} />)}</div>}
       {storage.length > 0 && <div className="health-group"><h3>Storage</h3>{storage.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} onOpen={onOpenHealth} />)}</div>}
+      {others.length > 0 && <div className="health-group"><h3>Status</h3>{others.map(e => <Row key={e.id} entity={e} graph={undefined} spark={false} onOpen={onOpenHealth} />)}</div>}
+      {onPorts.length > 0 && <PortSensors deviceId={deviceId} sensors={onPorts} ports={ports} graphs={graphs} sparks={sparks} onOpenHealth={onOpenHealth} />}
       {groups.map(({ label: name, items }) => (
         <div className="health-group" key={name}>
-          <h3>{name}</h3>
-          {items.map(e => <Row key={e.id} deviceId={deviceId} entity={e} spark={e.value != null && nextSpark()} onOpen={onOpenHealth} />)}
+          <h3>{name} <span className="dim">{items.length}</span></h3>
+          {items.map(e => <Row key={e.id} entity={e} graph={graphs.get(e.id)} spark={sparks && e.value != null} onOpen={onOpenHealth} />)}
         </div>
       ))}
-      {others.length > 0 && <div className="health-group"><h3>Status</h3>{others.map(e => <Row key={e.id} deviceId={deviceId} entity={e} spark={false} onOpen={onOpenHealth} />)}</div>}
     </section>
   )
 }
