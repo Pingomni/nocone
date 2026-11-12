@@ -282,7 +282,18 @@ func (c *Client) QueryGrouped(ctx context.Context, query, label string, start, e
 				values[index] = &value
 			}
 		}
-		out[series.Metric[label]] = values
+		// Two series can carry the same label, as when a query falls back from one metric to an
+		// older one with "or". They are one line: the first to say something about a moment is
+		// kept, and the other fills what it left empty.
+		key := series.Metric[label]
+		if earlier, ok := out[key]; ok {
+			for i, v := range earlier {
+				if v != nil {
+					values[i] = v
+				}
+			}
+		}
+		out[key] = values
 	}
 	return times, out, nil
 }
