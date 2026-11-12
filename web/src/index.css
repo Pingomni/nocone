@@ -2012,3 +2012,22 @@ dialog.device-picker::backdrop{background:rgba(15,20,26,.45)}
 .widget-more{display:flex;align-items:center;gap:12px}
 .attention-handled{font-size:13px;color:var(--ink2)}
 .attention-handled:hover{color:var(--accent)}
+/* Alert rule editor */
+.checker-pick-note{margin:-4px 0 10px;font-size:13px}
+.checker-seconds{display:flex;align-items:center;gap:10px;min-width:0}
+.checker-seconds .input{width:110px;flex:none}
+.checker-seconds .dim{font-size:12.5px}
+.checker-mode{margin-left:auto;font-size:12.5px;font-weight:400}
+.checker-conditions .panel-title{display:flex;align-items:baseline;gap:10px}
+.checker-combine{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:13px}
+.checker-combine .input{width:auto}
+.conditions{display:grid;gap:8px}
+.condition-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,1.1fr) auto;gap:8px;align-items:center}
+.conditions>.btn{justify-self:start}
+.conditions .hint code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:var(--raise)}
+.ruleset-empty{margin:8px 2px 0;font-size:13px}
+@media (max-width:700px){.condition-row{grid-template-columns:minmax(0,1fr) auto}.condition-row>select:first-child{grid-column:1 / -1}.checker-seconds{flex-wrap:wrap}}
+.checker-seconds span{font-size:13px;color:var(--ink2)}
+.checker-fields .hint{display:block;margin-top:4px}
+.check.checker-inline{display:flex;align-items:center;gap:8px;margin:0}
+.check.checker-inline{flex-wrap:nowrap;align-items:flex-start;font-weight:500}.check.checker-inline input{margin-top:3px;flex:none}

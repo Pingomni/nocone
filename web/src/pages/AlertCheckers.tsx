@@ -78,6 +78,58 @@ export function parseConditions(text: string): { conditions: CheckerCondition[];
 
 const conditionsText = (conditions: CheckerCondition[]) => conditions.map(c => `${c.metric} ${c.op}${c.value ? ` ${c.value}` : ''}`).join('\n')
 
+// Comparisons in words. Which ones are offered depends on whether the measure is a number or text.
+const NUMBER_OPS: [string, string][] = [['gt', 'is above'], ['ge', 'is at least'], ['lt', 'is below'], ['le', 'is at most'], ['eq', 'is exactly'], ['ne', "isn't"], ['between', 'is between'], ['notbetween', "isn't between"]]
+const TEXT_OPS: [string, string][] = [['eq', 'is'], ['ne', "isn't"], ['match', 'matches'], ['notmatch', "doesn't match"], ['in', 'is one of'], ['notin', "isn't one of"], ['regex', 'matches the pattern'], ['notregex', "doesn't match the pattern"], ['null', 'is empty'], ['notnull', "isn't empty"]]
+// Other spellings people type or paste, as the server reads them.
+const OP_ALIAS: Record<string, string> = { '>': 'gt', '>=': 'ge', '<': 'lt', '<=': 'le', '=': 'eq', '==': 'eq', '!=': 'ne', equals: 'eq', notequals: 'ne', regexp: 'regex', notregexp: 'notregex', list: 'in', notlist: 'notin', isnull: 'null' }
+const VALUE_HINT: Record<string, string> = { between: 'low, high', notbetween: 'low, high', in: 'one, two, three', notin: 'one, two, three', match: 'text with * for anything', notmatch: 'text with * for anything', regex: '^core-', notregex: '^core-' }
+
+const agoWords = (seconds: number) => (seconds % 3600 === 0 ? `${seconds / 3600} h` : seconds % 60 === 0 ? `${seconds / 60} min` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`)
+
+// The same conditions as the text box holds, chosen from lists. It reads and writes that text,
+// so switching between the two never loses anything.
+function ConditionBuilder({ text, metrics, onChange }: { text: string; metrics: CheckerMetric[]; onChange: (text: string) => void }) {
+  const rows = parseConditions(text).conditions
+  const write = (next: CheckerCondition[]) => onChange(conditionsText(next))
+  const set = (i: number, change: Partial<CheckerCondition>) => write(rows.map((r, k) => (k === i ? { ...r, ...change } : r)))
+  const find = (name: string) => metrics.find(m => m.key === name || (m.also ?? '').split(/[ ,]+/).includes(name))
+  const first = metrics[0]
+  return (
+    <div className="conditions">
+      {rows.length === 0 && <p className="dim">No conditions yet. Add one to say what counts as a problem.</p>}
+      {rows.map((row, i) => {
+        const metric = find(row.metric)
+        const op = OP_ALIAS[row.op] ?? row.op
+        const offered = metric ? (metric.text ? TEXT_OPS : NUMBER_OPS) : [...NUMBER_OPS, ...TEXT_OPS.filter(([k]) => !NUMBER_OPS.some(([n]) => n === k))]
+        const known = offered.some(([k]) => k === op)
+        const noValue = op === 'null' || op === 'notnull'
+        return (
+          <div className="condition-row" key={i}>
+            <select className="input" aria-label={`Condition ${i + 1}: what is measured`} value={metric?.key ?? row.metric} onChange={e => {
+              const next = metrics.find(m => m.key === e.target.value)
+              const stays = next && (next.text ? TEXT_OPS : NUMBER_OPS).some(([k]) => k === op)
+              set(i, { metric: e.target.value, op: stays ? op : next?.text ? 'eq' : 'gt' })
+            }}>
+              {!metric && <option value={row.metric}>{row.metric}</option>}
+              {metrics.map(m => <option key={m.key} value={m.key}>{m.label.split(':')[0]}{m.unit ? ` (${m.unit})` : ''}</option>)}
+            </select>
+            <select className="input" aria-label={`Condition ${i + 1}: how it compares`} value={op} onChange={e => set(i, { op: e.target.value, value: e.target.value === 'null' || e.target.value === 'notnull' ? '' : row.value })}>
+              {!known && <option value={op}>{op}</option>}
+              {offered.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+            {noValue ? <span /> : <input className="input" aria-label={`Condition ${i + 1}: value`} spellCheck={false} list={`condition-values-${i}`} placeholder={VALUE_HINT[op] ?? (metric?.text ? (metric.label.split(':')[1]?.trim() ?? 'text') : 'number')} value={row.value} onChange={e => set(i, { value: e.target.value })} />}
+            {!noValue && <datalist id={`condition-values-${i}`}><option value="@previous">its value at the last poll</option>{metrics.filter(m => m.key.startsWith('limit_')).map(m => <option key={m.key} value={`@${m.key}`}>{m.label}</option>)}</datalist>}
+            <button type="button" className="btn small danger" aria-label={`Remove condition ${i + 1}`} onClick={() => write(rows.filter((_, k) => k !== i))}><Trash2 size={14} aria-hidden="true" /></button>
+          </div>
+        )
+      })}
+      <button type="button" className="btn small" disabled={!first || rows.length >= 20} onClick={() => write([...rows, { metric: first.key, op: first.text ? 'eq' : 'gt', value: '' }])}><Plus size={14} aria-hidden="true" /> Add condition</button>
+      <p className="hint">To compare with how it was at the last poll, use <code>@previous</code> as the value. That is how "changed" is said: <em>isn't @previous</em>.</p>
+    </div>
+  )
+}
+
 function MetricTable({ metrics, onPick }: { metrics: CheckerMetric[]; onPick: (metric: CheckerMetric) => void }) {
   return (
     <div className="tbl metric-table">
@@ -187,11 +239,11 @@ function RulesetEditor({ node, onChange, onRemove, entityLabel, entityMetrics, d
     <div className={`ruleset${depth ? ' nested' : ''}`}>
       <div className="ruleset-head">
         <div className="segmented" role="group" aria-label="How these rules combine">
-          <button type="button" aria-pressed={node.condition !== 'OR'} onClick={() => onChange({ ...node, condition: 'AND' })}>AND</button>
-          <button type="button" aria-pressed={node.condition === 'OR'} onClick={() => onChange({ ...node, condition: 'OR' })}>OR</button>
+          <button type="button" aria-pressed={node.condition !== 'OR'} onClick={() => onChange({ ...node, condition: 'AND' })}>Match all</button>
+          <button type="button" aria-pressed={node.condition === 'OR'} onClick={() => onChange({ ...node, condition: 'OR' })}>Match any</button>
         </div>
         <div className="ruleset-actions">
-          <button type="button" className="btn small" onClick={() => onChange({ ...node, rules: [...rules, { scope: 'device', metric: firstField, op: 'match', value: '' }] })}><Plus size={14} aria-hidden="true" /> Add rule</button>
+          <button type="button" className="btn small" onClick={() => onChange({ ...node, rules: [...rules, { scope: 'device', metric: firstField, op: 'match', value: '' }] })}><Plus size={14} aria-hidden="true" /> Add line</button>
           {depth < 4 && <button type="button" className="btn small" onClick={() => onChange({ ...node, rules: [...rules, emptyRuleset()] })}><Plus size={14} aria-hidden="true" /> Add group</button>}
           {onRemove && <button type="button" className="btn small danger" onClick={onRemove}>Delete group</button>}
         </div>
@@ -223,10 +275,11 @@ function RulesetEditor({ node, onChange, onRemove, entityLabel, entityMetrics, d
             {!noValue && <input className="input" aria-label="Rule value" spellCheck={false} value={rule.value ?? ''} onChange={e => setRule(i, { ...rule, value: e.target.value })} />}
             {rule.scope === 'device' && rule.metric === 'name' && <DevicePicker value={rule.op === 'in' || rule.op === 'notin' || rule.op === 'eq' || rule.op === 'ne' ? rule.value ?? '' : ''}
               onChoose={names => setRule(i, { ...rule, op: rule.op === 'notin' || rule.op === 'ne' ? 'notin' : 'in', value: names.join(', ') })} />}
-            <button type="button" className="btn small danger" aria-label="Delete this rule" onClick={() => removeRule(i)}><Trash2 size={14} aria-hidden="true" /></button>
+            <button type="button" className="btn small danger" aria-label="Delete this line" onClick={() => removeRule(i)}><Trash2 size={14} aria-hidden="true" /></button>
           </div>
         )
       })}
+      {rules.length === 0 && depth === 0 && <p className="dim ruleset-empty">No lines, so nothing is left out.</p>}
     </div>
   )
 }
@@ -260,13 +313,14 @@ function EntryTable({ entries, deviceOnly }: { entries: CheckerEntry[]; deviceOn
   )
 }
 
-// Step one: choose what to watch, start from an example, or copy a checker.
+// Step one: choose what to watch, start from an example, or copy a rule.
 function EntityPicker({ catalog, rules }: { catalog: CheckerCatalog; rules: AlertRule[] }) {
   const checkers = rules.filter(r => r.kind === 'checker')
   return (
     <div className="checker-pick">
       <section className="panel">
-        <h2 className="panel-title">Select alert checker entity type</h2>
+        <h2 className="panel-title">Choose what to watch</h2>
+        <p className="dim checker-pick-note">You then say what counts as a problem for it, and which devices it applies to.</p>
         <div className="entity-tiles">
           {catalog.entity_types.map(t => {
             const Icon = entityIcon(t.key)
@@ -275,7 +329,8 @@ function EntityPicker({ catalog, rules }: { catalog: CheckerCatalog; rules: Aler
         </div>
       </section>
       <section className="panel">
-        <h2 className="panel-title">Start from an example</h2>
+        <h2 className="panel-title">Or start from an example</h2>
+        <p className="dim checker-pick-note">Filled in for you, to change and test before saving.</p>
         <div className="entity-tiles">
           {EXAMPLES.map(e => {
             const Icon = entityIcon(e.type)
@@ -285,12 +340,17 @@ function EntityPicker({ catalog, rules }: { catalog: CheckerCatalog; rules: Aler
       </section>
       {checkers.length > 0 && (
         <section className="panel">
-          <h2 className="panel-title">Duplicate an existing checker</h2>
+          <h2 className="panel-title">Or copy one of your rules</h2>
           <div className="entity-tiles">
             {checkers.map(r => <Link key={r.id} className="entity-tile" to={`/alerts/checkers/new?type=${r.entity_type}&from=${r.id}`}><Copy size={17} aria-hidden="true" />{r.name}</Link>)}
           </div>
         </section>
       )}
+      <section className="panel">
+        <h2 className="panel-title">Or use a ready-made rule</h2>
+        <p className="dim checker-pick-note">Built-in conditions that need nothing but a name and a wait: a device is down, SNMP stops answering, a service check fails, a port's traffic is unusual, an SNMP trap arrives, and more.</p>
+        <Link className="btn" to="/alerts/rules?add=ready">Choose a ready-made rule</Link>
+      </section>
     </div>
   )
 }
@@ -300,7 +360,7 @@ export function CheckerEditor() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  usePageTitle(id ? 'Edit checker' : 'Add checker')
+  usePageTitle(id ? 'Edit rule' : 'Add rule')
   const catalog = useQuery({ queryKey: ['checker-catalog'], queryFn: () => api.get<CheckerCatalog>('/alert-rules/catalog'), staleTime: 3_600_000 })
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<Channel[]>('/channels'), retry: false })
   const rulesQuery = useQuery({ queryKey: ['alert-rules'], queryFn: () => api.get<AlertRule[]>('/alert-rules') })
@@ -323,6 +383,7 @@ export function CheckerEditor() {
   const [enabled, setEnabled] = useState(true)
   const [error, setError] = useState('')
   const [result, setResult] = useState<CheckerTest | null>(null)
+  const [asText, setAsText] = useState(false)
   useEffect(() => {
     if (source) {
       setName(id ? source.name : `Copy of ${source.name}`); setSeverity(source.severity); setWait(String(source.for_seconds)); setEscalate(String(source.escalate_after_s)); setPolicy(source.escalation_policy_id ?? '')
@@ -334,6 +395,9 @@ export function CheckerEditor() {
   const type = catalog.data?.entity_types.find(t => t.key === entityType)
   const metrics = useMemo(() => type?.metrics ?? [], [type])
   const allowAttrs = entityType !== 'device' && entityType !== 'port'
+  // A line the lists can't show, such as one half typed, keeps the text box open.
+  const unreadable = !!parseConditions(conditionText).bad
+  const textMode = asText || unreadable
   function body() {
     const parsed = parseConditions(conditionText)
     if (parsed.bad) throw new Error(`Each condition needs a metric, a comparison and a value. This line doesn't read: ${parsed.bad}`)
@@ -341,7 +405,7 @@ export function CheckerEditor() {
   }
   const test = useMutation({
     mutationFn: () => api.post<CheckerTest>('/alert-rules/test', body()),
-    onSuccess: data => { setResult(data); setError('') },
+    onSuccess: data => { setResult(data); setError(''); requestAnimationFrame(() => document.getElementById('checker-result')?.scrollIntoView({ behavior: 'smooth', block: 'start' })) },
     onError: e => { setResult(null); setError(e.message) },
   })
   const save = useMutation({
@@ -364,22 +428,22 @@ export function CheckerEditor() {
   const drawer = (children: React.ReactNode) => (
     <>
     <Drawer open size="large" onClose={close} onSubmit={ready ? () => { setError(''); save.mutate() } : undefined}
-      title={id ? (source?.name ?? 'Edit checker') : 'Add checker'}
-      sub={picking ? 'First, what should it watch?' : 'Choose what to watch and what counts as a problem.'}
+      title={id ? (source?.name ?? 'Edit rule') : 'Add rule'}
+      sub={picking ? 'First, what should it watch?' : 'Say what counts as a problem, test it against your network, then save.'}
       footer={ready ? <>
-        <button className="btn primary" disabled={save.isPending}>{id ? 'Save checker' : 'Add checker'}</button>
-        <button type="button" className="btn" disabled={test.isPending} onClick={() => { setError(''); test.mutate() }}>{test.isPending ? 'Testing…' : 'Test it'}</button>
+        <button className="btn primary" disabled={save.isPending}>{id ? 'Save rule' : 'Add rule'}</button>
+        <button type="button" className="btn" disabled={test.isPending} onClick={() => { setError(''); test.mutate() }}>{test.isPending ? 'Testing…' : 'Test it now'}</button>
         <button type="button" className="btn" onClick={close}>Cancel</button>
-        {id && <button type="button" className="btn danger" style={{ marginLeft: 'auto' }} onClick={() => setDeleting(true)}><Trash2 size={14} aria-hidden="true" /> Delete checker</button>}
+        {id && <button type="button" className="btn danger" style={{ marginLeft: 'auto' }} onClick={() => setDeleting(true)}><Trash2 size={14} aria-hidden="true" /> Delete rule</button>}
       </> : <button type="button" className="btn" onClick={close}>Cancel</button>}>
       {children}
     </Drawer>
     {/* Outside the drawer's form, where its buttons would save the checker instead. */}
-    <Confirm open={deleting} title={`Delete ${source?.name ?? 'this checker'}?`} body="Its active alerts and history are removed too. To pause it instead, turn it off in the list of checkers." confirm="Delete checker" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setDeleting(false)} />
+    <Confirm open={deleting} title={`Delete ${source?.name ?? 'this rule'}?`} body="Its active alerts and history are removed too. To pause it instead, turn it off in the list of rules." confirm="Delete rule" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setDeleting(false)} />
     </>
   )
   if (catalog.isPending || (sourceId && rulesQuery.isPending)) return drawer(<p role="status" className="loading">Loading…</p>)
-  if (id && rulesQuery.data && !source) return drawer(<div className="notice" role="alert">That checker no longer exists.</div>)
+  if (id && rulesQuery.data && !source) return drawer(<div className="notice" role="alert">That rule no longer exists.</div>)
   if (picking && catalog.data) return drawer(<EntityPicker catalog={catalog.data} rules={rulesQuery.data ?? []} />)
   const Icon = entityIcon(entityType)
   return drawer(
@@ -387,61 +451,74 @@ export function CheckerEditor() {
       {error && <div className="flash" role="alert">{error}</div>}
       <div className="checker-columns">
         <section className="panel">
-          <h2 className="panel-title">{id ? 'Checker details' : 'New checker details'}</h2>
+          <h2 className="panel-title">About this rule</h2>
           <div className="checker-fields">
-            <span className="checker-label">Entity type</span>
+            <span className="checker-label">Watches</span>
             <div className="checker-entity"><Icon size={16} aria-hidden="true" /> {type?.label ?? entityType}{!id && <Link className="dim" to="/alerts/checkers/new">Change</Link>}</div>
-            <label className="checker-label" htmlFor="checker-name">Alert name</label>
+            <label className="checker-label" htmlFor="checker-name">Name</label>
             <input id="checker-name" className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} />
-            <label className="checker-label" htmlFor="checker-message">Message</label>
-            <textarea id="checker-message" className="input" rows={3} maxLength={500} placeholder="{device} {entity}: {failed}" value={message} onChange={e => setMessage(e.target.value)} />
-            <label className="checker-label" htmlFor="checker-delay">Alert delay (s)</label>
-            <input id="checker-delay" className="input" required type="number" min={0} max={86400} value={wait} onChange={e => setWait(e.target.value)} />
-            <label className="checker-label" htmlFor="checker-policy">If not acknowledged</label>
+            <label className="checker-label" htmlFor="checker-message">Alert text</label>
+            <div><textarea id="checker-message" className="input" rows={2} maxLength={500} placeholder="{device} {entity}: {failed}" value={message} onChange={e => setMessage(e.target.value)} /><span className="hint">Optional. {'{device}'}, {'{entity}'} and {'{failed}'} are filled in: the device, what on it, and what went wrong.</span></div>
+            <label className="checker-label" htmlFor="checker-delay">Wait before alerting</label>
+            <div><div className="checker-seconds"><input id="checker-delay" className="input" required type="number" min={0} max={86400} value={wait} onChange={e => setWait(e.target.value)} /><span>seconds{Number(wait) >= 120 ? ` (${agoWords(Number(wait))})` : ''}</span></div><span className="hint">A problem that clears sooner raises nothing.</span></div>
+            <label className="checker-label" htmlFor="checker-policy">If nobody acknowledges</label>
             <PolicySelect id="checker-policy" value={policy} onChange={setPolicy} />
             {!policy && <>
-              <label className="checker-label" htmlFor="checker-repeat">Repeat every (s)</label>
-              <input id="checker-repeat" className="input" required type="number" min={0} max={604800} title="Repeats until acknowledged. 0 is off." value={escalate} onChange={e => setEscalate(e.target.value)} />
+              <label className="checker-label" htmlFor="checker-repeat">Repeat every</label>
+              <div><div className="checker-seconds"><input id="checker-repeat" className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} /><span>seconds</span></div><span className="hint">Until someone acknowledges it. 0 never repeats.</span></div>
             </>}
-            <label className="checker-label" htmlFor="checker-recovery">Send recovery</label>
-            <div><input id="checker-recovery" type="checkbox" checked={recovery} onChange={e => setRecovery(e.target.checked)} /></div>
+            <span className="checker-label">When it clears</span>
+            <label className="check checker-inline"><input id="checker-recovery" type="checkbox" checked={recovery} onChange={e => setRecovery(e.target.checked)} /> Tell the same contacts it is fixed</label>
             <label className="checker-label" htmlFor="checker-severity">Severity</label>
             <select id="checker-severity" className="input" value={severity} onChange={e => setSeverity(e.target.value as AlertRule['severity'])}>
               <option value="critical">Critical</option><option value="serious">Serious</option><option value="warning">Warning</option>
             </select>
             {!!channels.data?.length && (
               <>
-                <span className="checker-label">Contacts</span>
+                <span className="checker-label">Tell</span>
                 <div className="checker-channels">
                   {channels.data.map(c => <label key={c.id} className="check"><input type="checkbox" checked={channelIds.includes(c.id)} onChange={e => setChannelIds(e.target.checked ? [...channelIds, c.id] : channelIds.filter(x => x !== c.id))} /> {c.name}</label>)}
-                  <span className="hint">None ticked means all.</span>
+                  <span className="hint">Tick none to tell every contact.</span>
                 </div>
               </>
             )}
           </div>
         </section>
         <section className="panel checker-conditions">
-          <h2 className="panel-title">Test conditions</h2>
-          <select className="input" aria-label="How conditions combine" value={matchAll ? 'all' : 'any'} onChange={e => setMatchAll(e.target.value === 'all')}>
-            <option value="all">Require all conditions</option>
-            <option value="any">Require any condition</option>
-          </select>
-          <textarea className="input mono" aria-label="Metric conditions" rows={9} spellCheck={false} placeholder={'Metric conditions, one per line\nin_use_percent gt 80'} value={conditionText} onChange={e => setConditionText(e.target.value)} />
-          <p className="hint">Each line is a metric, a comparison and a value. Comparisons: gt ge lt le eq ne match notmatch regexp notregexp in notin between notbetween null notnull. In a match, * is any text and ? is one character. Compare with another metric using @, like @limit_high, or with the last poll using @previous. Observium's names work too.</p>
+          <h2 className="panel-title">When is it a problem?
+            <button type="button" className="link checker-mode" onClick={() => setAsText(v => !v)}>{textMode ? 'Pick from lists instead' : 'Type them instead'}</button>
+          </h2>
+          <label className="checker-combine">It is a problem when
+            <select className="input" aria-label="How conditions combine" value={matchAll ? 'all' : 'any'} onChange={e => setMatchAll(e.target.value === 'all')}>
+              <option value="all">all of these are true</option>
+              <option value="any">any of these is true</option>
+            </select>
+          </label>
+          {textMode ? (
+            <>
+              <textarea className="input mono" aria-label="Conditions, one per line" rows={7} spellCheck={false} placeholder={'One per line\nin_use_percent gt 80'} value={conditionText} onChange={e => setConditionText(e.target.value)} />
+              {unreadable && <p className="hint">The lists come back once every line reads as a measure, a comparison and a value.</p>}
+              <p className="hint">Each line is a measure, a comparison and a value. Comparisons: gt ge lt le eq ne match notmatch regexp notregexp in notin between notbetween null notnull. In a match, * is any text and ? is one character. Compare with another measure using @, like @limit_high, or with the last poll using @previous. Observium's names work too.</p>
+            </>
+          ) : (
+            <ConditionBuilder text={conditionText} metrics={metrics} onChange={setConditionText} />
+          )}
         </section>
       </div>
+      {textMode && (
+        <section className="panel">
+          <h2 className="panel-title">Measures <span className="dim" style={{ fontWeight: 400 }}>Click one to add it</span></h2>
+          <MetricTable metrics={metrics} onPick={pick} />
+        </section>
+      )}
       <section className="panel">
-        <h2 className="panel-title">Metrics <span className="dim" style={{ fontWeight: 400 }}>Click one to add it</span></h2>
-        <MetricTable metrics={metrics} onPick={pick} />
-      </section>
-      <section className="panel">
-        <h2 className="panel-title">Association ruleset</h2>
-        <p className="dim">{ruleset.rules?.length ? 'Only what matches these rules is checked.' : `With no rules, this checks every ${(type?.label ?? 'item').toLowerCase()} on every device.`}</p>
+        <h2 className="panel-title">Where does it apply?</h2>
+        <p className="dim">{ruleset.rules?.length ? `Only what matches below is checked. Narrow it by device, or by a detail of the ${(type?.label ?? 'item').toLowerCase()} itself.` : `Everywhere: every ${(type?.label ?? 'item').toLowerCase()} on every device. Add a line to narrow it to some devices, or to some ${(type?.label ?? 'item').toLowerCase()}s by name.`}</p>
         <RulesetEditor node={ruleset} depth={0} onChange={setRuleset} entityLabel={type?.label ?? ''} entityMetrics={metrics} deviceFields={catalog.data?.device_fields ?? []} allowAttrs={allowAttrs} />
       </section>
       {result && (
-        <section className="panel" role="status">
-          <h2 className="panel-title">Right now</h2>
+        <section className="panel" role="status" id="checker-result">
+          <h2 className="panel-title">Tested against your network just now</h2>
           <p>This covers {count(result.matched)}, and {count(result.failing)} {result.failing === 1 ? 'would raise an alert' : 'would raise alerts'}. Nothing was saved or sent.</p>
           {result.entries.length > 0 && <EntryTable entries={result.entries.slice(0, 50)} deviceOnly={entityType === 'device'} />}
           {result.entries.length > 50 && <p className="dim">Showing the first 50.</p>}
@@ -463,8 +540,8 @@ export function CheckerDetail({ canWrite, isAdmin }: { canWrite: boolean; isAdmi
     refetchInterval: 30_000,
   })
   const catalog = useQuery({ queryKey: ['checker-catalog'], queryFn: () => api.get<CheckerCatalog>('/alert-rules/catalog'), staleTime: 3_600_000 })
-  usePageTitle(data.data?.rule.name ?? 'Checker')
-  if (data.isError) return <div className="card empty"><h2>{data.error.message}</h2><Link className="btn" to="/alerts/rules">Back to checkers</Link></div>
+  usePageTitle(data.data?.rule.name ?? 'Alert rule')
+  if (data.isError) return <div className="card empty"><h2>{data.error.message}</h2><Link className="btn" to="/alerts/rules">Back to rules</Link></div>
   if (!data.data) return <p role="status" className="loading">Loading…</p>
   const { rule, matched, entries } = data.data
   const type = catalog.data?.entity_types.find(t => t.key === rule.entity_type)
@@ -472,15 +549,15 @@ export function CheckerDetail({ canWrite, isAdmin }: { canWrite: boolean; isAdmi
   return (
     <AlertTabs title={rule.name} sub={`${type?.label ?? rule.entity_type}: ${conditionSummary(rule.conditions, rule.match_all)}`} isAdmin={isAdmin}>
       <section className="panel">
-        <h2 className="panel-title">Alert entries
+        <h2 className="panel-title">What it covers now
           <span className="ruleset-actions">
             <span className="dim" style={{ fontWeight: 400 }}>{count(matched)} covered, {count(open)} failed</span>
             {canWrite && <Link className="btn small" to={`/alerts/checkers/${rule.id}/edit`}>Edit</Link>}
             {canWrite && <Link className="btn small" to={`/alerts/checkers/new?type=${rule.entity_type}&from=${rule.id}`}>Duplicate</Link>}
           </span>
         </h2>
-        {!rule.enabled && <div className="warn" role="status" style={{ marginBottom: 10 }}>This checker is turned off, so it isn't raising anything.</div>}
-        {entries.length === 0 ? <p className="dim">Nothing matches this checker's rules right now.</p> : <EntryTable entries={entries} deviceOnly={rule.entity_type === 'device'} />}
+        {!rule.enabled && <div className="warn" role="status" style={{ marginBottom: 10 }}>This rule is turned off, so it isn't raising anything.</div>}
+        {entries.length === 0 ? <p className="dim">Nothing matches this rule's rules right now.</p> : <EntryTable entries={entries} deviceOnly={rule.entity_type === 'device'} />}
         {matched > entries.length && <p className="dim">Showing the first {count(entries.length)}, with problems first.</p>}
       </section>
     </AlertTabs>

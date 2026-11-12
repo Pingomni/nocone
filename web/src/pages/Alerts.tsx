@@ -1,8 +1,9 @@
 import { AttentionList } from '../components/Attention'
+import { ContactFields, contactConfig, emptyContact, type ContactValues } from '../components/ContactFields'
 import { conditionSummary, entityIcon } from './AlertCheckers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, CirclePlus, Plus, X } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { CircleCheck, Plus, X } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { LogViewer } from '../components/LogViewer'
 import { Confirm, Status, usePageTitle } from '../components/ui'
@@ -29,7 +30,7 @@ const KIND: Record<RuleKind, string> = {
   port_use: 'Port use is above',
   collector_offline: 'A remote collector stops reporting',
   port_anomaly: 'Port traffic is unusual, by standard deviations',
-  checker: 'Custom checker',
+  checker: 'Custom rule',
   service_down: 'A server service is failed or stopped',
   service_restart: 'A server service restarted',
   loop_detected: 'A switching or routing loop is found',
@@ -170,16 +171,12 @@ export function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNo
       <div className="head"><h1>{title}<span className="sub">{sub}</span></h1></div>
       {!inSettings && (
         <nav className="tabs alert-tabs" aria-label="Alert sections">
-          <NavLink to="/alerts" end>Alerts</NavLink>
-          <NavLink to="/alerts/rules">Alert checkers</NavLink>
-          <NavLink to="/alerts/log">Alert logging</NavLink>
+          <NavLink to="/alerts" end>Needs attention</NavLink>
+          <NavLink to="/alerts/rules">Rules</NavLink>
           <NavLink to="/alerts/syslog">Syslog rules</NavLink>
           {isAdmin !== false && <NavLink to="/alerts/contacts">Contacts</NavLink>}
           {canActions && <NavLink to="/alerts/actions">Actions</NavLink>}
-          <span className="alert-tabs-add">
-            <Link to="/alerts/syslog"><CirclePlus size={15} aria-hidden="true" /> Add syslog rule</Link>
-            <Link to="/alerts/checkers/new"><CirclePlus size={15} aria-hidden="true" /> Add checker</Link>
-          </span>
+          <NavLink to="/alerts/log">History</NavLink>
         </nav>
       )}
       {children}
@@ -323,7 +320,7 @@ function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => vo
       {!policy && (
         <label className="field">Or repeat it every (s)
           <input className="input" required type="number" min={0} max={604800} value={escalate} onChange={e => setEscalate(e.target.value)} />
-          <span className="hint">0 is off. Otherwise it repeats at this interval, and also reaches escalation-only channels.</span>
+          <span className="hint">0 is off. Otherwise it repeats this often, and also reaches contacts that only hear about unacknowledged alerts.</span>
         </label>
       )}
       {preview && (
@@ -341,11 +338,18 @@ function RuleForm({ rule, onDone, syslog }: { rule?: AlertRule; onDone: () => vo
 }
 
 export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; isAdmin: boolean; syslog?: boolean }) {
-  usePageTitle(syslog ? 'Syslog rules' : 'Alert checkers')
+  usePageTitle(syslog ? 'Syslog rules' : 'Alert rules')
   const queryClient = useQueryClient()
   const rules = useQuery({ queryKey: ['alert-rules'], queryFn: () => api.get<AlertRule[]>('/alert-rules'), refetchInterval: 30_000 })
   const [editing, setEditing] = useState<AlertRule | null>(null)
+  const [ruleParams, setRuleParams] = useSearchParams()
   const [adding, setAdding] = useState(false)
+  // The rule picker sends people here for the ready-made kinds.
+  useEffect(() => {
+    if (ruleParams.get('add') !== 'ready') return
+    setAdding(true)
+    setRuleParams({}, { replace: true })
+  }, [ruleParams, setRuleParams])
   const [deleting, setDeleting] = useState<AlertRule | null>(null)
   const navigate = useNavigate()
   // Checkers have their own editor; simple and syslog rules open beside the list.
@@ -374,7 +378,7 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
   const [dismissed, setDismissed] = useState<string[]>([])
   const shownSuggestions = (suggestions.data ?? []).filter(s => !dismissed.includes(s.rule_id))
   return (
-    <AlertTabs title="Alerts" sub={syslog ? 'Alert when a log message contains certain text.' : 'Checkers decide what counts as a problem.'} isAdmin={isAdmin}>
+    <AlertTabs title={syslog ? 'Syslog rules' : 'Alert rules'} sub={syslog ? 'Alert when a log message contains certain text.' : 'Rules decide what counts as a problem, how serious it is and who is told.'} isAdmin={isAdmin}>
       {!syslog && shownSuggestions.length > 0 && (
         <section className="rule-suggestions" aria-label="Suggestions">
           <h2 className="escalation-title">Rules that could be quieter</h2>
@@ -397,15 +401,17 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
         <div className="list-tools">
           <span />
           <div className="actions">
-            <button type="button" className="btn primary" onClick={() => { setEditing(null); setAdding(true) }}><Plus size={15} aria-hidden="true" /> {syslog ? 'Add syslog rule' : 'Add simple rule'}</button>
+            {syslog
+              ? <button type="button" className="btn primary" onClick={() => { setEditing(null); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add syslog rule</button>
+              : <Link className="btn primary" to="/alerts/checkers/new"><Plus size={15} aria-hidden="true" /> Add rule</Link>}
           </div>
         </div>
       )}
       {(toggle.isError || remove.isError) && <div className="flash" role="alert" style={{ marginBottom: 10 }}>{(toggle.error ?? remove.error)?.message}</div>}
       {rules.isError && <div className="notice" role="alert">{rules.error.message}</div>}
       {rules.data && (
-        <ul className="slist" aria-label={syslog ? 'Syslog rules' : 'Checkers'}>
-          {shownRules.length === 0 && <li className="slist-empty">{syslog ? 'No syslog rules. Add one to be alerted when a device logs certain text.' : "No checkers. New problems won't raise alerts until you add one."}</li>}
+        <ul className="slist" aria-label={syslog ? 'Syslog rules' : 'Alert rules'}>
+          {shownRules.length === 0 && <li className="slist-empty">{syslog ? 'No syslog rules. Add one to be alerted when a device logs certain text.' : "No rules. New problems won't raise alerts until you add one."}</li>}
           {shownRules.map(r => (
             <li key={r.id} className={r.enabled ? 'slist-row' : 'slist-row off'} onClick={() => open(r)}>
               <div><span className="slist-name">{r.name}</span><span className="slist-sub">{r.kind === 'checker' ? <>{r.entity_type}: <span className="mono">{conditionSummary(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</span></div>
@@ -422,8 +428,8 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
           ))}
         </ul>
       )}
-      <Drawer wide open={adding || !!editing} onClose={() => { setAdding(false); setEditing(null) }} title={editing ? editing.name : syslog ? 'Add syslog rule' : 'Add simple rule'}
-        sub={syslog ? 'An alert when a device logs a message containing this text.' : 'A ready-made condition. For anything else, add a checker.'}>
+      <Drawer wide open={adding || !!editing} onClose={() => { setAdding(false); setEditing(null) }} title={editing ? editing.name : syslog ? 'Add syslog rule' : 'Add a ready-made rule'}
+        sub={syslog ? 'An alert when a device logs a message containing this text.' : 'One of the conditions that come built in. For anything else, close this and choose what to watch yourself.'}>
         {(adding || editing) && <RuleForm key={editing?.id ?? 'new'} rule={editing ?? undefined} syslog={syslog} onDone={() => { setAdding(false); setEditing(null) }} />}
         {editing && <DrawerDanger><button type="button" className="btn danger" onClick={() => { setDeleting(editing); setEditing(null) }}>Delete rule</button></DrawerDanger>}
       </Drawer>
@@ -433,14 +439,6 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
 }
 
 const KINDS = { push: 'App notification', email: 'Email', webhook: 'Webhook', slack: 'Slack or Teams webhook', telegram: 'Telegram', ntfy: 'ntfy', pagerduty: 'PagerDuty', servicenow: 'ServiceNow', jira: 'Jira', splunk: 'Splunk', kafka: 'Kafka' } as const
-// Each of these has several settings, entered together as JSON.
-const JSON_SETTINGS: Record<string, string> = {
-  servicenow: 'JSON with url, username and password.',
-  jira: 'JSON with url, username, password (an API token), project and issue_type.',
-  splunk: 'JSON with url and token, the HTTP Event Collector token.',
-  kafka: 'JSON with brokers (host:port, separated by commas), topic and use_tls, and username and password for SASL PLAIN.',
-}
-
 function ChannelDialog({ channel, onClose, onTest, onToggle, onDelete, testing }: { channel: Channel; onClose: () => void; onTest: () => void; onToggle: () => void; onDelete: () => void; testing: boolean }) {
   const [name, setName] = useState(channel.name)
   const [minSeverity, setMinSeverity] = useState(channel.min_severity)
@@ -449,17 +447,16 @@ function ChannelDialog({ channel, onClose, onTest, onToggle, onDelete, testing }
   // Sent only when changed, so a template kept in older settings isn't wiped by an edit.
   const [template, setTemplate] = useState<string | null>(null)
   const [replace, setReplace] = useState(false)
-  const [settings, setSettings] = useState('')
+  const [contact, setContact] = useState<ContactValues>(() => emptyContact(channel.kind))
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: () => {
-      const config = !replace ? undefined : channel.kind === 'telegram' ? { bot_token: settings.split(' ')[0], chat_id: settings.split(' ')[1] ?? '' } : channel.kind === 'email' || JSON_SETTINGS[channel.kind] ? JSON.parse(settings) : channel.kind === 'pagerduty' ? { routing_key: settings } : { url: settings }
+      const config = replace ? contactConfig(channel.kind, contact) : undefined
       return api.patch(`/channels/${channel.id}`, { name, min_severity: minSeverity, enabled: channel.enabled, escalation_only: escalationOnly, duty, config, ...(template !== null ? { template } : {}) })
     },
     onSuccess: onClose,
-    onError: e => setError(e instanceof SyntaxError ? "Those settings aren't valid JSON." : e.message),
+    onError: e => setError(e.message),
   })
-  const help = channel.kind === 'telegram' ? 'Bot token, a space, then the chat ID.' : channel.kind === 'email' ? 'JSON with smtp_host, smtp_port, username, password, from and to.' : channel.kind === 'pagerduty' ? 'The routing key.' : JSON_SETTINGS[channel.kind] ?? 'The full address.'
   return (
     <Drawer open onClose={onClose} onSubmit={() => { setError(''); save.mutate() }} title={channel.name}
       sub={`${KINDS[channel.kind]} to ${channel.target}`}
@@ -474,12 +471,12 @@ function ChannelDialog({ channel, onClose, onTest, onToggle, onDelete, testing }
         <label className="check"><input type="checkbox" checked={escalationOnly} onChange={e => setEscalationOnly(e.target.checked)} /> Escalations only</label>
         <DutyEditor value={duty} onChange={setDuty} />
         {channel.kind !== 'webhook' && channel.kind !== 'push' && <TemplateEditor value={template ?? channel.template ?? ''} onChange={setTemplate} />}
-        {channel.kind !== 'push' && <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Replace connection settings</label>}
-        {replace && <label className="field">New settings<input className="input" type="password" required autoComplete="off" value={settings} onChange={e => setSettings(e.target.value)} /><span className="hint">{help}</span></label>}
+        {channel.kind !== 'push' && <label className="check"><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> Change where it sends</label>}
+        {replace && <><p className="hint">The stored settings are never shown, so enter all of them again.</p><ContactFields kind={channel.kind} values={contact} onChange={setContact} /></>}
         <DrawerDanger>
           <button type="button" className="btn" disabled={testing} onClick={onTest}>Send a test</button>
           <button type="button" className="btn" onClick={onToggle}>{channel.enabled ? 'Turn off' : 'Turn on'}</button>
-          <button type="button" className="btn danger" onClick={onDelete}>Delete channel</button>
+          <button type="button" className="btn danger" onClick={onDelete}>Delete contact</button>
         </DrawerDanger>
     </Drawer>
   )
@@ -509,33 +506,19 @@ export function Channels() {
   const [template, setTemplate] = useState('')
   const [editing, setEditing] = useState<Channel | null>(null)
   const [adding, setAdding] = useState(false)
-  const [url, setUrl] = useState('')
-  const [signing, setSigning] = useState('')
-  const [botToken, setBotToken] = useState('')
-  const [chatId, setChatId] = useState('')
-  const [smtpHost, setSmtpHost] = useState('')
-  const [smtpPort, setSmtpPort] = useState('587')
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [contact, setContact] = useState<ContactValues>(() => emptyContact('email'))
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [deleting, setDeleting] = useState<Channel | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['channels'] })
 
-  const [jsonSettings, setJsonSettings] = useState('')
   const create = useMutation({
     mutationFn: () => {
-      const config = kind === 'push' ? {} : JSON_SETTINGS[kind] ? JSON.parse(jsonSettings) : kind === 'email'
-        ? { smtp_host: smtpHost, smtp_port: Number(smtpPort), username, password, from, to }
-        : kind === 'telegram' ? { bot_token: botToken, chat_id: chatId }
-        : kind === 'pagerduty' ? { routing_key: botToken }
-        : { url, secret: kind === 'webhook' ? signing : '' }
+      const config = contactConfig(kind, contact)
       return api.post('/channels', { name, kind, min_severity: minSeverity, escalation_only: escalationOnly, duty, template, config })
     },
     onSuccess: () => {
-      setName(''); setUrl(''); setSigning(''); setBotToken(''); setChatId(''); setPassword(''); setJsonSettings(''); setError('')
+      setName(''); setContact(emptyContact(kind)); setError('')
       setAdding(false)
       refresh()
     },
@@ -553,16 +536,16 @@ export function Channels() {
     onError: () => setDeleting(null),
   })
   return (
-    <AlertTabs title="Notifications" sub="Where alerts are sent. Failed deliveries retry for several hours.">
+    <AlertTabs title="Contacts" sub="Who is told about alerts, and how. A delivery that fails is retried for several hours.">
       <div className="list-tools">
         {channels.data && channels.data.length > 0 ? <OnCallNow channels={channels.data} /> : <span />}
-        <button type="button" className="btn primary" onClick={() => { setError(''); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add channel</button>
+        <button type="button" className="btn primary" onClick={() => { setError(''); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add contact</button>
       </div>
       {notice && <div className={test.isError ? 'flash' : 'saved'} role="status" style={{ marginBottom: 10 }}>{notice}</div>}
       {channels.isError && <div className="notice" role="alert">{channels.error.message}</div>}
       {channels.data && (
-        <ul className="slist" aria-label="Notification channels">
-          {channels.data.length === 0 && <li className="slist-empty">No channels. Alerts show in {brandName()} but aren't sent anywhere. Add email, Telegram or another channel to be told.</li>}
+        <ul className="slist" aria-label="Contacts">
+          {channels.data.length === 0 && <li className="slist-empty">No contacts yet. Alerts show in {brandName()} but nobody is told. Add email, Telegram, the installed app or another contact.</li>}
           {channels.data.map(c => (
             <li key={c.id} className={c.enabled ? 'slist-row' : 'slist-row off'} onClick={() => setEditing(c)}>
               <div><span className="slist-name">{c.name}</span><span className="slist-sub">{KINDS[c.kind]} to {c.target}</span></div>
@@ -579,45 +562,20 @@ export function Channels() {
           ))}
         </ul>
       )}
-        <Drawer wide open={adding} onClose={() => setAdding(false)} onSubmit={() => { setError(''); create.mutate() }} title="Add channel"
-          sub="Where alerts are sent. Failed deliveries retry for several hours."
-          footer={<><button className="btn primary" disabled={create.isPending}>Add channel</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
+        <Drawer wide open={adding} onClose={() => setAdding(false)} onSubmit={() => { setError(''); create.mutate() }} title="Add contact"
+          sub="Who is told about alerts, and how."
+          footer={<><button className="btn primary" disabled={create.isPending}>Add contact</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
             {error && <div className="flash" role="alert">{error}</div>}
             <div className="row even">
               <label className="field">Type
-                <select className="input" value={kind} onChange={e => setKind(e.target.value as Channel['kind'])}>
+                <select className="input" value={kind} onChange={e => { setKind(e.target.value as Channel['kind']); setContact(emptyContact(e.target.value)) }}>
                   {Object.entries(KINDS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
                 </select>
               </label>
               <label className="field">Name<input className="input" required maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
             </div>
             {kind === 'push' && <p className="hint">Goes to the installed app, or the browser, of everyone here who turned notifications on under Your account. People limited to certain devices only hear about those. The text is the alert's own, so there is no template.</p>}
-            {kind === 'email' && (
-              <>
-                <div className="row">
-                  <label className="field">Mail server<input className="input" required spellCheck={false} placeholder="smtp.example.com" value={smtpHost} onChange={e => setSmtpHost(e.target.value)} /></label>
-                  <label className="field">Port<input className="input" required type="number" min={1} max={65535} value={smtpPort} onChange={e => setSmtpPort(e.target.value)} /></label>
-                </div>
-                <div className="row even">
-                  <label className="field">Mail username<input className="input" autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} placeholder="Optional" /></label>
-                  <label className="field">Mail password<input className="input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
-                </div>
-                <div className="row even">
-                  <label className="field">From<input className="input" required type="email" value={from} onChange={e => setFrom(e.target.value)} /></label>
-                  <label className="field">To <span className="hint">Separate several with commas.</span><input className="input" required value={to} onChange={e => setTo(e.target.value)} /></label>
-                </div>
-              </>
-            )}
-            {JSON_SETTINGS[kind] && <label className="field">Settings <span className="hint">{JSON_SETTINGS[kind]}</span><textarea className="input" required rows={4} spellCheck={false} autoComplete="off" value={jsonSettings} onChange={e => setJsonSettings(e.target.value)} /></label>}
-            {kind === 'pagerduty' && <label className="field">Routing key<input className="input" required type="password" autoComplete="off" value={botToken} onChange={e => setBotToken(e.target.value)} /></label>}
-            {(kind === 'webhook' || kind === 'slack' || kind === 'ntfy') && <label className="field">Webhook URL<input className="input" required type="url" spellCheck={false} placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} /></label>}
-            {kind === 'webhook' && <label className="field">Signing secret <span className="hint">Optional. Signs each request in the X-NOCOne-Signature header.</span><input className="input" type="password" autoComplete="new-password" value={signing} onChange={e => setSigning(e.target.value)} /></label>}
-            {kind === 'telegram' && (
-              <div className="row even">
-                <label className="field">Bot token<input className="input" required type="password" autoComplete="off" value={botToken} onChange={e => setBotToken(e.target.value)} /></label>
-                <label className="field">Chat ID<input className="input" required spellCheck={false} value={chatId} onChange={e => setChatId(e.target.value)} /></label>
-              </div>
-            )}
+            <ContactFields kind={kind} values={contact} onChange={setContact} />
             {kind !== 'webhook' && kind !== 'push' && <TemplateEditor value={template} onChange={setTemplate} />}
             <label className="field">Send alerts of at least
               <select className="input" value={minSeverity} onChange={e => setMinSeverity(e.target.value as Channel['min_severity'])}>
@@ -630,7 +588,7 @@ export function Channels() {
       {editing && <ChannelDialog channel={editing} onClose={() => { setEditing(null); refresh() }} testing={test.isPending}
         onTest={() => { setNotice(''); test.mutate(editing) }} onToggle={() => { toggle.mutate(editing); setEditing(null) }} onDelete={() => { setDeleting(editing); setEditing(null) }} />}
       {channels.data && <EscalationPolicies channels={channels.data} />}
-      <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Alerts stop being sent here, and anything queued for it is dropped." confirm="Delete channel" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
+      <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Alerts stop being sent here, and anything queued for it is dropped." confirm="Delete contact" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </AlertTabs>
   )
 }
