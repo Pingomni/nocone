@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, BatteryCharging, CircleCheck, Copy, Cpu, Database, Gauge, GitBranch, HardDrive, Layers, Link2, ListChecks, MemoryStick, Plus, Printer, Radio, RadioTower, Route, Server, Shuffle, ShieldCheck, Thermometer, Timer, Trash2, Waypoints, Zap, type LucideIcon, EthernetPort, Network } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Status, usePageTitle } from '../components/ui'
+import { Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
 import { agoShort, count } from '../lib/format'
 import type { Device, AlertRule, Channel, CheckerCatalog, CheckerCondition, CheckerEntry, CheckerMetric, CheckerRuleset, CheckerTest } from '../lib/types'
@@ -349,6 +349,12 @@ export function CheckerEditor() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['alert-rules'] }); navigate('/alerts/rules') },
     onError: e => setError(e.message),
   })
+  const [deleting, setDeleting] = useState(false)
+  const remove = useMutation({
+    mutationFn: () => api.delete(`/alert-rules/${id}`),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['alert-rules'] }); navigate('/alerts/rules') },
+    onError: e => { setDeleting(false); setError(e.message) },
+  })
   function pick(metric: CheckerMetric) {
     setConditionText(text => `${text.trim() ? `${text.trimEnd()}\n` : ''}${metric.key} ${metric.text ? 'eq' : 'gt'} `)
   }
@@ -356,6 +362,7 @@ export function CheckerEditor() {
   const picking = !id && !entityType
   const ready = !(catalog.isPending || (sourceId && rulesQuery.isPending)) && !(id && rulesQuery.data && !source) && !picking
   const drawer = (children: React.ReactNode) => (
+    <>
     <Drawer open size="large" onClose={close} onSubmit={ready ? () => { setError(''); save.mutate() } : undefined}
       title={id ? (source?.name ?? 'Edit checker') : 'Add checker'}
       sub={picking ? 'First, what should it watch?' : 'Choose what to watch and what counts as a problem.'}
@@ -363,9 +370,13 @@ export function CheckerEditor() {
         <button className="btn primary" disabled={save.isPending}>{id ? 'Save checker' : 'Add checker'}</button>
         <button type="button" className="btn" disabled={test.isPending} onClick={() => { setError(''); test.mutate() }}>{test.isPending ? 'Testing…' : 'Test it'}</button>
         <button type="button" className="btn" onClick={close}>Cancel</button>
+        {id && <button type="button" className="btn danger" style={{ marginLeft: 'auto' }} onClick={() => setDeleting(true)}><Trash2 size={14} aria-hidden="true" /> Delete checker</button>}
       </> : <button type="button" className="btn" onClick={close}>Cancel</button>}>
       {children}
     </Drawer>
+    {/* Outside the drawer's form, where its buttons would save the checker instead. */}
+    <Confirm open={deleting} title={`Delete ${source?.name ?? 'this checker'}?`} body="Its active alerts and history are removed too. To pause it instead, turn it off in the list of checkers." confirm="Delete checker" busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setDeleting(false)} />
+    </>
   )
   if (catalog.isPending || (sourceId && rulesQuery.isPending)) return drawer(<p role="status" className="loading">Loading…</p>)
   if (id && rulesQuery.data && !source) return drawer(<div className="notice" role="alert">That checker no longer exists.</div>)
