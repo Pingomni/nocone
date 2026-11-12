@@ -252,7 +252,8 @@ func waitReady(ctx context.Context, listen string) error {
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+address+"/readyz", nil)
 			if res, err := client.Do(req); err == nil {
 				res.Body.Close()
-				if res.StatusCode == http.StatusOK {
+				// Ready is said with any success code; the service's own is 204, with nothing to read.
+				if res.StatusCode >= 200 && res.StatusCode < 300 {
 					return nil
 				}
 			}
