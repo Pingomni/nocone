@@ -1,4 +1,7 @@
 import { ArrowDownUp, ChartLine, ChartNoAxesColumn, Globe, LayoutGrid, Network, Rows3, Share2, Table2, Thermometer, Unplug, Waypoints } from 'lucide-react'
+import { Status } from '../components/ui'
+import { SensorHistory } from './PortSensors'
+import { EVENT_STATUS } from './ReadingLimits'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -111,10 +114,13 @@ export const FDB_COLUMNS: Column[] = [
   { label: 'Status', keys: ['status', 'type', 'state'] },
 ]
 const FDB_FILTERS: Filter[] = [{ label: 'VLAN', value: e => attr(e, ['vlan']) }]
-const SENSOR_COLUMNS: Column[] = [
+// Every sensor on a port, with how it stands and a way to its history. A port's own page draws them.
+const sensorColumns = (deviceId: string): Column[] => [
   { label: 'Port', keys: ['port'] },
   { label: 'Sensor', text: e => e.name },
   { label: 'Now', render: e => (e.value == null ? '–' : valueText(e.value, e.unit)), text: e => String(e.value ?? '') },
+  { label: 'Status', render: e => { const status = EVENT_STATUS[e.event]; return status ? <Status kind={status.kind}>{status.label}</Status> : '–' }, text: e => e.event ?? '' },
+  { label: 'History', render: e => (e.value == null ? '' : <SensorHistory deviceId={deviceId} sensor={e} />), text: () => '' },
 ]
 
 export const NEIGHBOUR_COLUMNS: Column[] = [
@@ -255,7 +261,7 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
       {active === 'arp' && <section className="panel"><AttrTable items={arp} columns={ARP_COLUMNS} filters={ARP_FILTERS} empty="No entries found." searchLabel="Search addresses or MACs" /></section>}
       {active === 'fdb' && <section className="panel"><AttrTable items={fdb} columns={FDB_COLUMNS} filters={FDB_FILTERS} empty="No entries found." searchLabel="Search MAC addresses" /></section>}
       {active === 'neighbours' && <section className="panel"><AttrTable items={neighbours} columns={NEIGHBOUR_COLUMNS} filters={NEIGHBOUR_FILTERS} empty="No neighbours found." searchLabel="Search neighbours" /></section>}
-      {active === 'sensors' && <section className="panel"><AttrTable items={sensors} columns={SENSOR_COLUMNS} empty="No sensors." searchLabel="Search sensors" /></section>}
+      {active === 'sensors' && <section className="panel"><AttrTable items={sensors} columns={sensorColumns(deviceId)} empty="No sensors." searchLabel="Search sensors" /></section>}
       {active === 'map' && <section className="panel"><Suspense fallback={<p role="status" className="loading">Loading…</p>}><PortMap device={deviceRecord} neighbours={neighbours} /></Suspense></section>}
       {(active === 'graphs' || active === 'minigraphs') && <PortGraphGrid deviceId={deviceId} ports={ports} mini={active === 'minigraphs'} />}
       {active === 'removed' && <RemovedPorts deviceId={deviceId} list={removed.data ?? []} canWrite={canWrite} />}

@@ -1,4 +1,5 @@
 import { Bell, BellRing, ChartLine, Database, Gauge, Globe, History, Layers, Network, Table2, Tags, Thermometer, Waypoints, Zap } from 'lucide-react'
+import { PortSensors } from '../device/PortSensors'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
@@ -6,7 +7,7 @@ import { Status, usePageTitle } from '../components/ui'
 import { AlertLog, EventLog } from '../device/ActivityLog'
 import { attr, AttrTable, type Column } from '../device/AttrTable'
 import { FieldTable } from '../device/FieldTable'
-import { valueText } from '../device/health'
+
 import { ADDRESS_COLUMNS, ARP_COLUMNS, FDB_COLUMNS, NEIGHBOUR_COLUMNS } from '../device/PortsTab'
 import { LivePort } from '../device/LivePort'
 import { PeriodRow } from '../device/PeriodGraphs'
@@ -38,10 +39,6 @@ const bytesEach = (v: number) => `${Math.round(v)} B`
 const whole = (v: number) => count(Math.round(v))
 
 // A table of what a device reports about this port, for kinds that have no page of their own.
-const SENSOR_COLUMNS: Column[] = [
-  { label: 'Sensor', text: e => e.name },
-  { label: 'Now', render: e => (e.value == null ? '–' : valueText(e.value, e.unit)), text: e => String(e.value ?? '') },
-]
 const QOS_COLUMNS: Column[] = [
   { label: 'Class', text: e => e.name },
   { label: 'Direction', keys: ['direction'] },
@@ -173,7 +170,7 @@ export function PortDetail({ canAck, canWrite }: { canAck: boolean; canWrite: bo
       {tab === 'arp' && <section className="panel"><AttrTable items={arp} columns={ARP_COLUMNS} empty="No entries." searchLabel="Search addresses or MACs" /></section>}
       {tab === 'fdb' && <section className="panel"><AttrTable items={fdb} columns={FDB_COLUMNS} empty="No entries." searchLabel="Search MAC addresses" /></section>}
       {tab === 'neighbours' && <section className="panel"><AttrTable items={neighbours} columns={NEIGHBOUR_COLUMNS} empty="No neighbours." searchLabel="Search neighbours" /></section>}
-      {tab === 'sensors' && <section className="panel"><AttrTable items={sensors} columns={SENSOR_COLUMNS} empty="No sensors." searchLabel="Search sensors" /></section>}
+      {tab === 'sensors' && <PortSensors deviceId={id} sensors={sensors} portName={port.name} />}
       {tab === 'qos' && <section className="panel"><AttrTable items={qos} columns={QOS_COLUMNS} empty="No classes." searchLabel="Search classes" /></section>}
       {tab === 'stack' && (
         <section className="panel">

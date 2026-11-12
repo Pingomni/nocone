@@ -49,9 +49,11 @@ interface RowProps {
   suffix?: string
   /** For traffic in bits per second: shows the 95th percentile and how much data moved, in this format. */
   totals?: (bytes: number) => string
+  /** A shorter name for a series under the graphs, where the row's title already says the rest. */
+  rename?: (name: string) => string
 }
 
-function Cell({ period, path, fmt, yMax, fit, area, title, totals, emptyText, mirror }: RowProps & { period: (typeof PERIODS)[number] }) {
+function Cell({ period, path, fmt, yMax, fit, area, title, totals, emptyText, mirror, rename }: RowProps & { period: (typeof PERIODS)[number] }) {
   const separator = path.includes('?') ? '&' : '?'
   const graph = useQuery({
     queryKey: ['period-graph', path, period.range],
@@ -76,7 +78,7 @@ function Cell({ period, path, fmt, yMax, fit, area, title, totals, emptyText, mi
               const stats = summary(s.values)
               return (
                 <tr key={s.name}>
-                  <th scope="row"><i style={{ background: `var(${COLORS[i] ?? COLORS[0]})` }} /><span title={s.name} className={series.length === 1 ? 'sr-only' : undefined}>{SHORT_NAMES[s.name] ?? s.name}</span></th>
+                  <th scope="row"><i style={{ background: `var(${COLORS[i] ?? COLORS[0]})` }} /><span title={s.name} className={series.length === 1 ? 'sr-only' : undefined}>{SHORT_NAMES[s.name] ?? rename?.(s.name) ?? s.name}</span></th>
                   <td className="num">{stats ? fmt(stats.now) : '–'}</td>
                   <td className="num">{stats ? fmt(stats.avg) : '–'}</td>
                   <td className="num">{stats ? fmt(stats.max) : '–'}</td>
