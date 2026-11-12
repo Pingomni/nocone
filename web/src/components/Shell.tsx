@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, Moon, Network, Receipt, Route, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, MonitorDown, Moon, Network, Receipt, Route, ScrollText, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { useInstall } from '../lib/install'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { BrandIcon, Wordmark } from './Brand'
@@ -175,6 +176,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
   const firing = alerts.data?.length ?? 0
   const isAdmin = user.role === 'admin'
   const canSettings = isAdmin || (!user.scoped && SETTINGS_PERMISSIONS.some(p => user.permissions?.includes(p)))
+  const install = useInstall()
   async function signOut() {
     try {
       await api.post('/auth/logout')
@@ -242,6 +244,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           )}
           <NavLink to="/account" end><UserIcon size={15} aria-hidden="true" />Your account</NavLink>
           <button type="button" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button>
+          {install && <button type="button" onClick={install}><MonitorDown size={15} aria-hidden="true" />Install as an app</button>}
           <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
         </Menu>
       </header>

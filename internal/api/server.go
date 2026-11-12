@@ -26,6 +26,7 @@ import (
 
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/auth"
+	"github.com/Pingomni/nocone/internal/branding"
 	"github.com/Pingomni/nocone/internal/buildinfo"
 	"github.com/Pingomni/nocone/internal/checks"
 	"github.com/Pingomni/nocone/internal/collector"
@@ -441,6 +442,14 @@ func (s *Server) uiHandler() http.Handler {
 	files := http.FileServerFS(s.ui)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		switch name {
+		case "manifest.webmanifest":
+			writeManifest(w)
+			return
+		case "sw.js", "offline.html":
+			// A worker that browsers kept for a day would hold back every later change to it.
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(s.ui, name); err == nil && !info.IsDir() {
 				if strings.HasPrefix(name, "assets/") {
@@ -456,6 +465,36 @@ func (s *Server) uiHandler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFileFS(w, r, s.ui, "index.html")
+	})
+}
+
+// writeManifest describes the app to a browser that installs it, under the installation's own name.
+func writeManifest(w http.ResponseWriter) {
+	name := branding.Name()
+	icon := func(src, sizes, purpose string) map[string]string {
+		return map[string]string{"src": src, "sizes": sizes, "type": "image/png", "purpose": purpose}
+	}
+	shortcut := func(name, url string) map[string]any {
+		return map[string]any{"name": name, "url": url, "icons": []map[string]string{icon("/icons/icon-192.png", "192x192", "any")}}
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":               "/",
+		"name":             name,
+		"short_name":       name,
+		"description":      "Network monitoring: devices, traffic, alerts and the network map.",
+		"start_url":        "/",
+		"scope":            "/",
+		"display":          "standalone",
+		"background_color": "#0F1318",
+		"theme_color":      "#0D7F78",
+		"icons": []map[string]string{
+			icon("/icons/icon-192.png", "192x192", "any"),
+			icon("/icons/icon-512.png", "512x512", "any"),
+			icon("/icons/maskable-512.png", "512x512", "maskable"),
+		},
+		"shortcuts": []map[string]any{shortcut("What needs attention", "/alerts"), shortcut("Devices", "/devices"), shortcut("Network map", "/map")},
 	})
 }
 

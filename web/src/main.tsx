@@ -9,8 +9,10 @@ import '@fontsource/roboto-mono/latin-400.css'
 import './index.css'
 import { applyTheme, initialTheme } from './theme'
 import { loadBrand } from './lib/brand'
+import { watchInstall } from './lib/install'
 
 applyTheme(initialTheme())
+watchInstall()
 const queryClient: QueryClient = new QueryClient({
   // A session that ended while the app was open returns to the sign-in screen.
   queryCache: new QueryCache({
@@ -34,3 +36,8 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 )
+
+// Lets the app be installed, and shows a plain page when the server can't be reached.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  navigator.serviceWorker.register('/sw.js').catch(() => { /* the app works without it */ })
+}
