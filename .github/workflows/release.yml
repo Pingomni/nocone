@@ -33,6 +33,8 @@ jobs:
       - name: Sign what was built
         uses: actions/attest-build-provenance@v2
         with: {subject-path: "dist/*"}
+      # The installer goes with the release, so it can be fetched where the repository is private.
+      - run: cp install.sh dist/
       - run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

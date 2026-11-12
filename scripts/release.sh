@@ -30,7 +30,7 @@ echo "  $PACKAGE"
 echo "  $PACKAGE.sig"
 if [ "$PUBLISH" = "--publish" ]; then
   command -v gh >/dev/null || { echo "The GitHub CLI (gh) isn't installed, so nothing was published." >&2; exit 1; }
-  gh release create "v$VERSION" "$PACKAGE" "$PACKAGE.sig" --repo "$REPO" --title "v$VERSION" --generate-notes
+  gh release create "v$VERSION" "$PACKAGE" "$PACKAGE.sig" "$ROOT/install.sh" --repo "$REPO" --title "v$VERSION" --generate-notes
   echo "Published to github.com/$REPO."
 else
   echo "To publish: create a release tagged v$VERSION in github.com/$REPO and attach both files."

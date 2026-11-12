@@ -205,3 +205,15 @@ func TestSourceSettingsAreChecked(t *testing.T) {
 		t.Fatal("a download from another host was allowed")
 	}
 }
+
+// The installer checks a package the same way an installation does before it updates itself, so
+// it must trust the same key. A key changed in one place and not the other would lock people out.
+func TestInstallerTrustsTheSameReleaseKey(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `:-`+ReleaseKey+`}"`) {
+		t.Fatal("install.sh doesn't carry this build's release key")
+	}
+}

@@ -9,6 +9,50 @@ These steps have been tested only where marked. Everything else is written for r
 - VictoriaMetrics 1.155 or newer
 - For ping checks, the `CAP_NET_RAW` capability, which the included service file grants. Without it, NOCOne falls back to TCP probes.
 
+## Install with one command
+
+On a fresh Ubuntu 22.04 or newer, or Debian 12 or newer, on x86-64:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pingomni/nocone/main/install.sh | sudo bash
+```
+
+or, to serve it at your own name with a Let's Encrypt certificate:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Pingomni/nocone/main/install.sh
+sudo bash install.sh --domain noc.example.com --email you@example.com
+```
+
+The script downloads the latest release, checks it against NOCOne's release key, and installs it
+with everything it needs on the same server: PostgreSQL, the metric store (VictoriaMetrics, at a
+pinned version checked against its published checksum), a database with a generated password, the
+encryption key, HTTPS and the first administrator. At the end it prints the address and a first
+password, which must be changed at the first sign-in.
+
+| Option | Meaning |
+| --- | --- |
+| `--domain NAME` | Serve `https://NAME` with a Let's Encrypt certificate. The name must already point at the server, with ports 80 and 443 reachable from the internet. Without it NOCOne makes its own certificate, which browsers warn about. |
+| `--email ADDRESS` | Where Let's Encrypt sends expiry warnings. |
+| `--port NUMBER` | The HTTPS port. Default 443. |
+| `--version X.Y.Z` | Install that version instead of the latest. |
+| `--package FILE` | Install a `.deb` you already have, with `FILE.sig` beside it. For servers with no way out to GitHub. |
+| `--repo OWNER/NAME` | Where releases come from. Default `Pingomni/nocone`. |
+| `--admin NAME` | The first administrator's username. Default `admin`. |
+| `--dry-run` | Say what would be done, and change nothing. |
+
+For a private repository, set `NOCONE_UPDATE_TOKEN` to a token that can read its releases, and
+fetch the script with the same token. Running the script again is safe: it brings the package up
+to date and leaves settings, data and passwords alone. After that, new versions are installed
+from Settings, Updates.
+
+Syslog, trap and flow listeners stay off until you turn them on in `/etc/nocone/nocone.env`, for
+your network equipment only.
+
+Tested on Ubuntu 24.04 on 2026-11-12 only in part: the release lookup, the signature check and a
+full `--dry-run`. A complete run on a clean machine, the Let's Encrypt path and the older systems
+that need PostgreSQL from its own repository are written but not yet run.
+
 ## Install from a package
 
 ```bash

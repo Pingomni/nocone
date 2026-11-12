@@ -7,7 +7,7 @@ import { brandName } from '../lib/brand'
 import { ago } from '../lib/format'
 
 interface Release { version: string; name: string; notes: string; published_at: string; page: string; installable: boolean }
-interface UpdateStatus { state: 'running' | 'done' | 'failed'; step: string; error?: string; from: string; version: string; backup?: string; started_at: string; finished_at?: string }
+interface UpdateStatus { state: 'running' | 'done' | 'failed'; step: string; error?: string; from: string; version: string; backup?: string; backup_note?: string; started_at: string; finished_at?: string }
 interface UpdateInfo {
   current: string
   repo: string
@@ -101,6 +101,8 @@ export function Updates() {
             <section className="panel update-result good" role="status">
               <h2 className="panel-title">Updated to {status?.version}</h2>
               <p>This installation was on {status?.from}. Reload so this browser uses the new version too.</p>
+              {status?.backup && <p className="dim">Before installing, the database was backed up to <span className="mono">{status.backup}</span>.</p>}
+              {status?.backup_note && <p className="dim">{status.backup_note}</p>}
               <button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload</button>
             </section>
           )}

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -109,11 +110,11 @@ func Apply(ctx context.Context, current string) error {
 	}
 
 	step("Backing up the database")
-	backup, err := backupDatabase(ctx, req.Version)
+	backup, note, err := backupDatabase(ctx, req.Version)
 	if err != nil {
 		return fail(fmt.Errorf("the database couldn't be backed up, so nothing was installed: %w", err))
 	}
-	st.Backup = backup
+	st.Backup, st.BackupNote = backup, note
 
 	step("Installing the package")
 	install := exec.CommandContext(ctx, "dpkg", "-i", pkgPath)
@@ -137,39 +138,79 @@ func Apply(ctx context.Context, current string) error {
 	return nil
 }
 
-// backupDatabase dumps the database before anything changes. It returns where the dump is, or
-// nothing where the tool to make one isn't installed, which doesn't stop the update.
-func backupDatabase(ctx context.Context, version string) (string, error) {
+// backupDatabase dumps the database before anything changes. It returns where the dump is, and
+// anything the person should know about it. Where the tool to make one isn't installed there is
+// no dump, which doesn't stop the update.
+func backupDatabase(ctx context.Context, version string) (path, note string, err error) {
 	dsn := os.Getenv("NOCONE_DATABASE_URL")
-	tool, err := exec.LookPath("pg_dump")
-	if err != nil || dsn == "" {
-		return "", nil
+	tool, lookErr := exec.LookPath("pg_dump")
+	if lookErr != nil || dsn == "" {
+		return "", "No backup was made, because pg_dump isn't installed on this server.", nil
 	}
 	u, err := url.Parse(dsn)
 	if err != nil || u.Hostname() == "" {
-		return "", errors.New("NOCONE_DATABASE_URL can't be read")
+		return "", "", errors.New("NOCONE_DATABASE_URL can't be read")
 	}
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		return "", err
+		return "", "", err
 	}
-	path := filepath.Join(backupDir, "nocone-before-"+version+".dump")
-	cmd := exec.CommandContext(ctx, tool, "--format=custom", "--file="+path)
+	path = filepath.Join(backupDir, "nocone-before-"+version+".dump")
+	database := strings.TrimPrefix(u.Path, "/")
+	dump := func(cmd *exec.Cmd) error {
+		// Root opens the file, so whoever runs pg_dump needs no access to the backup directory.
+		out, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		var problems bytes.Buffer
+		cmd.Stdout, cmd.Stderr = out, &problems
+		runErr := cmd.Run()
+		if closeErr := out.Close(); runErr == nil {
+			runErr = closeErr
+		}
+		if runErr != nil {
+			_ = os.Remove(path)
+			return errors.New(lastLines(problems.Bytes(), 2))
+		}
+		return nil
+	}
+
+	// A database on this machine is dumped by its own administrator account, which sees every row.
+	// The application's account is held back by row-level security, and can't read it all.
+	host := u.Hostname()
+	local := host == "127.0.0.1" || host == "::1" || host == "localhost"
+	if runuser, lookErr := exec.LookPath("runuser"); local && lookErr == nil {
+		if _, lookErr := user.Lookup("postgres"); lookErr == nil {
+			args := []string{"-u", "postgres", "--", tool, "--format=custom"}
+			if port := u.Port(); port != "" {
+				args = append(args, "--port="+port)
+			}
+			cmd := exec.CommandContext(ctx, runuser, append(args, database)...)
+			cmd.Dir = "/"
+			if err := dump(cmd); err == nil {
+				pruneBackups()
+				return path, "", nil
+			}
+		}
+	}
+
+	// Otherwise as the application's account, asking to see every tenant's rows. The audit log
+	// isn't readable that way, and the note says so.
+	cmd := exec.CommandContext(ctx, tool, "--format=custom", "--enable-row-security")
 	// Through the environment, so the password isn't in the process list.
 	password, _ := u.User.Password()
-	cmd.Env = append(os.Environ(), "PGHOST="+u.Hostname(), "PGUSER="+u.User.Username(), "PGPASSWORD="+password, "PGDATABASE="+strings.TrimPrefix(u.Path, "/"))
+	cmd.Env = append(os.Environ(), "PGHOST="+host, "PGUSER="+u.User.Username(), "PGPASSWORD="+password, "PGDATABASE="+database, "PGOPTIONS=-c app.system=on")
 	if port := u.Port(); port != "" {
 		cmd.Env = append(cmd.Env, "PGPORT="+port)
 	}
 	if mode := u.Query().Get("sslmode"); mode != "" {
 		cmd.Env = append(cmd.Env, "PGSSLMODE="+mode)
 	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		_ = os.Remove(path)
-		return "", errors.New(lastLines(out, 2))
+	if err := dump(cmd); err != nil {
+		return "", "", err
 	}
-	_ = os.Chmod(path, 0o600)
 	pruneBackups()
-	return path, nil
+	return path, "This backup doesn't hold the audit log, which only the database's administrator can read in full. Back that up with the database's own tools.", nil
 }
 
 // pruneBackups keeps the newest few of the dumps updates made, so they don't fill the disk.

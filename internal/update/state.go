@@ -37,11 +37,13 @@ type Status struct {
 	// State is "running", "done" or "failed".
 	State string `json:"state"`
 	// Step is what it is doing now, or the last thing it did.
-	Step       string     `json:"step"`
-	Error      string     `json:"error,omitempty"`
-	From       string     `json:"from"`
-	Version    string     `json:"version"`
-	Backup     string     `json:"backup,omitempty"`
+	Step    string `json:"step"`
+	Error   string `json:"error,omitempty"`
+	From    string `json:"from"`
+	Version string `json:"version"`
+	Backup  string `json:"backup,omitempty"`
+	// BackupNote says what the backup lacks, or why there is none.
+	BackupNote string     `json:"backup_note,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
