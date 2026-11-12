@@ -43,6 +43,7 @@ import (
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
+	"github.com/Pingomni/nocone/internal/update"
 	"github.com/Pingomni/nocone/internal/webpush"
 )
 
@@ -59,6 +60,7 @@ const (
 type Server struct {
 	forwarding    *forward.Store
 	push          *webpush.Service
+	updates       *update.Checker
 	configRules   *configbackup.Rules
 	diskMu        sync.Mutex
 	diskCheckedAt time.Time

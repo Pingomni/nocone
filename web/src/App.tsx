@@ -3,6 +3,7 @@ import { SetupRules } from './pages/SetupRules'
 import { SyslogFilters } from './pages/SyslogFilters'
 import { DDoS } from './pages/DDoS'
 import { BrandingSettings } from './pages/Branding'
+import { Updates } from './pages/Updates'
 import { ResponseActions } from './pages/ResponseActions'
 import { DDoSSettings } from './pages/DDoSSettings'
 import { AuditForwarding } from './pages/AuditForwarding'
@@ -180,6 +181,7 @@ export default function App() {
           {me.data.platform_admin && <Route path="tenants" element={<Tenants />} />}
           {me.data.platform_admin && <Route path="system" element={<SystemSettings />} />}
           {me.data.platform_admin && <Route path="branding" element={<BrandingSettings />} />}
+          {me.data.platform_admin && <Route path="updates" element={<Updates />} />}
           <Route path="*" element={<Navigate to={firstSetting(me.data)} replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

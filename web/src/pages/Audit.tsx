@@ -30,9 +30,10 @@ const ACTIONS: Record<string, string> = {
   'alert_rule.create': 'Created alert rule',
   'alert_rule.update': 'Changed alert rule',
   'alert_rule.delete': 'Deleted alert rule',
-  'channel.create': 'Added notification channel',
-  'channel.update': 'Changed notification channel',
-  'channel.delete': 'Deleted notification channel',
+  'installation.update': 'Started an update of this installation',
+  'channel.create': 'Added a contact',
+  'channel.update': 'Changed a contact',
+  'channel.delete': 'Deleted a contact',
 }
 
 function details(entry: AuditEntry): string {

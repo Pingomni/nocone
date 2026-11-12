@@ -1,0 +1,11 @@
+# Starts the update helper when the service leaves a request. The service itself runs without
+# privileges and can't install a package.
+[Unit]
+Description=NOCOne update requests
+
+[Path]
+PathExists=/var/lib/nocone/update/request
+Unit=nocone-update.service
+
+[Install]
+WantedBy=multi-user.target

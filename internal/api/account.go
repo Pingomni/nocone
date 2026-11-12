@@ -30,6 +30,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.Use(requirePlatformAdmin)
 		r.Get("/platform/settings", s.handleSettings)
 		s.systemConfigRoutes(r)
+		s.updateRoutes(r)
 		r.Put("/platform/branding", s.handleSaveBranding)
 		r.Get("/platform/syslog", s.handleSyslogSettings)
 		r.Put("/platform/syslog", s.handleSaveSyslogSettings)

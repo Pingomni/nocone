@@ -10,6 +10,7 @@ CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w -X github.com/Pingom
 CGO_ENABLED=0 go build -C "$ROOT" -trimpath -ldflags="-s -w" -o "$STAGE/usr/bin/nocone-agent" ./cmd/nocone-agent
 cp "$ROOT/deploy/systemd/nocone.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/systemd/nocone-collector.service" "$STAGE/lib/systemd/system/"
+cp "$ROOT/deploy/systemd/nocone-update.path" "$ROOT/deploy/systemd/nocone-update.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/nocone.env.example" "$STAGE/etc/nocone/"
 # For servers that NOCOne watches over SNMP: their systemd services. See docs/operations.md.
 mkdir -p "$STAGE/usr/share/nocone/snmp"
@@ -28,6 +29,7 @@ Description: Self-hosted network monitoring
  Discovers devices, polls them over SNMP, graphs traffic and raises alerts.
 CONTROL
 cp "$ROOT/deploy/preinstall.sh" "$STAGE/DEBIAN/preinst"
-chmod 755 "$STAGE/DEBIAN/preinst"
+cp "$ROOT/deploy/postinstall.sh" "$STAGE/DEBIAN/postinst"
+chmod 755 "$STAGE/DEBIAN/preinst" "$STAGE/DEBIAN/postinst"
 dpkg-deb --root-owner-group --build "$STAGE" "$ROOT/dist/nocone_${VERSION}_amd64.deb" >/dev/null
 echo "$ROOT/dist/nocone_${VERSION}_amd64.deb"

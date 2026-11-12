@@ -10,7 +10,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/Pingomni/nocone/internal/buildinfo"
 	"github.com/Pingomni/nocone/internal/netguard"
+	"github.com/Pingomni/nocone/internal/update"
 	"log/slog"
 	"net"
 	"net/http"
@@ -86,6 +88,10 @@ func main() {
 		err = runDevice(ctx, os.Args[2:])
 	case "brand":
 		err = runBrand(ctx, os.Args[2:])
+	case "update":
+		err = runUpdate(ctx, os.Args[2:])
+	case "release":
+		err = runRelease(os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -107,7 +113,9 @@ func usage() {
   nocone cert generate --host NAME --cert FILE --key FILE
   nocone netbox sync --url URL --username ADMIN [--dry-run]    reads NOCONE_NETBOX_TOKEN, and the community from NOCONE_NETBOX_COMMUNITY_FILE
   nocone collector --server URL [--spool DIR]    reads the token from NOCONE_COLLECTOR_TOKEN
-  nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]`)
+  nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]
+  nocone update check    compares this installation with the latest release
+  nocone release keygen --out FILE | public | sign --version X.Y.Z --package FILE`)
 }
 
 func runMigrate(ctx context.Context) error {
@@ -275,6 +283,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { configRules.Run(ctx) })
 	apiServer.UseForwarding(forward.NewStore(pool, box))
 	apiServer.UsePush(push)
+	apiServer.UseUpdates(update.NewChecker(buildinfo.Version, netguard.HTTPClient(30*time.Second, true)))
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)
 	apiServer.UseOIDReader(localPoller)

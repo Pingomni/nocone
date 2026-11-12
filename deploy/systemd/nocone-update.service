@@ -1,0 +1,20 @@
+# Installs a newer release: fetches it from the configured GitHub repository, checks it is signed
+# with the release key built into this installation, backs up the database, installs the package
+# and restarts the service. It takes nothing from the request but a version number.
+[Unit]
+Description=NOCOne update
+After=network-online.target
+Wants=network-online.target
+# A request that keeps failing mustn't be retried in a tight loop.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/nocone/nocone.env
+ExecStart=/usr/bin/nocone update apply
+# Where it reports progress. Root's, and kept after it exits so the result can still be read.
+RuntimeDirectory=nocone-update
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=30min

@@ -21,6 +21,14 @@ jobs:
         with: {node-version: lts/*}
       - run: npm --prefix web ci && npm --prefix web run build
       - run: ./scripts/build-deb.sh "${GITHUB_REF_NAME#v}"
+      # Installations update themselves only to packages signed with the release key, whose public
+      # half is built into them. The private half is the repository secret NOCONE_RELEASE_KEY.
+      - name: Sign the package for self-update
+        env:
+          NOCONE_RELEASE_KEY: ${{ secrets.NOCONE_RELEASE_KEY }}
+        run: |
+          test -n "$NOCONE_RELEASE_KEY" || { echo "Set the repository secret NOCONE_RELEASE_KEY: without a signature no installation can update to this release." >&2; exit 1; }
+          go run ./cmd/nocone release sign --version "${GITHUB_REF_NAME#v}" --package "dist/nocone_${GITHUB_REF_NAME#v}_amd64.deb"
       - run: python3 scripts/sbom.py > dist/nocone-sbom.cdx.json
       - name: Sign what was built
         uses: actions/attest-build-provenance@v2

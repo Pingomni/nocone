@@ -106,6 +106,10 @@ paths:
   /audit/forwarders/{forwarderID}:
     put: {summary: "Change a destination; without a secret or token the stored one is kept (needs audit.forward)", parameters: [{name: forwarderID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
     delete: {summary: Remove a destination (needs audit.forward), parameters: [{name: forwarderID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /platform/update:
+    get: {summary: "The installed version, the latest release in the configured GitHub repository, whether it can be installed from here, and how a running or finished update stands (platform administrators)", responses: {'200': {description: OK}}}
+    post: {summary: "Install the latest release: a root helper downloads it, checks it is signed with the release key, backs up the database, installs it and restarts the service (platform administrators)", responses: {'202': {description: Started}, '409': {description: Nothing to install, or one is already running}}}
+  /platform/update/check: {post: {summary: Ask GitHub again for the latest release (platform administrators), responses: {'200': {description: OK}}}}
   /push:
     get: {summary: "What a browser needs to receive notifications from this server (public_key), and the browsers and installed apps the signed-in person already receives them in", responses: {'200': {description: OK}}}
   /push/devices: {post: {summary: "Turn notifications on in this browser: the subscription the browser made (endpoint, keys.p256dh, keys.auth) and a label. Only the browser makers' own push services are accepted", responses: {'204': {description: On}, '400': {description: Not valid}}}}

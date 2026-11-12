@@ -2031,3 +2031,27 @@ dialog.device-picker::backdrop{background:rgba(15,20,26,.45)}
 .checker-fields .hint{display:block;margin-top:4px}
 .check.checker-inline{display:flex;align-items:center;gap:8px;margin:0}
 .check.checker-inline{flex-wrap:nowrap;align-items:flex-start;font-weight:500}.check.checker-inline input{margin-top:3px;flex:none}
+/* Settings, Updates */
+.update-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 16px;border:1px solid var(--ring);border-radius:10px;overflow:hidden}
+.update-facts>div{padding:12px 14px;border-left:1px solid var(--grid);min-width:0}
+.update-facts>div:first-child{border-left:0}
+.update-facts dt{font-size:12px;color:var(--ink2)}
+.update-facts dd{margin:2px 0 0;font-size:19px;font-weight:620;letter-spacing:-.01em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.update-facts dd.more{font-size:12px;font-weight:400;letter-spacing:0;color:var(--ink2)}
+.update-facts dd.update-repo{font-size:13.5px;font-weight:500;letter-spacing:0;margin-top:6px}
+.update-notes{margin:0 0 14px;padding:12px 14px;max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 inherit;font-family:inherit;border-radius:8px;background:var(--raise)}
+.update-current{display:flex;align-items:center;gap:8px;margin:0 0 12px;color:var(--up);font-weight:550}
+.update-result.good{box-shadow:inset 3px 0 0 var(--good)}
+.update-result.bad{box-shadow:inset 3px 0 0 var(--critical)}
+.update-steps{list-style:none;margin:12px 0 4px;padding:0;display:grid;gap:8px}
+.update-steps li{display:flex;align-items:center;gap:10px;color:var(--ink2)}
+.update-steps li.done{color:var(--ink)}
+.update-steps li.done svg{color:var(--good)}
+.update-steps li.now{color:var(--ink);font-weight:600}
+.update-steps li.now svg{color:var(--accent)}
+.update-how ol{margin:0 0 10px;padding-left:20px;display:grid;gap:4px;max-width:78ch}
+.update-now .form-actions{margin-top:4px}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+@media (max-width:760px){.update-facts{grid-template-columns:minmax(0,1fr)}.update-facts>div{border-left:0;border-top:1px solid var(--grid)}.update-facts>div:first-child{border-top:0}}

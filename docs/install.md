@@ -152,3 +152,51 @@ These have tenant labels, so don't give one Grafana to several tenants.
 ## FIPS mode
 
 Go's FIPS 140-3 module can be chosen at build time: `GOFIPS140=latest go build ./cmd/nocone`, then run with `GODEBUG=fips140=only`. Not yet validated with NOCOne: Argon2id isn't an approved algorithm, so it would need replacing for strict compliance.
+
+## Updating
+
+A platform administrator updates an installation from **Settings, Updates**. The page shows the
+installed version and the latest release, with its notes, and one button installs it.
+
+What the button does, as root, through `nocone-update.service`:
+
+1. Downloads the release's package and its signature from GitHub.
+2. Checks the signature against the release key built into the installed version. A package that
+   isn't signed with that key is refused, whatever repository it came from.
+3. Backs up the database to `/var/backups/nocone/nocone-before-VERSION.dump`, keeping the last five.
+4. Installs the package and restarts the service, then waits for it to answer.
+
+The service itself runs without privileges. It leaves a request naming only a version number in
+`/var/lib/nocone/update/`; `nocone-update.path` starts the helper when the request appears. The
+helper refuses a version that isn't newer than the one installed.
+
+Settings, in `/etc/nocone/nocone.env`:
+
+| Setting | Meaning |
+| --- | --- |
+| `NOCONE_UPDATE_REPO` | The GitHub repository releases come from, as `owner/name`. Default `Pingomni/nocone`. |
+| `NOCONE_UPDATE_TOKEN` | A token that can read the repository's releases. Only for a private repository. |
+| `NOCONE_UPDATE_API` | The API address of a GitHub Enterprise server. Default `https://api.github.com`. |
+
+The server needs outbound HTTPS to `api.github.com` and `objects.githubusercontent.com`. From a
+shell, `nocone update check` compares the installed version with the latest release. An
+installation that wasn't installed from the package, such as a container, shows the new version
+but is updated the way it was installed.
+
+To restore the database after an update that went wrong:
+`sudo -u postgres pg_restore --clean --if-exists -d nocone /var/backups/nocone/nocone-before-VERSION.dump`.
+
+### Publishing a release
+
+A release is a GitHub release tagged `vX.Y.Z` carrying `nocone_X.Y.Z_amd64.deb` and
+`nocone_X.Y.Z_amd64.deb.sig`. Either:
+
+- run `scripts/release.sh X.Y.Z` on the build machine, which builds and signs both files (add
+  `--publish` to create the release with the GitHub CLI), or
+- push the tag, and the Release workflow builds, signs and publishes, using the repository secret
+  `NOCONE_RELEASE_KEY`.
+
+The release key is made once with `nocone release keygen --out FILE`, which prints its public
+half; that goes in `internal/update/sign.go` as `ReleaseKey`. Keep the private half safe and
+backed up offline: installations trust only that key, so losing it means every installation has
+to be updated by hand once, to a version built with a new key.

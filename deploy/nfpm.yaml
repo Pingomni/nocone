@@ -17,7 +17,12 @@ contents:
     dst: /lib/systemd/system/nocone.service
   - src: deploy/systemd/nocone-collector.service
     dst: /lib/systemd/system/nocone-collector.service
+  - src: deploy/systemd/nocone-update.path
+    dst: /lib/systemd/system/nocone-update.path
+  - src: deploy/systemd/nocone-update.service
+    dst: /lib/systemd/system/nocone-update.service
   - src: deploy/nocone.env.example
     dst: /etc/nocone/nocone.env.example
 scripts:
   preinstall: deploy/preinstall.sh
+  postinstall: deploy/postinstall.sh
