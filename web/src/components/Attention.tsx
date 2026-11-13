@@ -88,7 +88,7 @@ function ProblemRow({ problem, related, canAck }: { problem: Problem; related: A
       <div className="attention-head">
         <button type="button" className="attention-toggle" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} details of ${problem.title}`} onClick={() => setOpen(!open)}><ChevronRight size={16} aria-hidden="true" /></button>
         <Status kind={problem.severity}>{LABEL[problem.severity]}</Status>
-        <span className="attention-title"><strong>{problem.title}</strong>
+        <span className="attention-title"><strong><Link className="problem-title" to={`/problems/${problem.id}`}>{problem.title}</Link></strong>
           <small>
             {problem.device_id ? <Link to={`/devices/${problem.device_id}`}>{problem.device_name}</Link> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>}
             {problem.device_id && <Affects deviceId={problem.device_id} />}

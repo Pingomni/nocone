@@ -414,6 +414,54 @@ func (s *Store) List(ctx context.Context, tenantID, deviceID string, resolved bo
 	return out, err
 }
 
+// Occurrence is one earlier time the same thing was found.
+type Occurrence struct {
+	ID         string     `json:"id"`
+	OpenedAt   *time.Time `json:"opened_at"`
+	ResolvedAt *time.Time `json:"resolved_at"`
+	// ClosedBy is who closed it by hand; empty when it cleared by itself.
+	ClosedBy string `json:"closed_by"`
+}
+
+// Detail is one problem with what went before it.
+type Detail struct {
+	Problem
+	// Earlier holds the other times the same thing was found, latest first.
+	Earlier []Occurrence `json:"earlier"`
+}
+
+// Get returns one problem, open or not, with the earlier times the same thing happened.
+func (s *Store) Get(ctx context.Context, tenantID, id string) (Detail, error) {
+	out := Detail{Earlier: []Occurrence{}}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		var key string
+		p := &out.Problem
+		err := tx.QueryRow(ctx, `
+			SELECT p.id::text, p.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''), p.kind, p.severity, p.state, p.title, p.cause, p.advice, p.evidence,
+			       p.occurrences, p.opened_at, p.last_seen, p.resolved_at, p.acked_by, p.acked_at, p.closed_by, p.closed_at, p.key
+			FROM problems p LEFT JOIN devices d ON d.id = p.device_id WHERE p.id = $1`, id).
+			Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.Kind, &p.Severity, &p.State, &p.Title, &p.Cause, &p.Advice, &p.Evidence, &p.Occurrences, &p.OpenedAt, &p.LastSeen, &p.ResolvedAt, &p.AckedBy, &p.AckedAt, &p.ClosedBy, &p.ClosedAt, &key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// The key names what the problem is about, so the same key is the same thing happening again.
+		rows, err := tx.Query(ctx, `SELECT id::text, opened_at, resolved_at, closed_by FROM problems WHERE key = $1 AND id <> $2 AND state = 'resolved' AND opened_at IS NOT NULL ORDER BY opened_at DESC LIMIT 20`, key, id)
+		if err != nil {
+			return err
+		}
+		out.Earlier, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Occurrence, error) {
+			var o Occurrence
+			err := r.Scan(&o.ID, &o.OpenedAt, &o.ResolvedAt, &o.ClosedBy)
+			return o, err
+		})
+		return err
+	})
+	return out, err
+}
+
 // Acknowledge records that someone is dealing with a problem.
 func (s *Store) Acknowledge(ctx context.Context, user auth.User, ip, id string, now time.Time) error {
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {

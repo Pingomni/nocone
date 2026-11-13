@@ -160,6 +160,7 @@ paths:
     put: {summary: "Turn checks off and change limits; limits left at their default are dropped. Problems rescan straight away (administrators)", responses: {'200': {description: Saved}, '400': {description: Unknown check or limit, or out of range}}}
   /problems/scan:
     post: {summary: "Check every device now", responses: {'200': {description: What the check found}}}
+  /problems/{problemID}: {get: {summary: "One problem, open or resolved, with what was found, what to check, the evidence, and the earlier times the same thing happened", parameters: [{name: problemID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}, '404': {description: Not found}}}}
   /problems/{problemID}/ack:
     post: {summary: "Record that someone is dealing with a problem", responses: {'204': {description: Success}, '404': {description: Already cleared}}}
   /problems/{problemID}/close:

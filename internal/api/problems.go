@@ -22,6 +22,7 @@ func (s *Server) problemRoutes(r chi.Router) {
 	r.With(requirePermission(auth.PermCheckSettings), requireUnscoped).Put("/problems/settings", s.handleSaveProblemSettings)
 	// Checking everything would close problems on devices a scoped user can't see.
 	r.With(requirePermission(auth.PermDevicesPoll), requireUnscoped).Post("/problems/scan", s.handleScanProblems)
+	r.With(validParam("problemID")).Get("/problems/{problemID}", s.handleGetProblem)
 	r.With(requirePermission(auth.PermAlertsAck), validParam("problemID")).Post("/problems/{problemID}/ack", s.handleAckProblem)
 	r.With(requirePermission(auth.PermAlertsAck), validParam("problemID")).Post("/problems/{problemID}/close", s.handleCloseProblem)
 	r.With(validDeviceID).Get("/devices/{id}/problems", s.handleListProblems)
@@ -46,6 +47,19 @@ func (s *Server) handleListProblems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleGetProblem(w http.ResponseWriter, r *http.Request) {
+	detail, err := problem.NewStore(s.dbPool()).Get(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "problemID"))
+	if errors.Is(err, problem.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That problem doesn't exist, or it is about devices you can't see.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "get problem", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func (s *Server) handleScanProblems(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,5 @@
 import { DeviceFieldSettings } from './pages/DeviceFieldSettings'
+import { ProblemDetail } from './pages/ProblemDetail'
 import { SetupRules } from './pages/SetupRules'
 import { SyslogFilters } from './pages/SyslogFilters'
 import { DDoS } from './pages/DDoS'
@@ -146,6 +147,7 @@ export default function App() {
         <Route path="/paths/:id" element={<PathDetail canWrite={can('traces.manage')} />} />
         <Route path="/ddos" element={<DDoS isAdmin={has('ddos.settings')} canMitigate={can('ddos.mitigate') && !me.data.scoped} platformAdmin={Boolean(me.data.platform_admin)} />} />
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
+        <Route path="/problems/:id" element={<ProblemDetail canAck={can('alerts.ack')} />} />
         <Route path="/alerts/actions" element={can('actions.approve') && !me.data.scoped ? <ResponseActions canManage={has('actions.manage')} /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/contacts" element={canContacts ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/checkers/new" element={canRules ? <><AlertRules canWrite isAdmin={canContacts} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />

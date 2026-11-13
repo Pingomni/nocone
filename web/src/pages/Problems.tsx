@@ -27,7 +27,7 @@ export function ProblemList({ problems, canAck, hideDevice, brief }: { problems:
         <li key={p.id} className={`problem ${p.state === 'resolved' ? 'resolved' : p.severity}`}>
           <div className="problem-head">
             {p.state === 'resolved' ? <Status kind="good">{p.closed_at ? 'Closed' : 'Resolved'}</Status> : <Status kind={p.severity}>{LABEL[p.severity]}</Status>}
-            <strong>{p.title}</strong>
+            <strong><Link className="problem-title" to={`/problems/${p.id}`}>{p.title}</Link></strong>
             {canAck && p.state === 'open' && !p.acked_at && (
               <button type="button" className="btn small" disabled={ack.isPending} onClick={() => ack.mutate(p.id)}><Check size={13} aria-hidden="true" /> Acknowledge</button>
             )}
