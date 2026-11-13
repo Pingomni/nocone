@@ -2290,3 +2290,13 @@ a.problem-title:hover{color:var(--accent);text-decoration:underline}
 .vlan-carriers li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .vlan-carriers a{font-weight:550;white-space:nowrap}
 .vlan-carriers span{color:var(--ink2);overflow-wrap:anywhere}
+/* On a phone the Views and Columns menus open across the width of the table's tools. Anchored to
+   their own button they ran off the edge of the screen. */
+@media (max-width:700px){
+  .data-tools{position:relative}
+  .data-tools .data-chooser{position:static}
+  .data-tools .data-columns{left:0;right:0;top:calc(100% + 4px);min-width:0;max-width:none}
+  .data-tools .table-views p{max-width:none}
+  .table-view-add{display:flex;gap:6px}
+  .table-view-add .input{flex:1;min-width:0}
+}
