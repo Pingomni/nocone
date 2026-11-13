@@ -1,9 +1,9 @@
 import { SystemServices } from './SystemConfig'
 import { UsageCard } from '../components/UsageCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Boxes, Building2, Download, Palette, ShieldAlert, FileCheck, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Boxes, Building2, Download, Palette, ShieldAlert, FileCheck, ClipboardList, Cpu, Database, HardDrive, KeyRound, Filter, Tags, ListChecks, ListPlus, Send, SquareSplitHorizontal, Shield, SlidersHorizontal, RadioTower, Terminal, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Card, Status, usePageTitle } from '../components/ui'
 import { api, type User } from '../lib/api'
 import { ago, count } from '../lib/format'
@@ -42,15 +42,35 @@ function visibleSections(user: User) {
 /** The first settings page this person may open. */
 export const firstSetting = (user: User) => visibleSections(user)[0]?.items[0]?.to ?? '/account'
 
+// A phone shows settings the way a phone's own settings app does: a list of every section on its own
+// page, and each section on a page of its own with a way back. A wider screen keeps the list beside
+// the section. Sideways scrolling through twenty sections was no way to find one.
+const NARROW = '(max-width:820px)'
+
+export function SettingsHome({ user }: { user: User }) {
+  if (!window.matchMedia(NARROW).matches) return <Navigate to={firstSetting(user)} replace />
+  return null
+}
+
 export function SettingsLayout({ user }: { user: User }) {
+  const { pathname } = useLocation()
+  const home = pathname.replace(/\/+$/, '') === '/settings'
+  const sections = visibleSections(user)
+  const current = sections.flatMap(section => section.items.map(item => ({ ...item, section: section.title }))).find(item => pathname.startsWith(item.to))
   return (
-    <div className="settings">
+    <div className={`settings${home ? ' settings-home' : ''}`}>
+      {!home && (
+        <Link className="settings-back" to="/settings">
+          <ChevronLeft size={18} aria-hidden="true" />
+          <span>Settings{current && <small>{current.section}</small>}</span>
+        </Link>
+      )}
       <nav className="settings-nav" aria-label="Settings">
         <h1>Settings</h1>
-        {visibleSections(user).map(section => (
+        {sections.map(section => (
           <div key={section.title}>
             <h2>{section.title}</h2>
-            {section.items.map(item => <NavLink key={item.to} to={item.to}><item.icon size={15} aria-hidden="true" />{item.label}</NavLink>)}
+            {section.items.map(item => <NavLink key={item.to} to={item.to}><item.icon size={15} aria-hidden="true" /><span>{item.label}</span><ChevronRight className="settings-go" size={16} aria-hidden="true" /></NavLink>)}
           </div>
         ))}
       </nav>

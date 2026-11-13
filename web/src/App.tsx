@@ -11,7 +11,7 @@ import { AuditForwarding } from './pages/AuditForwarding'
 import { ConfigRules } from './pages/ConfigRules'
 import { PortRules } from './pages/PortRules'
 import { CheckSettings } from './pages/CheckSettings'
-import { DataSettings, firstSetting, GeneralSettings, SecuritySettings, SettingsLayout, SETTINGS_PERMISSIONS, SyslogSettings, SystemSettings } from './pages/Settings'
+import { DataSettings, firstSetting, GeneralSettings, SecuritySettings, SettingsLayout, SETTINGS_PERMISSIONS, SyslogSettings, SystemSettings, SettingsHome } from './pages/Settings'
 import { Shell } from './components/Shell'
 import { Roles, Tenants } from './pages/Administration'
 import { Collectors } from './pages/Collectors'
@@ -160,7 +160,7 @@ export default function App() {
           <Route key={from} path={from} element={<Navigate to={`/settings/${to}`} replace />} />
         ))}
         <Route path="/settings" element={canSettings ? <SettingsLayout user={me.data} /> : <Navigate to="/account" replace />}>
-          <Route index element={<Navigate to={firstSetting(me.data)} replace />} />
+          <Route index element={<SettingsHome user={me.data} />} />
           {isAdmin && <Route path="general" element={<GeneralSettings />} />}
           {isAdmin && <Route path="security" element={<SecuritySettings user={me.data} />} />}
           {isAdmin && <Route path="data" element={<DataSettings />} />}

@@ -156,7 +156,7 @@ export function DDoS({ isAdmin, platformAdmin, canMitigate }: { isAdmin: boolean
             <div><dt>Last 30 days</dt><dd>{past.length === 0 ? 'None' : past.length === 1 ? '1 attack' : `${past.length} attacks`}</dd><dd className="more">{past.length > 0 ? `Biggest ${rate(Math.max(...past.map(e => e.peak_bps)), 'bps')}` : 'Nothing reported'}</dd></div>
             <div><dt>Counts as an attack</dt><dd>{settings.factor}× the usual level</dd><dd className="more">and over one of the limits below</dd></div>
           </dl>
-          <ul className="ddos-rules" aria-label="Limits for one address">
+          <ul className="ddos-chips" aria-label="Limits for one address">
             <li><b>{count(settings.min_pps)}</b> packets a second</li>
             <li><b>{count(settings.min_mbps)}</b> Mbps</li>
             {settings.min_sources > 0 && <li><b>{count(settings.min_sources)}</b> outside addresses in a minute</li>}
