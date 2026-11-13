@@ -348,6 +348,13 @@ func (s *Store) Search(ctx context.Context, tenantID, query string) ([]SearchRes
 		}
 		return part(group, kind, title, detail, "d.id::text", link, "entities e JOIN devices d ON d.id = e.device_id", "e.kind IN ("+kinds+") AND ("+where+")", rankBy, limit)
 	}
+	// A sub-interface p, such as ae10.712, with the VLAN v it is in: the VLAN is carried by p's
+	// parent port, and has p's number as its own or in its name ("BD712+780").
+	const inVLAN = `ports p JOIN devices d ON d.id = p.device_id
+		JOIN ports parent ON parent.device_id = p.device_id AND p.name ~ '\.[0-9]+$' AND parent.name = regexp_replace(p.name, '\.[0-9]+$', '')
+		JOIN entities v ON v.device_id = p.device_id AND v.kind = 'vlan' AND v.attrs->>'vlan' ~ '^[0-9]{1,5}$'
+			AND parent.vlans @> jsonb_build_array(jsonb_build_object('id', (v.attrs->>'vlan')::int))
+			AND (v.attrs->>'vlan' = substring(p.name from '\.([0-9]+)$') OR v.name ~ ('(^|[^0-9])' || substring(p.name from '\.([0-9]+)$') || '([^0-9]|$)'))`
 	parts := []string{
 		part(0, "device", device, "concat_ws(' · ', d.host, NULLIF(d.sys_location, ''), NULLIF(left(d.sys_descr, 80), ''))", "d.id::text", "''", "devices d",
 			hit("d.display_name")+" OR "+hit("d.sys_name")+" OR "+hit("d.host")+" OR "+hit("d.sys_descr")+" OR "+hit("d.sys_location"),
@@ -377,6 +384,16 @@ func (s *Store) Search(ctx context.Context, tenantID, query string) ([]SearchRes
 			hit("e.name")+" OR "+hit(attr("serial"))+" OR "+hit(attr("model")), "LEAST("+rank("e.name")+", "+rank(attr("serial"))+", "+rank(attr("model"))+")", 10),
 		entity(8, "sensor", "'sensor', 'status', 'power'", "e.name", device, "health", hit("e.name"), rank("e.name"), 10),
 		entity(9, "service", "'service'", "e.name", device, "apps", hit("e.name"), rank("e.name"), 10),
+		// A VLAN or bridge domain often has no description a device reports, but the interface
+		// that carries it does. So a description found on a sub-interface also finds the VLAN it
+		// is in, and the other sub-interfaces of that VLAN, which is what someone searching for a
+		// customer's name wants to see together.
+		part(2, "vlan", "v.name", "concat_ws(' · ', "+device+", 'carried by ' || p.name || ': ' || p.alias)", "d.id::text", `'/devices/' || d.id::text || '?tab=vlans'`,
+			inVLAN, hit("p.alias")+" AND NOT ("+hit("v.name")+")", rank("p.alias"), 10),
+		part(1, "port", "q.name", "concat_ws(' · ', "+device+", NULLIF(q.alias, ''), 'in ' || v.name || ' with ' || p.name || ' (' || p.alias || ')')", "d.id::text", "'/devices/' || d.id::text || '/ports/' || q.id::text",
+			inVLAN+` JOIN ports q ON q.device_id = p.device_id AND q.id <> p.id AND q.name ~ '\.[0-9]+$' AND substring(q.name from '\.([0-9]+)$') = substring(p.name from '\.([0-9]+)$')
+				JOIN ports qparent ON qparent.device_id = q.device_id AND qparent.name = regexp_replace(q.name, '\.[0-9]+$', '') AND qparent.vlans @> jsonb_build_array(jsonb_build_object('id', (v.attrs->>'vlan')::int))`,
+			hit("p.alias")+" AND NOT ("+hit("q.name")+" OR "+hit("q.alias")+")", "3", 10),
 		part(10, "subnet", "n.cidr::text", "n.description", "''", "'/ipam/subnets/' || n.id::text", "ipam_subnets n",
 			hit("n.cidr::text")+" OR "+hit("n.description")+" OR "+hit("n.location"), rank("n.cidr::text"), 12),
 		part(11, "address plan", "host(a.address)", "concat_ws(' · ', NULLIF(a.hostname, ''), NULLIF(a.description, ''), NULLIF(a.owner, ''), NULLIF(a.mac, ''))", "''", "'/ipam/subnets/' || a.subnet_id::text", "ipam_addresses a",

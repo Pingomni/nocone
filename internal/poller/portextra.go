@@ -154,6 +154,38 @@ func membersOf(list []byte) []int {
 	return out
 }
 
+// writtenPortLists reports whether a device gives its port lists as text, such as "493,4104,4106",
+// instead of a bit for each port. Junos does. It is decided over all of a device's lists at once:
+// one list alone could be a bitmap whose bytes happen to read as digits, but a device's worth of
+// bitmaps always holds bytes that aren't.
+func writtenPortLists(rows []snmp.Var) bool {
+	seen := false
+	for _, row := range rows {
+		list, ok := row.Value.([]byte)
+		if !ok {
+			continue
+		}
+		for _, b := range list {
+			if (b < '0' || b > '9') && b != ',' && b != ' ' {
+				return false
+			}
+			seen = true
+		}
+	}
+	return seen
+}
+
+// membersWritten reads a port list given as numbers separated by commas.
+func membersWritten(list []byte) []int {
+	var out []int
+	for _, field := range strings.FieldsFunc(string(list), func(r rune) bool { return r == ',' || r == ' ' }) {
+		if n, err := strconv.Atoi(field); err == nil && n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // bridgePorts maps a bridge's own port numbers to interfaces.
 func bridgePorts(c *snmp.Client) map[int]int {
 	rows, err := c.Walk(oidBasePortIfIndex)
@@ -196,6 +228,10 @@ func collectVLANs(c *snmp.Client, bridge map[int]int, ports map[int]*PortData) {
 	if err != nil {
 		return
 	}
+	members := membersOf
+	if writtenPortLists(egress) {
+		members = membersWritten
+	}
 	plain := map[string]map[int]bool{}
 	for _, row := range untagged {
 		list, ok := row.Value.([]byte)
@@ -203,7 +239,7 @@ func collectVLANs(c *snmp.Client, bridge map[int]int, ports map[int]*PortData) {
 			continue
 		}
 		set := map[int]bool{}
-		for _, base := range membersOf(list) {
+		for _, base := range members(list) {
 			set[base] = true
 		}
 		plain[vlanSuffix(row.OID, oidVlanUntagged)] = set
@@ -217,7 +253,7 @@ func collectVLANs(c *snmp.Client, bridge map[int]int, ports map[int]*PortData) {
 			continue
 		}
 		suffix := vlanSuffix(row.OID, oidVlanEgress)
-		for _, base := range membersOf(list) {
+		for _, base := range members(list) {
 			vlans[base]++
 			isTagged := !plain[suffix][base]
 			if isTagged {

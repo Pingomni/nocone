@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -146,6 +147,29 @@ func TestSearchFindsWhatWasMeant(t *testing.T) {
 	if got := titles(find("bank"), "port"); len(got) != 1 || got[0] != "xe-0/0/1.712" {
 		t.Fatalf("by description = %v", got)
 	}
+	// A bridge domain has no description of its own that a device reports. The interface that
+	// carries it has one, so searching for that finds the bridge domain and its other interface too.
+	set(`UPDATE ports SET vlans = '[{"id":780,"tagged":true}]' WHERE device_id = $1 AND name IN ('ae10', 'xe-0/0/5')`, dev.ID)
+	for i, port := range [][2]string{{"ae10", ""}, {"xe-0/0/5", ""}, {"ae10.812", "Cust:TS-Fibank-6400089"}, {"xe-0/0/5.812", ""}, {"xe-0/0/9.812", ""}, {"ae10.813", "Cust: Other"}} {
+		set(`INSERT INTO ports (tenant_id, device_id, if_index, name, alias) VALUES ($1, $2, $3, $4, $5)`, tenant, dev.ID, 100+i, port[0], port[1])
+	}
+	set(`UPDATE ports SET vlans = '[{"id":780,"tagged":true}]' WHERE device_id = $1 AND name IN ('ae10', 'xe-0/0/5')`, dev.ID)
+	entity("vlan", "780", "VLAN 780 BD812+780", map[string]string{"vlan": "780", "name": "BD812+780"})
+	fibank := find("fibank")
+	if got := titles(fibank, "vlan"); len(got) != 1 || got[0] != "VLAN 780 BD812+780" {
+		t.Fatalf("the bridge domain by its interface's description = %v", got)
+	}
+	// The interface itself, then the other one in the same bridge domain: not xe-0/0/9.812, whose
+	// port doesn't carry the VLAN, and not ae10.813, which is another customer's.
+	if got := titles(fibank, "port"); len(got) != 2 || got[0] != "ae10.812" || got[1] != "xe-0/0/5.812" {
+		t.Fatalf("interfaces for the description = %v", got)
+	}
+	for _, r := range fibank {
+		if r.Type == "vlan" && !strings.Contains(r.Detail, "ae10.812") {
+			t.Fatalf("the bridge domain doesn't say why it was found: %q", r.Detail)
+		}
+	}
+
 	// What was typed is text, never a pattern.
 	for _, q := range []string{"%", "_", `\`, "(", "[0-9]"} {
 		if got := find(q); len(got) != 0 {

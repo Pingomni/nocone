@@ -1,4 +1,5 @@
 import { Menu } from '../components/Shell'
+import { vlanColumns } from '../device/vlanMembers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -40,10 +41,6 @@ const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'package']
 const APP_KINDS = ['service', 'process', 'app_metric', 'app_version', 'runtime']
 // These have their own places on this page, under Ports and VLANs.
 const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
-const VLAN_COLUMNS = [
-  { label: 'VLAN', keys: ['vlan'] },
-  { label: 'Name', keys: ['name'] },
-]
 
 function Facts({ d }: { d: Device }) {
   const pingOnly = d.snmp_version === 'none'
@@ -293,7 +290,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
       {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} pingOnly={d.snmp_version === 'none'} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
       {active === 'ports' && <PortsTab deviceId={id} device={d} ports={portList} entities={entityList} canWrite={canWrite} />}
-      {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={VLAN_COLUMNS} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
+      {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={vlanColumns(id, portList)} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'apps' && <AppsTab deviceId={id} entities={entityList} events={events.data ?? []} />}
       {active === 'inventory' && <div className="grid"><EntityTabs deviceId={id} range={range} only={['Inventory']} /></div>}

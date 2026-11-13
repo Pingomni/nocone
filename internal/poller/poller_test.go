@@ -1210,6 +1210,26 @@ func TestMembersOf(t *testing.T) {
 	}
 }
 
+// Junos writes a VLAN's ports as numbers, not as a bit each. Read as bits, "493,4104,4106" names
+// ports that don't exist, and the VLAN's real ports are lost.
+func TestPortListsWrittenAsNumbers(t *testing.T) {
+	text := func(s string) snmp.Var { return snmp.Var{Value: []byte(s)} }
+	if !writtenPortLists([]snmp.Var{text("493,4104,4106"), text(""), text("12")}) {
+		t.Fatal("a device's written lists weren't recognised")
+	}
+	// One list of bits among them means the device writes bits.
+	if writtenPortLists([]snmp.Var{text("12"), {Value: []byte{0x81, 0x40}}}) {
+		t.Fatal("bitmaps were taken for written lists")
+	}
+	if writtenPortLists([]snmp.Var{text("")}) || writtenPortLists(nil) {
+		t.Fatal("empty lists say nothing about the form")
+	}
+	got := membersWritten([]byte("493, 4104,4106,,x"))
+	if len(got) != 3 || got[0] != 493 || got[1] != 4104 || got[2] != 4106 {
+		t.Fatalf("members = %v", got)
+	}
+}
+
 func TestRestartKeepsPortRatesUntilTheNextReading(t *testing.T) {
 	d, _, p, _ := pollOnce(t, simulator.Config{Name: "restart", Ports: 2, PeakBps: 1e9, Community: "public", Addr: "127.0.0.1:0"}, snmp.Credentials{Version: "2c", Community: "public"})
 	ctx := context.Background()
