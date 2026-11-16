@@ -88,8 +88,10 @@ type AgentItem struct {
 }
 
 // StoreAgentReport replaces what the agent last reported for a device.
-func (s *Store) StoreAgentReport(ctx context.Context, tenantID, deviceID string, items []AgentItem) error {
-	return db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+// It returns each kept measure's id by its key, so that the values can be kept as history.
+func (s *Store) StoreAgentReport(ctx context.Context, tenantID, deviceID string, items []AgentItem) (map[string]string, error) {
+	ids := map[string]string{}
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1)`, deviceID).Scan(&exists); err != nil {
 			return err
@@ -111,18 +113,24 @@ func (s *Store) StoreAgentReport(ctx context.Context, tenantID, deviceID string,
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, `
+			var id string
+			err = tx.QueryRow(ctx, `
 				INSERT INTO entities (tenant_id, device_id, kind, key, name, value, unit, attrs, state, state_text)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'), $9, $10)
-				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, attrs = COALESCE($8::jsonb, '{}'), state = $9, state_text = $10, last_seen = now()`,
-				tenantID, deviceID, item.Kind, key, item.Name, item.Value, item.Unit, attrs, item.State, item.StateText)
+				ON CONFLICT (device_id, kind, key) DO UPDATE SET name = $5, value = $6, unit = $7, attrs = COALESCE($8::jsonb, '{}'), state = $9, state_text = $10, last_seen = now()
+				RETURNING id::text`,
+				tenantID, deviceID, item.Kind, key, item.Name, item.Value, item.Unit, attrs, item.State, item.StateText).Scan(&id)
 			if err != nil {
 				return err
+			}
+			if item.Value != nil {
+				ids[item.Key] = id
 			}
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND key LIKE 'agent:%' AND NOT (key = ANY($2))`, deviceID, keys)
 		return err
 	})
+	return ids, err
 }
 
 // AllEntities lists collected items across devices, with problems first.

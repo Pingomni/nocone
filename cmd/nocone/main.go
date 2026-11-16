@@ -51,6 +51,7 @@ import (
 	"github.com/Pingomni/nocone/internal/problem"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
+	"github.com/Pingomni/nocone/internal/sources"
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
@@ -226,6 +227,8 @@ func runServer(ctx context.Context) error {
 		}
 	}()
 	metricsClient := metrics.New(cfg.VictoriaURL)
+	// Alert rules read graph history for conditions over a period, such as avg(value,5m).
+	alert.History = metricsClient
 	devices := device.NewStore(pool, box)
 	var workers sync.WaitGroup
 	defer workers.Wait()
@@ -283,6 +286,9 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { configRules.Run(ctx) })
 	apiServer.UseForwarding(forward.NewStore(pool, box))
 	apiServer.UsePush(push)
+	metricSources := sources.NewStore(pool, box, writer)
+	apiServer.UseSources(metricSources)
+	start(cfg.Roles["poller"], func() { metricSources.Run(ctx) })
 	apiServer.UseUpdates(update.NewChecker(buildinfo.Version, netguard.HTTPClient(30*time.Second, true)))
 	apiServer.UseSettings(settingsFrom(cfg))
 	apiServer.UsePortReader(localPoller)

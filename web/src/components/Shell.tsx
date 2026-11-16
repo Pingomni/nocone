@@ -119,7 +119,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 
 const CRUMB_NAMES: Record<string, string> = {
   dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', 'port-rules': 'Port rules', 'setup-rules': 'Setup rules', 'device-fields': 'Device fields', 'syslog-filters': 'Syslog filters', checks: 'Automatic checks', branding: 'Branding', 'audit-forwarding': 'Audit forwarding', 'config-rules': 'Configuration rules', downtime: 'Downtime calendar',
-  alerts: 'Alerts', rules: 'Rules', checkers: 'Rules', log: 'History', syslog: 'Syslog rules', contacts: 'Contacts', actions: 'Response actions', problems: 'Problems', ddos: 'DDoS attacks', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
+  alerts: 'Alerts', rules: 'Rules', checkers: 'Rules', log: 'History', syslog: 'Syslog rules', contacts: 'Contacts', variables: 'Variables', 'custom-metrics': 'Custom metrics', actions: 'Response actions', problems: 'Problems', ddos: 'DDoS attacks', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
   paths: 'Path monitor', locate: 'Find a host', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
 }
 const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
@@ -220,6 +220,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
     { to: '/locations', label: 'Locations', icon: MapPin },
     { to: '/services', label: 'Service checks', icon: Globe },
     ...(profile.billing ? [{ to: '/bills', label: 'Traffic accounting', icon: Receipt }] : []),
+    { to: '/devices/custom-metrics', label: 'Custom metrics', icon: Binary },
     { to: '/devices/custom-oids', label: 'Custom OIDs', icon: Binary },
   ]
   // A phone has a bar of tabs along the bottom, and the menu is a drawer. A foldable opened out, or

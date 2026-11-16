@@ -89,43 +89,84 @@ const agoWords = (seconds: number) => (seconds % 3600 === 0 ? `${seconds / 3600}
 
 // The same conditions as the text box holds, chosen from lists. It reads and writes that text,
 // so switching between the two never loses anything.
+// A measure read over a period instead of only now, written avg(value,5m).
+const OVER: [string, string][] = [['', 'now'], ['avg', 'on average over'], ['min', 'at its lowest over'], ['max', 'at its highest over'], ['delta', 'changed by, over'], ['nodata', 'has sent nothing for']]
+const FUNCTION = /^(avg|min|max|delta|nodata)\(\s*([a-z_]+)\s*,\s*(\d+[mhd])\s*\)$/i
+
+function splitMetric(text: string): { fn: string; metric: string; window: string } {
+  const m = FUNCTION.exec(text.trim())
+  return m ? { fn: m[1].toLowerCase(), metric: m[2], window: m[3] } : { fn: '', metric: text, window: '' }
+}
+const joinMetric = (fn: string, metric: string, window: string) => (fn ? `${fn}(${metric},${window || '5m'})` : metric)
+
+interface AlertVariable { id: string; name: string; value: string; description: string; devices: number }
+
+// The same conditions as the text box holds, chosen from lists. It reads and writes that text,
+// so switching between the two never loses anything.
 function ConditionBuilder({ text, metrics, onChange }: { text: string; metrics: CheckerMetric[]; onChange: (text: string) => void }) {
   const rows = parseConditions(text).conditions
+  const variables = useQuery({ queryKey: ['alert-variables'], queryFn: () => api.get<AlertVariable[]>('/alert-variables'), staleTime: 60_000 })
   const write = (next: CheckerCondition[]) => onChange(conditionsText(next))
   const set = (i: number, change: Partial<CheckerCondition>) => write(rows.map((r, k) => (k === i ? { ...r, ...change } : r)))
   const find = (name: string) => metrics.find(m => m.key === name || (m.also ?? '').split(/[ ,]+/).includes(name))
   const first = metrics[0]
+  const historic = metrics.filter(m => m.history)
   return (
     <div className="conditions">
       {rows.length === 0 && <p className="dim">No conditions yet. Add one to say what counts as a problem.</p>}
       {rows.map((row, i) => {
-        const metric = find(row.metric)
+        const parts = splitMetric(row.metric)
+        const metric = find(parts.metric)
         const op = OP_ALIAS[row.op] ?? row.op
         const offered = metric ? (metric.text ? TEXT_OPS : NUMBER_OPS) : [...NUMBER_OPS, ...TEXT_OPS.filter(([k]) => !NUMBER_OPS.some(([n]) => n === k))]
         const known = offered.some(([k]) => k === op)
-        const noValue = op === 'null' || op === 'notnull'
+        const nodata = parts.fn === 'nodata'
+        const noValue = op === 'null' || op === 'notnull' || nodata
         return (
-          <div className="condition-row" key={i}>
-            <select className="input" aria-label={`Condition ${i + 1}: what is measured`} value={metric?.key ?? row.metric} onChange={e => {
+          <div className={`condition-row${metric?.history ? ' over' : ''}`} key={i}>
+            <select className="input" aria-label={`Condition ${i + 1}: what is measured`} value={metric?.key ?? parts.metric} onChange={e => {
               const next = metrics.find(m => m.key === e.target.value)
               const stays = next && (next.text ? TEXT_OPS : NUMBER_OPS).some(([k]) => k === op)
-              set(i, { metric: e.target.value, op: stays ? op : next?.text ? 'eq' : 'gt' })
+              set(i, { metric: next?.history ? joinMetric(parts.fn, e.target.value, parts.window) : e.target.value, op: stays ? op : next?.text ? 'eq' : 'gt' })
             }}>
-              {!metric && <option value={row.metric}>{row.metric}</option>}
+              {!metric && <option value={parts.metric}>{parts.metric}</option>}
               {metrics.map(m => <option key={m.key} value={m.key}>{m.label.split(':')[0]}{m.unit ? ` (${m.unit})` : ''}</option>)}
             </select>
-            <select className="input" aria-label={`Condition ${i + 1}: how it compares`} value={op} onChange={e => set(i, { op: e.target.value, value: e.target.value === 'null' || e.target.value === 'notnull' ? '' : row.value })}>
-              {!known && <option value={op}>{op}</option>}
-              {offered.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-            </select>
+            {metric?.history && (
+              <span className="condition-over">
+                <select className="input" aria-label={`Condition ${i + 1}: now or over a period`} value={parts.fn} onChange={e => {
+                  const fn = e.target.value
+                  set(i, fn === 'nodata' ? { metric: joinMetric(fn, parts.metric, parts.window || '10m'), op: 'eq', value: '1' } : { metric: joinMetric(fn, parts.metric, parts.window), ...(nodata ? { op: 'gt', value: '' } : {}) })
+                }}>
+                  {OVER.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </select>
+                {parts.fn && <input className="input condition-window" aria-label={`Condition ${i + 1}: period, such as 5m, 1h or 1d`} spellCheck={false} placeholder="5m" value={parts.window} onChange={e => set(i, { metric: joinMetric(parts.fn, parts.metric, e.target.value.trim()) })} />}
+              </span>
+            )}
+            {nodata ? <span className="dim condition-note">Alerts when nothing arrives for that long.</span> : (
+              <select className="input" aria-label={`Condition ${i + 1}: how it compares`} value={op} onChange={e => set(i, { op: e.target.value, value: e.target.value === 'null' || e.target.value === 'notnull' ? '' : row.value })}>
+                {!known && <option value={op}>{op}</option>}
+                {offered.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            )}
             {noValue ? <span /> : <input className="input" aria-label={`Condition ${i + 1}: value`} spellCheck={false} list={`condition-values-${i}`} placeholder={VALUE_HINT[op] ?? (metric?.text ? (metric.label.split(':')[1]?.trim() ?? 'text') : 'number')} value={row.value} onChange={e => set(i, { value: e.target.value })} />}
-            {!noValue && <datalist id={`condition-values-${i}`}><option value="@previous">its value at the last poll</option>{metrics.filter(m => m.key.startsWith('limit_')).map(m => <option key={m.key} value={`@${m.key}`}>{m.label}</option>)}</datalist>}
+            {!noValue && (
+              <datalist id={`condition-values-${i}`}>
+                <option value="@previous">its value at the last poll</option>
+                {metrics.filter(m => m.key.startsWith('limit_')).map(m => <option key={m.key} value={`@${m.key}`}>{m.label}</option>)}
+                {metric?.history && <option value={`@avg(${metric.key},1d)`}>its average over the last day</option>}
+                {(variables.data ?? []).map(v => <option key={v.id} value={`{$${v.name}}`}>{v.description || `variable, ${v.value} unless the device sets its own`}</option>)}
+              </datalist>
+            )}
             <button type="button" className="btn small danger" aria-label={`Remove condition ${i + 1}`} onClick={() => write(rows.filter((_, k) => k !== i))}><Trash2 size={14} aria-hidden="true" /></button>
           </div>
         )
       })}
       <button type="button" className="btn small" disabled={!first || rows.length >= 20} onClick={() => write([...rows, { metric: first.key, op: first.text ? 'eq' : 'gt', value: '' }])}><Plus size={14} aria-hidden="true" /> Add condition</button>
-      <p className="hint">To compare with how it was at the last poll, use <code>@previous</code> as the value. That is how "changed" is said: <em>isn't @previous</em>.</p>
+      <p className="hint">
+        {historic.length > 0 && <>Measures with history can be read over a period: the average over 15 minutes, the highest over an hour, or nothing arriving at all. </>}
+        Compare with <code>@previous</code> for its value at the last poll, so "changed" is <em>isn't @previous</em>. Use a variable such as <code>{'{$CPU_HIGH}'}</code> as the value for a limit each device can set for itself: <Link to="/alerts/variables">variables</Link>.
+      </p>
     </div>
   )
 }

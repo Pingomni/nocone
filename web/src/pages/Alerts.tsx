@@ -174,6 +174,7 @@ export function AlertTabs({ children, title, sub, isAdmin }: { children: ReactNo
           <NavLink to="/alerts" end>Needs attention</NavLink>
           <NavLink to="/alerts/rules">Rules</NavLink>
           <NavLink to="/alerts/syslog">Syslog rules</NavLink>
+          <NavLink to="/alerts/variables">Variables</NavLink>
           {isAdmin !== false && <NavLink to="/alerts/contacts">Contacts</NavLink>}
           {canActions && <NavLink to="/alerts/actions">Actions</NavLink>}
           <NavLink to="/alerts/log">History</NavLink>

@@ -1,4 +1,6 @@
 import { DeviceFieldSettings } from './pages/DeviceFieldSettings'
+import { CustomMetrics } from './pages/CustomMetrics'
+import { AlertVariables } from './pages/AlertVariables'
 import { ProblemDetail } from './pages/ProblemDetail'
 import { SetupRules } from './pages/SetupRules'
 import { SyslogFilters } from './pages/SyslogFilters'
@@ -103,6 +105,7 @@ export default function App() {
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} canConfig={has('config.view')} />} />
 <Route path="/devices/:id/ports/:portId" element={<PortDetail canAck={can('alerts.ack')} canWrite={canManage} />} />
         <Route path="/devices/:id/edit" element={canManage ? <><DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} canConfig={has('config.view')} /><EditDevice /></> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/custom-metrics" element={<CustomMetrics canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/custom-oids" element={<CustomOids canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />
         <Route path="/ports" element={<Ports />} />
@@ -149,6 +152,7 @@ export default function App() {
         <Route path="/problems" element={<Problems canAck={can('alerts.ack')} canScan={can('devices.poll')} unscoped={!me.data.scoped} />} />
         <Route path="/problems/:id" element={<ProblemDetail canAck={can('alerts.ack')} />} />
         <Route path="/alerts/actions" element={can('actions.approve') && !me.data.scoped ? <ResponseActions canManage={has('actions.manage')} /> : <Navigate to="/alerts" replace />} />
+        <Route path="/alerts/variables" element={<AlertVariables canWrite={canRules && !me.data.scoped} isAdmin={canContacts} />} />
         <Route path="/alerts/contacts" element={canContacts ? <Channels /> : <Navigate to="/alerts" replace />} />
         <Route path="/alerts/checkers/new" element={canRules ? <><AlertRules canWrite isAdmin={canContacts} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
         <Route path="/alerts/checkers/:id/edit" element={canRules ? <><AlertRules canWrite isAdmin={canContacts} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />

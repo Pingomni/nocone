@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -853,9 +854,24 @@ func (s *Server) handleAgentReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "A report can hold at most 2000 items.")
 		return
 	}
-	if err := s.devices.StoreAgentReport(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"), req.Items); err != nil {
+	tenantID, deviceID := userFrom(r.Context()).TenantID, chi.URLParam(r, "id")
+	ids, err := s.devices.StoreAgentReport(r.Context(), tenantID, deviceID, req.Items)
+	if err != nil {
 		s.fail(w, "store agent report", err)
 		return
+	}
+	// What the agent measures is kept as history too, so it has graphs and rules can look back over it.
+	if s.metrics != nil && len(ids) > 0 {
+		at := time.Now()
+		samples := make([]metrics.Sample, 0, len(ids))
+		for _, item := range req.Items {
+			if id, ok := ids[item.Key]; ok && item.Value != nil && !math.IsNaN(*item.Value) && !math.IsInf(*item.Value, 0) {
+				samples = append(samples, metrics.Sample{Name: "nocone_entity_value", Labels: map[string]string{"tenant": tenantID, "device": deviceID, "entity": id}, Value: *item.Value, At: at})
+			}
+		}
+		if err := s.metrics.Write(r.Context(), samples); err != nil {
+			slog.Warn("keep agent measures as history", "device", deviceID, "error", err)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

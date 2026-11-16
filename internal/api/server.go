@@ -40,6 +40,7 @@ import (
 	"github.com/Pingomni/nocone/internal/ipam"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
+	"github.com/Pingomni/nocone/internal/sources"
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
@@ -61,6 +62,7 @@ type Server struct {
 	forwarding    *forward.Store
 	push          *webpush.Service
 	updates       *update.Checker
+	sources       *sources.Store
 	configRules   *configbackup.Rules
 	diskMu        sync.Mutex
 	diskCheckedAt time.Time
@@ -197,6 +199,7 @@ func (s *Server) Handler() http.Handler {
 			s.actionRoutes(r)
 			s.forwardingRoutes(r)
 			s.pushRoutes(r)
+			s.sourceRoutes(r)
 			s.configRuleRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)

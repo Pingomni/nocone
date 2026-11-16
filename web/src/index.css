@@ -2325,3 +2325,22 @@ a.problem-title:hover{color:var(--accent);text-decoration:underline}
   .settings-back small{display:block;margin-top:1px;color:var(--ink2);font-size:11.5px;font-weight:400}
   .settings-back span{display:flex;flex-direction:column;line-height:1.15}
 }
+/* Conditions over a period */
+.condition-row.over{grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto}
+.condition-over{display:flex;gap:6px;min-width:0}
+.condition-over select{flex:1;min-width:0}
+.condition-window{width:64px;flex:none;text-align:center}
+.condition-note{font-size:12.5px}
+@media (max-width:700px){.condition-row.over{grid-template-columns:minmax(0,1fr) auto}.condition-row.over>select:first-child,.condition-row.over>.condition-over{grid-column:1 / -1}}
+/* Custom metrics and variables */
+.source-items{border:0;margin:0;padding:0;display:grid;gap:8px}
+.source-items legend{font-size:12px;font-weight:600;padding:0;margin-bottom:2px}
+.source-item{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.6fr) 80px 80px auto;gap:6px;align-items:center}
+.source-items>.btn{justify-self:start}
+.source-try{margin-top:4px;padding:12px;border:1px solid var(--grid);border-radius:8px;background:var(--raise)}
+.source-try h3{margin:0 0 8px;font-size:13px;font-weight:600}
+.source-try .flash{margin:0 0 8px}
+.variables-how ol{margin:0;padding-left:20px;display:grid;gap:6px;max-width:80ch;font-size:13.5px}
+.variables-how code,.conditions .hint code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:var(--raise)}
+@media (max-width:700px){.source-item{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.source-item>.input:nth-child(2){grid-column:1 / -1;order:-1}}
+.source-kind{align-self:flex-start}

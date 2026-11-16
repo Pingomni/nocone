@@ -186,7 +186,35 @@ For what SNMP can't see from inside a Linux host. Create a device in NOCOne and 
 NOCONE_TOKEN=noc_... nocone-agent --server https://nocone.example.com --device DEVICE_ID
 ```
 
-It reports memory, load and disk use. Linux only for now.
+It reports memory, load, disk use, services and package counts on Linux, with fewer readings on FreeBSD and Windows. Its readings keep history, so they have graphs and alert rules can look back over them.
+
+### Your own measures
+
+Add commands and logs to `/etc/nocone-agent.conf` (on Windows, `%ProgramData%\nocone-agent\agent.conf`). The file must belong to root and be writable only by root, because the agent runs what it says.
+
+```
+# A command's first line becomes the value: a number, a number and a unit ("12 ms"), or text.
+command mail_queue = /usr/sbin/postqueue -j | wc -l
+command nginx_active = curl -s http://127.0.0.1/nginx_status | awk '/Active/ {print $3}'
+
+# How many new lines match the pattern since the last report; the last one is shown with it.
+log ssh_failures = /var/log/auth.log ~ Failed password
+
+# How long a command may run (default 10s).
+timeout = 10s
+```
+
+Run `nocone-agent --check` to see what each gives without reporting. Logs are counted from when the agent first sees them, and rotation is followed. The readings appear on the device under Health, Custom metrics, and alert rules for custom metrics can use them.
+
+## Custom metrics
+
+Devices, Custom metrics reads measures from a web API that answers JSON, or from a Prometheus endpoint, on a schedule. Each source belongs to a device; its readings get history and can be used in alert rules. Try a source before saving it to see what it reads.
+
+## Alert rules over time and per-device limits
+
+A condition can look at a measure over a period: its average, lowest or highest over 15 minutes, how much it changed in an hour, or that nothing arrived for 10 minutes. Written as text, these are `avg(value,15m)`, `min(...)`, `max(...)`, `delta(...)` and `nodata(...)`.
+
+A condition's value can be a variable such as `{$CPU_HIGH}`. Each device uses its own device field of that name when it has one, and otherwise the default set under Alerts, Variables.
 
 ## Grafana
 

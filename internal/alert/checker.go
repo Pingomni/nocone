@@ -47,6 +47,9 @@ type Metric struct {
 	Text  bool   `json:"text,omitempty"`
 	// Also is the name this goes by in Observium, which works too.
 	Also string `json:"also,omitempty"`
+	// History is true for a measure that can be read over a period: its average, lowest, highest,
+	// change, or whether anything arrived.
+	History bool `json:"history,omitempty"`
 }
 
 // EntityType is a kind of thing a checker can watch.
@@ -174,11 +177,21 @@ var entityTypeLabels = map[string]string{
 	"sensor": "Sensor", "status": "Status", "processor": "Processor", "memory": "Memory", "storage": "Storage",
 	"power": "Power", "bgp_peer": "BGP peer", "ospf_neighbour": "OSPF neighbour", "eigrp_peer": "EIGRP peer", "sla": "SLA",
 	"bfd": "BFD session", "vpn_tunnel": "VPN tunnel", "pseudowire": "Pseudowire", "wireless_ap": "Access point", "service": "Service",
-	"process": "Process", "printer_supply": "Printer supply", "qos_class": "QoS class", "custom": "Custom OID", "app_metric": "Application figure",
+	"process": "Process", "printer_supply": "Printer supply", "qos_class": "QoS class", "custom": "Custom metric", "app_metric": "Application figure",
 }
 
 // Catalog lists what checkers can watch and test.
 func Catalog() []EntityType {
+	out := catalog()
+	for i := range out {
+		for j := range out[i].Metrics {
+			out[i].Metrics[j].History = HasHistory(out[i].Metrics[j].Key)
+		}
+	}
+	return out
+}
+
+func catalog() []EntityType {
 	out := []EntityType{
 		{Key: "device", Label: "Device", Metrics: append(append(append([]Metric{}, deviceChecks...), deviceMetrics...), clockMetrics...)},
 		{Key: "port", Label: "Port", Metrics: append(append([]Metric{}, portMetrics...), clockMetrics...)},
@@ -251,7 +264,12 @@ func plainName(name string) string {
 func normalize(c *Condition, metrics []Metric, allowAttrs bool) error {
 	c.Metric = plainName(strings.TrimSpace(c.Metric))
 	c.Value = strings.TrimSpace(c.Value)
-	if !knownMetric(metrics, c.Metric) && !(allowAttrs && attrKey.MatchString(c.Metric)) {
+	settled, isFunction, err := checkFunction(c.Metric, metrics)
+	if err != nil {
+		return err
+	}
+	c.Metric = settled
+	if !isFunction && !knownMetric(metrics, c.Metric) && !(allowAttrs && attrKey.MatchString(c.Metric)) {
 		return auth.FormError(fmt.Sprintf("%q isn't something this can test.", c.Metric))
 	}
 	if len(c.Value) > 200 {
@@ -264,10 +282,20 @@ func normalize(c *Condition, metrics []Metric, allowAttrs bool) error {
 	c.Op = op
 	reference := strings.HasPrefix(c.Value, "@")
 	if reference && c.Value != "@previous" {
-		c.Value = "@" + plainName(c.Value[1:])
-		if !knownMetric(metrics, c.Value[1:]) && !(allowAttrs && attrKey.MatchString(c.Value[1:])) {
+		settled, isFunction, err := checkFunction(plainName(c.Value[1:]), metrics)
+		if err != nil {
+			return err
+		}
+		c.Value = "@" + settled
+		if !isFunction && !knownMetric(metrics, c.Value[1:]) && !(allowAttrs && attrKey.MatchString(c.Value[1:])) {
 			return auth.FormError(fmt.Sprintf("%s isn't something this can compare with.", c.Value))
 		}
+	}
+	if name, ok := variableName(c.Value); ok {
+		c.Value = "{$" + strings.ToUpper(name) + "}"
+		reference = true
+	} else if strings.HasPrefix(c.Value, "{$") {
+		return auth.FormError(fmt.Sprintf("%s isn't a variable name. Write it like {$CPU_HIGH}: letters, digits and underscores.", c.Value))
 	}
 	switch c.Op {
 	case "null", "notnull":
@@ -432,6 +460,10 @@ func (c Condition) test(values map[string]string, res compiled) (bool, string) {
 		if want, ok = values[want[1:]]; !ok || want == "" {
 			return false, actual
 		}
+	} else if name, ok := variableName(want); ok {
+		if want = values[variableKey+name]; want == "" {
+			return false, actual
+		}
 	}
 	a, aErr := strconv.ParseFloat(actual, 64)
 	b, bErr := strconv.ParseFloat(want, 64)
@@ -483,9 +515,11 @@ func (c Condition) test(values map[string]string, res compiled) (bool, string) {
 type target struct {
 	key, deviceID, device, entity string
 	deviceValues, values          map[string]string
-	groups                        []string
-	polled                        *time.Time
-	ignored                       bool
+	// fields are the device's own fields, by lower-case name, for variables.
+	fields  map[string]string
+	groups  []string
+	polled  *time.Time
+	ignored bool
 }
 
 func allHold(conditions []Condition, values map[string]string, res compiled) bool {
@@ -615,7 +649,8 @@ func renderMessage(template string, t target, failed []Failed) string {
 }
 
 const deviceBase = `d.id::text, ` + deviceLabel + `, d.host, d.sys_name, d.sys_descr, d.sys_contact, d.sys_location, d.vendor, d.device_type, d.profile_id, d.collector_site, d.last_polled_at,
-	(SELECT COALESCE(array_agg(g.name), '{}') FROM device_group_members m JOIN device_groups g ON g.id = m.group_id WHERE m.device_id = d.id)`
+	(SELECT COALESCE(array_agg(g.name), '{}') FROM device_group_members m JOIN device_groups g ON g.id = m.group_id WHERE m.device_id = d.id),
+	COALESCE((SELECT jsonb_object_agg(lower(f.name), d.custom->>f.id::text) FROM device_fields f WHERE f.tenant_id = d.tenant_id AND d.custom ? f.id::text), '{}')`
 
 // usable leaves out what shouldn't raise anything: maintenance, and devices that are down because
 // something they depend on failed.
@@ -667,7 +702,7 @@ func loadTargets(ctx context.Context, tx pgx.Tx, entityType string, now time.Tim
 	for rows.Next() {
 		var t target
 		var host, sysName, sysDescr, contact, location, vendor, deviceType, profile, site string
-		base := []any{&t.deviceID, &t.device, &host, &sysName, &sysDescr, &contact, &location, &vendor, &deviceType, &profile, &site, &t.polled, &t.groups}
+		base := []any{&t.deviceID, &t.device, &host, &sysName, &sysDescr, &contact, &location, &vendor, &deviceType, &profile, &site, &t.polled, &t.groups, &t.fields}
 		t.values = map[string]string{}
 		switch entityType {
 		case "device":
@@ -864,6 +899,10 @@ func checkerViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([
 			return nil, err
 		}
 	}
+	withHistory(ctx, r.tenantID, r.conditions, targets)
+	if err := withVariables(ctx, tx, r.conditions, targets); err != nil {
+		return nil, err
+	}
 	res := compiled{}
 	var out []violation
 	for _, t := range targets {
@@ -900,7 +939,7 @@ type Tested struct {
 const maxEntries = 1000
 
 // checkerEntries tests everything a checker covers, showing problems first.
-func checkerEntries(ctx context.Context, tx pgx.Tx, r Rule, open map[string]Entry, now time.Time) (Tested, error) {
+func checkerEntries(ctx context.Context, tx pgx.Tx, tenantID string, r Rule, open map[string]Entry, now time.Time) (Tested, error) {
 	targets, err := loadTargets(ctx, tx, r.EntityType, now)
 	if err != nil {
 		return Tested{}, err
@@ -910,11 +949,18 @@ func checkerEntries(ctx context.Context, tx pgx.Tx, r Rule, open map[string]Entr
 			return Tested{}, err
 		}
 	}
+	withHistory(ctx, tenantID, r.Conditions, targets)
+	if err := withVariables(ctx, tx, r.Conditions, targets); err != nil {
+		return Tested{}, err
+	}
 	used := map[string]bool{}
 	for _, c := range r.Conditions {
 		used[c.Metric] = true
 		if strings.HasPrefix(c.Value, "@") && c.Value != "@previous" {
 			used[c.Value[1:]] = true
+		}
+		if name, ok := variableName(c.Value); ok {
+			used[variableKey+name] = true
 		}
 	}
 	res := compiled{}
@@ -926,7 +972,11 @@ func checkerEntries(ctx context.Context, tx pgx.Tx, r Rule, open map[string]Entr
 		result.Matched++
 		entry := Entry{Key: t.key, DeviceID: t.deviceID, Device: t.device, Entity: t.entity, Status: "ok", Values: map[string]string{}}
 		for key := range used {
-			entry.Values[key] = t.values[key]
+			shown := key
+			if name, ok := strings.CutPrefix(key, variableKey); ok {
+				shown = "{$" + strings.ToUpper(name) + "}"
+			}
+			entry.Values[shown] = t.values[key]
 		}
 		entry.Failed = failures(r.Conditions, r.MatchAll, t.values, res)
 		switch {
@@ -991,7 +1041,7 @@ func naturalLess(a, b string) bool {
 func (s *Store) TestChecker(ctx context.Context, tenantID string, r Rule) (Tested, error) {
 	var out Tested
 	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) (err error) {
-		out, err = checkerEntries(ctx, tx, r, nil, time.Now())
+		out, err = checkerEntries(ctx, tx, tenantID, r, nil, time.Now())
 		return err
 	})
 	return out, err
@@ -1039,7 +1089,7 @@ func (s *Store) Entries(ctx context.Context, tenantID, id string) (Rule, Tested,
 		if err := alerts.Err(); err != nil {
 			return err
 		}
-		out, err = checkerEntries(ctx, tx, r, open, time.Now())
+		out, err = checkerEntries(ctx, tx, tenantID, r, open, time.Now())
 		return err
 	})
 	return r, out, err

@@ -464,6 +464,8 @@ export interface CheckerMetric {
   unit?: string
   text?: boolean
   also?: string
+  /** It can be read over a period: its average, lowest, highest, change, or whether anything arrived. */
+  history?: boolean
 }
 
 export interface CheckerCatalog {

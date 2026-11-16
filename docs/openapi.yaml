@@ -110,6 +110,19 @@ paths:
     get: {summary: "The installed version, the latest release in the configured GitHub repository, whether it can be installed from here, and how a running or finished update stands (platform administrators)", responses: {'200': {description: OK}}}
     post: {summary: "Install the latest release: a root helper downloads it, checks it is signed with the release key, backs up the database, installs it and restarts the service (platform administrators)", responses: {'202': {description: Started}, '409': {description: Nothing to install, or one is already running}}}
   /platform/update/check: {post: {summary: Ask GitHub again for the latest release (platform administrators), responses: {'200': {description: OK}}}}
+  /metric-sources:
+    get: {summary: "Places measures are read from besides SNMP: web APIs answering JSON and Prometheus endpoints, each tied to a device, with when each was last read and what went wrong. Headers are never returned", responses: {'200': {description: OK}}}
+    post: {summary: "Add a source: device_id, name, kind (json or prometheus), url, headers (Name: value lines, kept sealed), interval_s, enabled, and items [{name, path, unit, scale}] for JSON or prom {metrics, labels} for Prometheus (needs devices.manage)", responses: {'200': {description: Added}, '400': {description: Not valid}}}
+  /metric-sources/try: {post: {summary: "Read a source as entered without saving it, to see what it would keep: readings and problems. id uses a saved source's headers when keep_headers is set (needs devices.manage)", responses: {'200': {description: What it read}}}}
+  /metric-sources/{sourceID}:
+    put: {summary: "Change a source; keep_headers keeps the stored headers (needs devices.manage)", parameters: [{name: sourceID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: "Remove a source and the measures it read (needs devices.manage)", parameters: [{name: sourceID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /alert-variables:
+    get: {summary: "Defaults for {$NAME} in alert rule conditions, with how many devices set their own value in a device field of the same name", responses: {'200': {description: OK}}}
+    post: {summary: "Add a variable: name, value, description (needs alerts.rules)", responses: {'200': {description: Added}, '400': {description: Not valid}}}
+  /alert-variables/{variableID}:
+    put: {summary: Change a variable (needs alerts.rules), parameters: [{name: variableID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: Remove a variable (needs alerts.rules), parameters: [{name: variableID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
   /push:
     get: {summary: "What a browser needs to receive notifications from this server (public_key), and the browsers and installed apps the signed-in person already receives them in", responses: {'200': {description: OK}}}
   /push/devices: {post: {summary: "Turn notifications on in this browser: the subscription the browser made (endpoint, keys.p256dh, keys.auth) and a label. Only the browser makers' own push services are accepted", responses: {'204': {description: On}, '400': {description: Not valid}}}}

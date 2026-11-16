@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,7 +36,19 @@ func main() {
 	device := flag.String("device", "", "this host's device ID in NOCOne")
 	interval := flag.Duration("interval", time.Minute, "how often to report")
 	once := flag.Bool("once", false, "report once and exit")
+	configPath := flag.String("config", defaultConfigPath(), "file of your own commands and logs to watch")
+	statePath := flag.String("state", defaultStatePath(), "where to remember how far each log was read")
+	check := flag.Bool("check", false, "read the configuration, run it once, print what it gives, and exit without reporting")
 	flag.Parse()
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		log.Fatalf("configuration: %v", err)
+	}
+	watcher := newLogWatcher(*statePath)
+	if *check {
+		printCheck(cfg, watcher)
+		return
+	}
 	token := os.Getenv("NOCONE_TOKEN")
 	if *server == "" || *device == "" || token == "" {
 		log.Fatal("--server, --device and the NOCONE_TOKEN environment variable are required")
@@ -48,7 +61,7 @@ func main() {
 	client := &http.Client{Timeout: 20 * time.Second}
 	url := strings.TrimRight(*server, "/") + "/api/v1/devices/" + *device + "/agent"
 	for {
-		if err := report(ctx, client, url, token); err != nil {
+		if err := report(ctx, client, url, token, cfg, watcher); err != nil {
 			log.Printf("report failed: %v", err)
 			if *once {
 				os.Exit(1)
@@ -65,8 +78,10 @@ func main() {
 	}
 }
 
-func report(ctx context.Context, client *http.Client, url, token string) error {
-	body, err := json.Marshal(map[string]any{"items": collect()})
+func report(ctx context.Context, client *http.Client, url, token string, cfg config, watcher *logWatcher) error {
+	items := append(collect(), runCommands(cfg)...)
+	items = append(items, watcher.collect(cfg.logs)...)
+	body, err := json.Marshal(map[string]any{"items": items})
 	if err != nil {
 		return err
 	}
@@ -102,4 +117,20 @@ func run(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, name, args...).Output()
+}
+
+// printCheck shows what the configuration gives, for trying it out by hand.
+func printCheck(cfg config, watcher *logWatcher) {
+	items := append(runCommands(cfg), watcher.collect(cfg.logs)...)
+	if len(items) == 0 {
+		fmt.Println("No commands or logs are configured.")
+		return
+	}
+	for _, it := range items {
+		value := "-"
+		if it.Value != nil {
+			value = strconv.FormatFloat(*it.Value, 'f', -1, 64) + " " + it.Unit
+		}
+		fmt.Printf("%-24s %-14s %s %s\n", it.Name, strings.TrimSpace(value), it.State, it.StateText)
+	}
 }
