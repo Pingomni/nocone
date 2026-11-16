@@ -136,7 +136,7 @@ export function DataTable<T>({ id, rows, columns, rowKey, rowClass, expanded, em
         <button type="button" className="btn small" onClick={exportCsv}><Download size={13} aria-hidden="true" /> CSV</button>
       </div>
       {matching.length === 0 ? <p className="dim data-empty">{query ? 'Nothing matches that search.' : empty}</p> : (
-        <div className="tbl stack"><table>
+        <div className="tbl as-list"><table>
           <thead><tr>{shownColumns.map(c => {
             const sorted = sortKey === c.key
             return (
