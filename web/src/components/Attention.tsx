@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Affects } from './Affects'
 import { api } from '../lib/api'
+import { refreshIncidents } from '../lib/incidents'
 import { agoShort, count } from '../lib/format'
 import type { Alert, Problem } from '../lib/types'
 import { AlertTable, alertSilenced } from '../pages/Alerts'
@@ -48,8 +49,7 @@ function GroupRow({ group, canAck, nested }: { group: AlertGroup; canAck: boolea
       for (const a of group.alerts.filter(item => !item.acked_at)) await api.post(`/alerts/${a.id}/ack`)
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['alerts'] })
-      queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
+      refreshIncidents(queryClient)
     },
   })
   const one = group.alerts.length === 1
@@ -80,7 +80,7 @@ const CLOSE_HINT = 'Takes it off the list. If it is still happening, it opens ag
 function ProblemRow({ problem, related, canAck }: { problem: Problem; related: AlertGroup[]; canAck: boolean }) {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
-  const ack = useMutation({ mutationFn: () => api.post(`/problems/${problem.id}/ack`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }) })
+  const ack = useMutation({ mutationFn: () => api.post(`/problems/${problem.id}/ack`), onSettled: () => refreshIncidents(queryClient) })
   const close = useMutation({ mutationFn: () => api.post(`/problems/${problem.id}/close`), onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }) })
   const alertCount = related.reduce((sum, g) => sum + g.alerts.length, 0)
   return (

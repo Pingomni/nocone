@@ -8,6 +8,7 @@ import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-
 import { LogViewer } from '../components/LogViewer'
 import { Confirm, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
+import { refreshIncidents } from '../lib/incidents'
 import { ago, agoShort, count } from '../lib/format'
 import type { Alert, AlertRule, Channel, Duty, Problem, RuleKind } from '../lib/types'
 import { DutyEditor } from '../components/DutyEditor'
@@ -70,9 +71,7 @@ export function alertState(a: Alert): { key: 'new' | 'acked' | 'silenced' | 'wai
 export function AlertTable({ alerts, canAck, hideDevice, selectable }: { alerts: Alert[]; canAck: boolean; hideDevice?: boolean; selectable?: boolean }) {
   const queryClient = useQueryClient()
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['alerts'] })
-    queryClient.invalidateQueries({ queryKey: ['alerts-open'] })
-    queryClient.invalidateQueries({ queryKey: ['device-alerts'] })
+    refreshIncidents(queryClient)
   }
   const silenceBody = (choice: string) => (choice === 'ok' ? { until_ok: true } : choice === 'off' ? {} : { until: new Date(Date.now() + Number(choice) * 3_600_000).toISOString() })
   const ack = useMutation({ mutationFn: (id: string) => api.post(`/alerts/${id}/ack`), onSettled: refresh })

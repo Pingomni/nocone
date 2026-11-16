@@ -209,13 +209,18 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	if deviceID != "" {
 		return snap, nil
 	}
-	rows, err = tx.Query(ctx, `SELECT id::text, name, host, state, diagnosis, final_loss FROM trace_targets WHERE enabled AND state IN ('loss', 'latency', 'unreachable', 'loop') ORDER BY name`)
+	rows, err = tx.Query(ctx, `
+		SELECT t.id::text, t.name, t.host, t.state, t.diagnosis, t.final_loss, COALESCE(x.id::text, ''), COALESCE(x.label, ''), COALESCE(x.status, ''), COALESCE(x.maintenance, false)
+		FROM trace_targets t LEFT JOIN LATERAL (
+			SELECT d.id, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) AS label, d.status, d.maintenance_until > $1 AS maintenance
+			FROM trace_hops h JOIN devices d ON d.id = device_with_address(h.ip) WHERE h.target_id = t.id ORDER BY h.hop DESC LIMIT 1) x ON true
+		WHERE t.enabled AND t.state IN ('loss', 'latency', 'unreachable', 'loop') ORDER BY t.name`, now)
 	if err != nil {
 		return snap, fmt.Errorf("read paths: %w", err)
 	}
 	snap.Paths, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (pathState, error) {
 		var p pathState
-		err := r.Scan(&p.ID, &p.Name, &p.Host, &p.State, &p.Diagnosis, &p.Loss)
+		err := r.Scan(&p.ID, &p.Name, &p.Host, &p.State, &p.Diagnosis, &p.Loss, &p.ExitID, &p.ExitName, &p.ExitStatus, &p.ExitMaintenance)
 		return p, err
 	})
 	if err != nil {
@@ -284,7 +289,9 @@ func reconcile(ctx context.Context, tx pgx.Tx, tenantID, deviceID string, findin
 		firstSeen, lastSeen      time.Time
 	}
 	rows, err := tx.Query(ctx, `SELECT key, id::text, state, COALESCE(device_id::text, ''), title, first_seen, last_seen FROM problems
-		WHERE state <> 'resolved' AND ($1 = '' OR device_id = NULLIF($1, '')::uuid)`, deviceID)
+		WHERE state <> 'resolved' AND ($1 = '' OR device_id = NULLIF($1, '')::uuid AND key NOT LIKE 'path:%')`, deviceID)
+	// Paths are judged only when the whole network is scanned, so a scan of the device a path
+	// leaves through mustn't take its problem for gone.
 	if err != nil {
 		return result, err
 	}
@@ -471,6 +478,9 @@ func (s *Store) Acknowledge(ctx context.Context, user auth.User, ip, id string, 
 			return ErrNotFound
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, db.AckAlertsOfProblem, id, user.Username); err != nil {
 			return err
 		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "problem.acknowledge", strings.TrimSpace(title), ip, map[string]any{"id": id})

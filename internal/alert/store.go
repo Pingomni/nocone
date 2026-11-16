@@ -238,6 +238,9 @@ func (s *Store) Acknowledge(ctx context.Context, user auth.User, ip, id string) 
 		if err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, db.AckProblemOfAlert, id, user.Username); err != nil {
+			return err
+		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "alert.ack", message, ip, nil)
 	})
 }

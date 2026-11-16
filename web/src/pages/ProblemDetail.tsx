@@ -5,6 +5,7 @@ import { UPlotChart } from '../charts/UPlotChart'
 import { Affects } from '../components/Affects'
 import { Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
+import { refreshIncidents } from '../lib/incidents'
 import { ago, bits, count, duration } from '../lib/format'
 import type { Alert, DeviceEvent, Problem, RangeResult } from '../lib/types'
 import { AlertTable } from './Alerts'
@@ -78,7 +79,7 @@ export function ProblemDetail({ canAck }: { canAck: boolean }) {
     enabled: !!deviceId && !!from,
     queryFn: () => api.get<{ total: number; items: DeviceEvent[] }>(`/logs/events?device=${deviceId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=40`),
   })
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['problems'] })
+  const refresh = () => refreshIncidents(queryClient)
   const ack = useMutation({ mutationFn: () => api.post(`/problems/${id}/ack`), onSettled: refresh })
   const close = useMutation({ mutationFn: () => api.post(`/problems/${id}/close`), onSettled: refresh })
 

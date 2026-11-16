@@ -24,7 +24,7 @@ func TestBlackholingAPI(t *testing.T) {
 	}
 	clean := func() {
 		_ = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `DELETE FROM ddos_mitigations; DELETE FROM bgp_peers; DELETE FROM ddos_mitigation_settings; DELETE FROM ddos_settings`)
+			_, err := tx.Exec(ctx, `DELETE FROM ddos_mitigations; DELETE FROM bgp_peers; DELETE FROM ddos_settings`)
 			return err
 		})
 	}

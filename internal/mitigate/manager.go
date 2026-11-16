@@ -114,8 +114,8 @@ func (m *Manager) Reconcile(ctx context.Context, now time.Time) error {
 		}
 		rows, err = tx.Query(ctx, `
 			SELECT p.id::text, p.tenant_id::text, p.address, p.port, p.local_as, p.peer_as, p.router_id,
-				COALESCE(s.communities, '65535:666'), COALESCE(s.next_hop, '192.0.2.1'), COALESCE(s.next_hop6, '100::1'), COALESCE(s.mode, 'off')
-			FROM bgp_peers p JOIN tenants t ON t.id = p.tenant_id LEFT JOIN ddos_mitigation_settings s ON s.tenant_id = p.tenant_id
+				COALESCE(s.mitigation_communities, '65535:666'), COALESCE(s.mitigation_next_hop, '192.0.2.1'), COALESCE(s.mitigation_next_hop6, '100::1'), COALESCE(s.mitigation_mode, 'off')
+			FROM bgp_peers p JOIN tenants t ON t.id = p.tenant_id LEFT JOIN ddos_settings s ON s.tenant_id = p.tenant_id
 			WHERE p.enabled AND t.suspended_at IS NULL`)
 		if err != nil {
 			return err

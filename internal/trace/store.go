@@ -62,6 +62,10 @@ type Target struct {
 	State       string     `json:"state"`
 	Diagnosis   string     `json:"diagnosis"`
 	Hops        int        `json:"hops"`
+	// Exit is the last of the organization's own devices the path goes through: where it leaves
+	// the network.
+	ExitID   string `json:"exit_device_id"`
+	ExitName string `json:"exit_device"`
 }
 
 // RouteChange is the path settling on a different route.
@@ -78,11 +82,13 @@ type Store struct{ pool *pgxpool.Pool }
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const targetColumns = `t.id::text, t.name, t.host, t.method, t.port, t.interval_s, t.max_hops, t.loss_warn::float8, t.latency_warn::float8, t.enabled, t.last_run_at, t.last_error, t.address,
-	t.reached, t.samples, t.final_ms, t.final_avg_ms, t.final_loss, t.state, t.diagnosis, (SELECT count(*) FROM trace_hops h WHERE h.target_id = t.id)`
+	t.reached, t.samples, t.final_ms, t.final_avg_ms, t.final_loss, t.state, t.diagnosis, (SELECT count(*) FROM trace_hops h WHERE h.target_id = t.id),
+	COALESCE((SELECT d.id::text FROM trace_hops h JOIN devices d ON d.id = device_with_address(h.ip) WHERE h.target_id = t.id ORDER BY h.hop DESC LIMIT 1), ''),
+	COALESCE((SELECT COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host) FROM trace_hops h JOIN devices d ON d.id = device_with_address(h.ip) WHERE h.target_id = t.id ORDER BY h.hop DESC LIMIT 1), '')`
 
 func scanTarget(r pgx.CollectableRow) (Target, error) {
 	var t Target
-	err := r.Scan(&t.ID, &t.Name, &t.Host, &t.Method, &t.Port, &t.Interval, &t.MaxHops, &t.LossWarn, &t.LatencyWarn, &t.Enabled, &t.LastRun, &t.LastError, &t.Address, &t.Reached, &t.Samples, &t.FinalMs, &t.FinalAvg, &t.FinalLoss, &t.State, &t.Diagnosis, &t.Hops)
+	err := r.Scan(&t.ID, &t.Name, &t.Host, &t.Method, &t.Port, &t.Interval, &t.MaxHops, &t.LossWarn, &t.LatencyWarn, &t.Enabled, &t.LastRun, &t.LastError, &t.Address, &t.Reached, &t.Samples, &t.FinalMs, &t.FinalAvg, &t.FinalLoss, &t.State, &t.Diagnosis, &t.Hops, &t.ExitID, &t.ExitName)
 	return t, err
 }
 

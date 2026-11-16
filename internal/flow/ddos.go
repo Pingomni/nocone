@@ -992,6 +992,8 @@ type Event struct {
 	Signs      string          `json:"signs"`
 	// Fingerprint is what most of the attack's packets have in common.
 	Fingerprint string `json:"fingerprint"`
+	// Client is the customer the target belongs to in the address plan, if any.
+	Client string `json:"client"`
 }
 
 // Events lists a tenant's attacks: those going on first, then the most recent, back to since.
@@ -999,7 +1001,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 	rows, err := tx.Query(ctx, `
 		SELECT e.id::text, COALESCE(e.device_id::text, ''), COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host, ''),
 			e.source, e.target, e.vector, e.summary, e.started_at, e.last_seen_at, e.ended_at, e.peak_pps, e.peak_bps,
-			e.usual_pps, e.usual_bps, e.sources, e.top_sources, e.top_ports, e.protocols, e.signs, e.fingerprint
+			e.usual_pps, e.usual_bps, e.sources, e.top_sources, e.top_ports, e.protocols, e.signs, e.fingerprint, COALESCE(client_of_address(e.target), '')
 		FROM ddos_events e LEFT JOIN devices d ON d.id = e.device_id
 		WHERE e.ended_at IS NULL OR e.started_at >= $1
 		ORDER BY e.ended_at IS NULL DESC, e.started_at DESC LIMIT $2`, since, limit)
@@ -1011,7 +1013,7 @@ func Events(ctx context.Context, tx pgx.Tx, since time.Time, limit int) ([]Event
 	for rows.Next() {
 		var e Event
 		if err := rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.Source, &e.Target, &e.Vector, &e.Summary, &e.StartedAt, &e.LastSeenAt, &e.EndedAt,
-			&e.PeakPPS, &e.PeakBPS, &e.UsualPPS, &e.UsualBPS, &e.Sources, &e.TopSources, &e.TopPorts, &e.Protocols, &e.Signs, &e.Fingerprint); err != nil {
+			&e.PeakPPS, &e.PeakBPS, &e.UsualPPS, &e.UsualBPS, &e.Sources, &e.TopSources, &e.TopPorts, &e.Protocols, &e.Signs, &e.Fingerprint, &e.Client); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

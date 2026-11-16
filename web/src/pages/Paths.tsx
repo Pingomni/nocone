@@ -169,6 +169,7 @@ export function Paths({ canWrite }: { canWrite: boolean }) {
             { key: 'name', label: 'Path', fixed: true, nowrap: true, value: t => t.name, render: t => <Link to={`/paths/${t.id}`}>{t.name}</Link> },
             { key: 'status', label: 'Status', nowrap: true, value: t => (t.enabled ? (STATE[t.state] ?? STATE.waiting).label : 'Paused'), sortBy: t => (t.enabled ? (STATE[t.state] ?? STATE.waiting).label.replace('Healthy', 'zHealthy') : 'zzPaused'), render: t => (t.enabled ? <Status kind={(STATE[t.state] ?? STATE.waiting).kind}>{(STATE[t.state] ?? STATE.waiting).label}</Status> : <Status kind="off">Paused</Status>) },
             { key: 'host', label: 'Trace to', nowrap: true, className: 'mono', value: t => t.host },
+            { key: 'exit', label: 'Leaves through', nowrap: true, value: t => t.exit_device ?? '', render: t => (t.exit_device_id ? <Link to={`/devices/${t.exit_device_id}`}>{t.exit_device}</Link> : <span className="dim">–</span>) },
             { key: 'packet', label: 'Packet', nowrap: true, value: t => `${t.method.toUpperCase()}${t.method === 'tcp' ? ` ${t.port}` : ''}`, render: t => <span className="dim">{t.method.toUpperCase()}{t.method === 'tcp' ? ` ${t.port}` : ''}</span> },
             { key: 'hops', label: 'Hops', num: true, value: t => t.hops, render: t => count(t.hops) },
             { key: 'latest', label: 'Latest', num: true, nowrap: true, value: t => t.final_ms, render: t => ms(t.final_ms) },
@@ -231,7 +232,7 @@ export function PathDetail({ canWrite }: { canWrite: boolean }) {
   return (
     <>
       <div className="head">
-        <h1>{target.name}<span className="sub">{target.host}{target.address && target.address !== target.host ? ` (${target.address})` : ''}, {target.method.toUpperCase()}{target.method === 'tcp' ? ` port ${target.port}` : ''}, every {target.interval_s} seconds{target.last_run_at ? `, last traced ${ago(target.last_run_at)}` : ''}</span></h1>
+        <h1>{target.name}<span className="sub">{target.host}{target.address && target.address !== target.host ? ` (${target.address})` : ''}, {target.method.toUpperCase()}{target.method === 'tcp' ? ` port ${target.port}` : ''}, every {target.interval_s} seconds{target.last_run_at ? `, last traced ${ago(target.last_run_at)}` : ''}{target.exit_device_id && <>, leaves your network through <Link to={`/devices/${target.exit_device_id}`}>{target.exit_device}</Link></>}</span></h1>
         <div className="ipam-buttons">
           <button type="button" className="btn" onClick={exportHops}><Download size={15} aria-hidden="true" /> Export</button>
           {canWrite && <button type="button" className="btn" disabled={run.isPending || !target.enabled} onClick={() => run.mutate()}><RotateCw size={14} aria-hidden="true" /> Trace now</button>}

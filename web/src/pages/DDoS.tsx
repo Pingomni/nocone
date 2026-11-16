@@ -31,6 +31,8 @@ interface DDoSEvent {
   protocols: Record<string, number>
   signs: string
   fingerprint: string
+  /** The customer the target belongs to in the address plan. */
+  client: string
 }
 interface DDoSSettings { enabled: boolean; min_pps: number; min_mbps: number; factor: number; networks: string; watch_ports: boolean; min_sources: number; min_syn_pps: number }
 interface DDoSData { settings: DDoSSettings; events: DDoSEvent[] }
@@ -60,7 +62,7 @@ function Attack({ e }: { e: DDoSEvent }) {
     <li className={`problem ${live ? 'critical' : 'resolved'}`}>
       <div className="problem-head">
         {live ? <Status kind="critical">Going on</Status> : <Status kind="good">Ended</Status>}
-        <strong>{e.vector} on <span className="mono">{e.target}</span></strong>
+        <strong>{e.vector} on <span className="mono">{e.target}</span>{e.client && <>, customer {e.client}</>}</strong>
       </div>
       <p className="problem-meta">
         {e.device_id ? <span>{e.source === 'flow' ? 'Seen by ' : 'On '}<Link to={`/devices/${e.device_id}`}>{e.device_name}</Link></span> : <span className="problem-scope"><Network size={13} aria-hidden="true" /> Whole network</span>}

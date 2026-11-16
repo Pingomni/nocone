@@ -71,6 +71,9 @@ type alertFlap struct {
 type pathState struct {
 	ID, Name, Host, State, Diagnosis string
 	Loss                             float64
+	// The last of the organization's devices on the path, where it leaves the network.
+	ExitID, ExitName, ExitStatus string
+	ExitMaintenance              bool
 }
 
 type fullSubnet struct {
@@ -497,6 +500,10 @@ func networkFindings(s Snapshot, events map[string][]eventData, now time.Time) (
 			Evidence: hit})
 	}
 	for _, p := range s.Paths {
+		// A path leaving through a device under maintenance is expected to suffer.
+		if p.ExitMaintenance {
+			continue
+		}
 		severity, title := "warning", "Path to "+p.Name+" has high latency"
 		switch p.State {
 		case "loss":
@@ -509,8 +516,16 @@ func networkFindings(s Snapshot, events map[string][]eventData, now time.Time) (
 		case "loop":
 			severity, title = "critical", "Routing loop on the path to "+p.Name
 		}
-		out = append(out, Finding{Key: "path:" + p.ID, Kind: "path_" + p.State, Severity: severity, Hold: 5 * time.Minute, Title: title,
-			Cause: p.Diagnosis, Advice: "Open it under Path monitor to see each hop over time.", Evidence: []string{"Traced to " + p.Host}})
+		cause, evidence := p.Diagnosis, []string{"Traced to " + p.Host}
+		if p.ExitID != "" {
+			// The problem belongs to the device the path leaves the network through, so it shows there.
+			evidence = append(evidence, "Leaves your network through "+p.ExitName)
+			if p.ExitStatus != "" && p.ExitStatus != "up" {
+				cause = p.ExitName + ", where the path leaves your network, is " + p.ExitStatus + ". " + cause
+			}
+		}
+		out = append(out, Finding{Key: "path:" + p.ID, Kind: "path_" + p.State, DeviceID: p.ExitID, Severity: severity, Hold: 5 * time.Minute, Title: title,
+			Cause: strings.TrimSpace(cause), Advice: "Open it under Path monitor to see each hop over time.", Evidence: evidence})
 	}
 	if len(s.FullSubnets) > 0 {
 		lines := []string{}

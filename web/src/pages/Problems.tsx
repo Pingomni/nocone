@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Status, usePageTitle } from '../components/ui'
 import { Affects } from '../components/Affects'
 import { api } from '../lib/api'
+import { refreshIncidents } from '../lib/incidents'
 import { ago, count } from '../lib/format'
 import { deviceName, type Device, type Problem, type ProblemScan } from '../lib/types'
 import { brandName } from '../lib/brand'
@@ -15,11 +16,11 @@ export function ProblemList({ problems, canAck, hideDevice, brief }: { problems:
   const queryClient = useQueryClient()
   const ack = useMutation({
     mutationFn: (id: string) => api.post(`/problems/${id}/ack`),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }),
+    onSettled: () => refreshIncidents(queryClient),
   })
   const close = useMutation({
     mutationFn: (id: string) => api.post(`/problems/${id}/close`),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }),
+    onSettled: () => refreshIncidents(queryClient),
   })
   return (
     <ul className="problems">
@@ -79,7 +80,7 @@ export function Problems({ canAck, canScan, unscoped }: { canAck: boolean; canSc
   })
   const scan = useMutation({
     mutationFn: () => api.post<ProblemScan>(`${device ? `/devices/${device}` : ''}/problems/scan`),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['problems'] }),
+    onSettled: () => refreshIncidents(queryClient),
   })
   const list = problems.data ?? []
   return (

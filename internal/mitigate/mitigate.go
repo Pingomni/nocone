@@ -148,7 +148,7 @@ type Mitigation struct {
 // LoadSettings reads a tenant's settings, or the defaults.
 func LoadSettings(ctx context.Context, tx pgx.Tx) (Settings, error) {
 	s := DefaultSettings()
-	err := tx.QueryRow(ctx, `SELECT mode, minutes, max_active, communities, next_hop, next_hop6, protected FROM ddos_mitigation_settings`).
+	err := tx.QueryRow(ctx, `SELECT mitigation_mode, mitigation_minutes, mitigation_max_active, mitigation_communities, mitigation_next_hop, mitigation_next_hop6, mitigation_protected FROM ddos_settings`).
 		Scan(&s.Mode, &s.Minutes, &s.MaxActive, &s.Communities, &s.NextHop, &s.NextHop6, &s.Protected)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, nil
@@ -162,9 +162,10 @@ func SaveSettings(ctx context.Context, tx pgx.Tx, user auth.User, ip string, s S
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO ddos_mitigation_settings (tenant_id, mode, minutes, max_active, communities, next_hop, next_hop6, protected, updated_at)
+		INSERT INTO ddos_settings (tenant_id, mitigation_mode, mitigation_minutes, mitigation_max_active, mitigation_communities, mitigation_next_hop, mitigation_next_hop6, mitigation_protected, updated_at)
 		VALUES (current_setting('app.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, now())
-		ON CONFLICT (tenant_id) DO UPDATE SET mode = $1, minutes = $2, max_active = $3, communities = $4, next_hop = $5, next_hop6 = $6, protected = $7, updated_at = now()`,
+		ON CONFLICT (tenant_id) DO UPDATE SET mitigation_mode = $1, mitigation_minutes = $2, mitigation_max_active = $3, mitigation_communities = $4,
+			mitigation_next_hop = $5, mitigation_next_hop6 = $6, mitigation_protected = $7, updated_at = now()`,
 		s.Mode, s.Minutes, s.MaxActive, s.Communities, s.NextHop, s.NextHop6, s.Protected); err != nil {
 		return err
 	}
@@ -415,8 +416,8 @@ func propose(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
 	err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT e.tenant_id::text, e.id::text, e.target
-			FROM ddos_events e JOIN ddos_mitigation_settings s ON s.tenant_id = e.tenant_id
-			WHERE e.ended_at IS NULL AND e.source = 'flow' AND s.mode <> 'off' AND e.target !~ '/'
+			FROM ddos_events e JOIN ddos_settings s ON s.tenant_id = e.tenant_id
+			WHERE e.ended_at IS NULL AND e.source = 'flow' AND s.mitigation_mode <> 'off' AND e.target !~ '/'
 			  AND NOT EXISTS (SELECT 1 FROM ddos_mitigations m WHERE m.event_id = e.id)
 			ORDER BY e.started_at LIMIT 200`)
 		if err != nil {

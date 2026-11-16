@@ -50,7 +50,7 @@ func setup(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	if err := db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `DELETE FROM ddos_mitigations; DELETE FROM bgp_peers; DELETE FROM ddos_mitigation_settings; DELETE FROM ddos_events; DELETE FROM ddos_settings`)
+		_, err := tx.Exec(ctx, `DELETE FROM ddos_mitigations; DELETE FROM bgp_peers; DELETE FROM ddos_events; DELETE FROM ddos_settings`)
 		return err
 	}); err != nil {
 		t.Fatal(err)

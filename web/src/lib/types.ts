@@ -241,6 +241,9 @@ export interface IpamImportResult { added: number; skipped: number; errors: stri
 
 export interface TraceTarget {
   id: string
+  /** The last of your devices on the path: where it leaves your network. */
+  exit_device_id?: string
+  exit_device?: string
   name: string
   host: string
   method: string
