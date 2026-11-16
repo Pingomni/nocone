@@ -8,10 +8,10 @@ import { api } from '../lib/api'
 import { ago, count } from '../lib/format'
 import { deviceName, type Device } from '../lib/types'
 
-interface Item { name: string; path: string; unit?: string; scale?: number }
+export interface Item { name: string; path: string; unit?: string; scale?: number }
 interface Prom { metrics: string[]; labels?: string[] }
 interface Source {
-  id: string; device_id: string; device_name: string; name: string; kind: 'json' | 'prometheus'; url: string; has_headers: boolean
+  id: string; template?: string; device_id: string; device_name: string; name: string; kind: 'json' | 'prometheus'; url: string; has_headers: boolean
   interval_s: number; items: Item[]; prom: Prom; enabled: boolean; last_run_at: string | null; last_error: string; last_count: number
 }
 interface Reading { key: string; name: string; value: number | null; text?: string; unit?: string }
@@ -60,7 +60,6 @@ export function CustomMetrics({ canWrite }: { canWrite: boolean }) {
   const tryIt = useMutation({ mutationFn: () => api.post<{ readings: Reading[]; problems: string[] }>('/metric-sources/try', { ...body(form), id }) })
   const remove = useMutation({ mutationFn: (s: Source) => api.delete(`/metric-sources/${s.id}`), onSuccess: () => { setDeleting(null); refresh() } })
   const set = (change: Partial<Form>) => setForm(f => ({ ...f, ...change }))
-  const setItem = (i: number, change: Partial<Item>) => set({ items: form.items.map((it, k) => (k === i ? { ...it, ...change } : it)) })
   const submit = (e?: FormEvent) => { e?.preventDefault(); save.mutate() }
   const list = sources.data ?? []
   return (
@@ -74,14 +73,15 @@ export function CustomMetrics({ canWrite }: { canWrite: boolean }) {
         <ul className="slist" aria-label="Sources">
           {list.length === 0 && <li className="slist-empty">No sources yet. Add one to read, say, a UPS's battery from its web API, or a server's load from its Prometheus exporter.</li>}
           {list.map(s => (
-            <li key={s.id} className={s.enabled ? 'slist-row' : 'slist-row off'} onClick={() => canWrite && open(s)}>
+            <li key={s.id} className={s.enabled ? 'slist-row' : 'slist-row off'} onClick={() => canWrite && !s.template && open(s)}>
               <div><span className="slist-name">{s.name}</span><span className="slist-sub">{s.kind === 'json' ? 'JSON' : 'Prometheus'} from {(() => { try { return new URL(s.url).host } catch { return s.url } })()}, on <Link to={`/devices/${s.device_id}?tab=health`} onClick={e => e.stopPropagation()}>{s.device_name}</Link></span></div>
               <div className="slist-facts">{s.last_run_at ? `${count(s.last_count)} ${s.last_count === 1 ? 'value' : 'values'}, ${every(s.interval_s)}` : `Not read yet, ${every(s.interval_s)}`}</div>
               <div className="slist-flags">
+                {s.template && <Link className="flag" to="/devices/templates" onClick={e => e.stopPropagation()} title="Made by a template, and changed there">{s.template}</Link>}
                 {!s.enabled && <span className="flag off">Off</span>}
                 {s.enabled && s.last_error && <span className="flag warn" title={s.last_error}>Problem</span>}
               </div>
-              <div className="slist-side"><span className="slist-when">{s.last_run_at ? ago(s.last_run_at) : ''}</span>{canWrite && <button type="button" className="btn small" onClick={e => { e.stopPropagation(); open(s) }}>Edit</button>}</div>
+              <div className="slist-side"><span className="slist-when">{s.last_run_at ? ago(s.last_run_at) : ''}</span>{canWrite && !s.template && <button type="button" className="btn small" onClick={e => { e.stopPropagation(); open(s) }}>Edit</button>}</div>
             </li>
           ))}
         </ul>
@@ -104,41 +104,7 @@ export function CustomMetrics({ canWrite }: { canWrite: boolean }) {
               {(devices.data ?? []).map(d => <option key={d.id} value={d.id}>{deviceName(d)}</option>)}
             </select></label>
         </div>
-        <div className="segmented source-kind" role="group" aria-label="What the address answers with">
-          <button type="button" aria-pressed={form.kind === 'json'} onClick={() => set({ kind: 'json' })}>JSON from a web API</button>
-          <button type="button" aria-pressed={form.kind === 'prometheus'} onClick={() => set({ kind: 'prometheus' })}>Prometheus endpoint</button>
-        </div>
-        <div className="row">
-          <label className="field" style={{ flex: 3 }}>Address<input className="input" required type="url" spellCheck={false} placeholder={form.kind === 'json' ? 'https://ups-1.example.net/api/status' : 'http://10.0.0.5:9100/metrics'} value={form.url} onChange={e => set({ url: e.target.value })} /></label>
-          <label className="field" style={{ flex: 1 }}>Read every<select className="input" value={form.interval_s} onChange={e => set({ interval_s: Number(e.target.value) })}>
-            {[30, 60, 120, 300, 600, 1800, 3600].map(s => <option key={s} value={s}>{s < 60 ? `${s} seconds` : s === 60 ? '1 minute' : s < 3600 ? `${s / 60} minutes` : '1 hour'}</option>)}
-          </select></label>
-        </div>
-        <label className="field">Headers <span className="hint">Optional. One a line, such as Authorization: Bearer abc. Kept sealed and never shown again.{form.keep_headers && ' The saved ones are kept unless you type new ones.'}</span>
-          <textarea className="input mono" rows={2} spellCheck={false} autoComplete="off" placeholder={form.keep_headers ? 'Saved headers are kept' : 'X-Api-Key: …'} value={form.headers} onChange={e => set({ headers: e.target.value })} /></label>
-        {form.kind === 'json' ? (
-          <fieldset className="source-items">
-            <legend>Values to read</legend>
-            <p className="hint">Where each is in the answer, with dots and brackets: <code>battery.charge</code>, <code>data.fans[0].rpm</code>. Numbers, numbers in quotes and true or false are kept as numbers; anything else as text.</p>
-            {form.items.map((it, i) => (
-              <div className="source-item" key={i}>
-                <input className="input" aria-label={`Value ${i + 1}: name`} placeholder="Name" value={it.name} onChange={e => setItem(i, { name: e.target.value })} />
-                <input className="input mono" aria-label={`Value ${i + 1}: where in the answer`} spellCheck={false} placeholder="battery.charge" value={it.path} onChange={e => setItem(i, { path: e.target.value })} />
-                <input className="input" aria-label={`Value ${i + 1}: unit`} placeholder="Unit" value={it.unit ?? ''} onChange={e => setItem(i, { unit: e.target.value })} />
-                <input className="input" aria-label={`Value ${i + 1}: multiply by`} type="number" step="any" placeholder="× 1" value={it.scale ?? ''} onChange={e => setItem(i, { scale: e.target.value === '' ? undefined : Number(e.target.value) })} />
-                <button type="button" className="btn small danger" aria-label={`Remove value ${i + 1}`} disabled={form.items.length === 1} onClick={() => set({ items: form.items.filter((_, k) => k !== i) })}><Trash2 size={14} aria-hidden="true" /></button>
-              </div>
-            ))}
-            <button type="button" className="btn small" disabled={form.items.length >= 50} onClick={() => set({ items: [...form.items, { name: '', path: '' }] })}><Plus size={14} aria-hidden="true" /> Add a value</button>
-          </fieldset>
-        ) : (
-          <div className="row even">
-            <label className="field">Metrics to keep <span className="hint">Names, separated by commas. * stands for anything: node_load*, node_filesystem_avail_bytes.</span>
-              <input className="input mono" required spellCheck={false} placeholder="node_load1, node_filesystem_avail_bytes" value={form.metrics} onChange={e => set({ metrics: e.target.value })} /></label>
-            <label className="field">Only with labels <span className="hint">Optional, one a line: fstype!=tmpfs, job=node. At most 200 series are kept.</span>
-              <textarea className="input mono" rows={2} spellCheck={false} value={form.labels} onChange={e => set({ labels: e.target.value })} /></label>
-          </div>
-        )}
+        <SourceFields form={form} set={set} />
         <label className="check"><input type="checkbox" checked={form.enabled} onChange={e => set({ enabled: e.target.checked })} /> Read it on schedule</label>
         {tryIt.isError && <div className="flash" role="alert">{tryIt.error.message}</div>}
         {tryIt.data && (
@@ -155,6 +121,52 @@ export function CustomMetrics({ canWrite }: { canWrite: boolean }) {
         )}
       </Drawer>
       <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="Its measures are removed from the device, with their alert state. Graph history already kept stays until it ages out." confirm="Delete source" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
+    </>
+  )
+}
+
+export interface SourceForm { kind: 'json' | 'prometheus'; url: string; headers: string; keep_headers: boolean; interval_s: number; items: Item[]; metrics: string; labels: string }
+
+// What to read and from where: shared by a device's own sources and a template's.
+export function SourceFields<F extends SourceForm>({ form, set, template }: { form: F; set: (change: Partial<F>) => void; template?: boolean }) {
+  const setItem = (i: number, change: Partial<Item>) => set({ items: form.items.map((it, k) => (k === i ? { ...it, ...change } : it)) } as Partial<F>)
+  return (
+    <>
+        <div className="segmented source-kind" role="group" aria-label="What the address answers with">
+          <button type="button" aria-pressed={form.kind === 'json'} onClick={() => set({ kind: 'json' } as Partial<F>)}>JSON from a web API</button>
+          <button type="button" aria-pressed={form.kind === 'prometheus'} onClick={() => set({ kind: 'prometheus' } as Partial<F>)}>Prometheus endpoint</button>
+        </div>
+        <div className="row">
+          <label className="field" style={{ flex: 3 }}>Address<input className="input" required type="url" spellCheck={false} placeholder={template ? (form.kind === 'json' ? 'https://{host}/api/status' : 'http://{host}:9100/metrics') : form.kind === 'json' ? 'https://ups-1.example.net/api/status' : 'http://10.0.0.5:9100/metrics'} value={form.url} onChange={e => set({ url: e.target.value } as Partial<F>)} /></label>
+          <label className="field" style={{ flex: 1 }}>Read every<select className="input" value={form.interval_s} onChange={e => set({ interval_s: Number(e.target.value) } as Partial<F>)}>
+            {[30, 60, 120, 300, 600, 1800, 3600].map(s => <option key={s} value={s}>{s < 60 ? `${s} seconds` : s === 60 ? '1 minute' : s < 3600 ? `${s / 60} minutes` : '1 hour'}</option>)}
+          </select></label>
+        </div>
+        <label className="field">Headers <span className="hint">Optional. One a line, such as Authorization: Bearer abc. Kept sealed and never shown again.{form.keep_headers && ' The saved ones are kept unless you type new ones.'}</span>
+          <textarea className="input mono" rows={2} spellCheck={false} autoComplete="off" placeholder={form.keep_headers ? 'Saved headers are kept' : 'X-Api-Key: …'} value={form.headers} onChange={e => set({ headers: e.target.value } as Partial<F>)} /></label>
+        {form.kind === 'json' ? (
+          <fieldset className="source-items">
+            <legend>Values to read</legend>
+            <p className="hint">Where each is in the answer, with dots and brackets: <code>battery.charge</code>, <code>data.fans[0].rpm</code>. Numbers, numbers in quotes and true or false are kept as numbers; anything else as text.</p>
+            {form.items.map((it, i) => (
+              <div className="source-item" key={i}>
+                <input className="input" aria-label={`Value ${i + 1}: name`} placeholder="Name" value={it.name} onChange={e => setItem(i, { name: e.target.value })} />
+                <input className="input mono" aria-label={`Value ${i + 1}: where in the answer`} spellCheck={false} placeholder="battery.charge" value={it.path} onChange={e => setItem(i, { path: e.target.value })} />
+                <input className="input" aria-label={`Value ${i + 1}: unit`} placeholder="Unit" value={it.unit ?? ''} onChange={e => setItem(i, { unit: e.target.value })} />
+                <input className="input" aria-label={`Value ${i + 1}: multiply by`} type="number" step="any" placeholder="× 1" value={it.scale ?? ''} onChange={e => setItem(i, { scale: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                <button type="button" className="btn small danger" aria-label={`Remove value ${i + 1}`} disabled={form.items.length === 1} onClick={() => set({ items: form.items.filter((_, k) => k !== i) } as Partial<F>)}><Trash2 size={14} aria-hidden="true" /></button>
+              </div>
+            ))}
+            <button type="button" className="btn small" disabled={form.items.length >= 50} onClick={() => set({ items: [...form.items, { name: '', path: '' }] } as Partial<F>)}><Plus size={14} aria-hidden="true" /> Add a value</button>
+          </fieldset>
+        ) : (
+          <div className="row even">
+            <label className="field">Metrics to keep <span className="hint">Names, separated by commas. * stands for anything: node_load*, node_filesystem_avail_bytes.</span>
+              <input className="input mono" required spellCheck={false} placeholder="node_load1, node_filesystem_avail_bytes" value={form.metrics} onChange={e => set({ metrics: e.target.value } as Partial<F>)} /></label>
+            <label className="field">Only with labels <span className="hint">Optional, one a line: fstype!=tmpfs, job=node. At most 200 series are kept.</span>
+              <textarea className="input mono" rows={2} spellCheck={false} value={form.labels} onChange={e => set({ labels: e.target.value } as Partial<F>)} /></label>
+          </div>
+        )}
     </>
   )
 }

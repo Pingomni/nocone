@@ -418,6 +418,7 @@ export function AlertRules({ canWrite, isAdmin, syslog }: { canWrite: boolean; i
               <div><span className="slist-name">{r.name}</span><span className="slist-sub">{r.kind === 'checker' ? <>{r.entity_type}: <span className="mono">{conditionSummary(r.conditions, r.match_all)}</span></> : <>{KIND[r.kind]}{usesThreshold(r.kind) && ` ${r.threshold}%`}</>}</span></div>
               <div className="slist-facts">{LABEL[r.severity]}, {waitText(r.for_seconds)}</div>
               <div className="slist-flags">
+                {r.template_id && <Link className="flag" to={`/devices/templates/${r.template_id}`} onClick={e => e.stopPropagation()} title="Covers only this template's devices">{r.template_name}</Link>}
                 {!r.enabled && <span className="flag off">Off</span>}
                 {r.open_alerts > 0 && <span className="flag warn">{count(r.open_alerts)} active</span>}
               </div>

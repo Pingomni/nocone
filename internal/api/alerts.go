@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -206,10 +207,19 @@ func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
-	var rule alert.Rule
-	if !decodeJSON(w, r, &rule) {
+	var raw json.RawMessage
+	if !decodeJSON(w, r, &raw) {
 		return
 	}
+	var rule alert.Rule
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &rule) != nil || json.Unmarshal(raw, &fields) != nil {
+		writeError(w, http.StatusBadRequest, "Request body is not valid JSON.")
+		return
+	}
+	// A client that doesn't know about templates leaves a rule in the one it is in.
+	_, named := fields["template_id"]
+	rule.KeepTemplate = !named
 	if err := rule.Validate(); err != nil {
 		alertError(w, "validate rule", err)
 		return

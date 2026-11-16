@@ -1,0 +1,25 @@
+{
+  "format": "nocone-template",
+  "version": 1,
+  "name": "Linux server (Prometheus node exporter)",
+  "description": "Load, memory and free disk space read from node exporter on port 9100 of each device. Alerts when load stays high and when the exporter stops answering.",
+  "custom_oids": [],
+  "sources": [
+    {"name": "Node exporter", "kind": "prometheus", "url": "http://{host}:9100/metrics", "interval_s": 60,
+     "prom": {"metrics": ["node_load1", "node_load15", "node_memory_MemAvailable_bytes", "node_memory_MemTotal_bytes", "node_filesystem_avail_bytes"],
+              "labels": ["fstype!=tmpfs", "fstype!=overlay", "fstype!=squashfs"]}}
+  ],
+  "variables": [
+    {"name": "LOAD_HIGH", "value": "4"}
+  ],
+  "rules": [
+    {"name": "Server load high", "kind": "checker", "entity_type": "custom", "severity": "warning", "for_seconds": 0, "enabled": true, "match_all": true, "send_recovery": true,
+     "conditions": [{"metric": "avg(value,15m)", "op": "gt", "value": "{$LOAD_HIGH}"}],
+     "ruleset": {"condition": "AND", "rules": [{"scope": "entity", "metric": "name", "op": "match", "value": "Node exporter: node_load15"}]},
+     "message": "{device} load has averaged over {$LOAD_HIGH} for 15 minutes"},
+    {"name": "Node exporter not answering", "kind": "checker", "entity_type": "custom", "severity": "serious", "for_seconds": 0, "enabled": true, "match_all": true, "send_recovery": true,
+     "conditions": [{"metric": "nodata(value,10m)", "op": "eq", "value": "1"}],
+     "ruleset": {"condition": "AND", "rules": [{"scope": "entity", "metric": "name", "op": "match", "value": "Node exporter: node_load1"}]},
+     "message": "Nothing has come from node exporter on {device} for 10 minutes"}
+  ]
+}

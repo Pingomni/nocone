@@ -1,0 +1,32 @@
+{
+  "format": "nocone-template",
+  "version": 1,
+  "name": "UPS (standard UPS MIB)",
+  "description": "Battery charge, runtime left, output load, battery temperature and time on battery, read over SNMP from any UPS that speaks the standard UPS MIB (RFC 1628). Alerts when it runs on battery, when the charge is low and when it is heavily loaded.",
+  "custom_oids": [
+    {"name": "UPS battery charge", "oid": "1.3.6.1.2.1.33.1.2.4.0", "unit": "%", "description": "Charge left in the battery."},
+    {"name": "UPS runtime left", "oid": "1.3.6.1.2.1.33.1.2.3.0", "unit": "min", "description": "How long the battery would last at the present load."},
+    {"name": "UPS seconds on battery", "oid": "1.3.6.1.2.1.33.1.2.2.0", "unit": "s", "description": "How long it has run on battery; 0 on mains power."},
+    {"name": "UPS output load", "oid": "1.3.6.1.2.1.33.1.4.4.1.5.1", "unit": "%", "description": "Load on the first output phase, as a share of what the UPS can carry."},
+    {"name": "UPS battery temperature", "oid": "1.3.6.1.2.1.33.1.2.7.0", "unit": "°C"}
+  ],
+  "sources": [],
+  "variables": [
+    {"name": "UPS_CHARGE_LOW", "value": "50"},
+    {"name": "UPS_LOAD_HIGH", "value": "80"}
+  ],
+  "rules": [
+    {"name": "UPS on battery", "kind": "checker", "entity_type": "custom", "severity": "serious", "for_seconds": 60, "enabled": true, "match_all": true, "send_recovery": true,
+     "conditions": [{"metric": "value", "op": "gt", "value": "0"}],
+     "ruleset": {"condition": "AND", "rules": [{"scope": "entity", "metric": "name", "op": "match", "value": "UPS seconds on battery*"}]},
+     "message": "{device} is running on battery"},
+    {"name": "UPS battery low", "kind": "checker", "entity_type": "custom", "severity": "critical", "for_seconds": 0, "enabled": true, "match_all": true, "send_recovery": true,
+     "conditions": [{"metric": "value", "op": "lt", "value": "{$UPS_CHARGE_LOW}"}],
+     "ruleset": {"condition": "AND", "rules": [{"scope": "entity", "metric": "name", "op": "match", "value": "UPS battery charge*"}]},
+     "message": "{device} battery is at {value}%"},
+    {"name": "UPS heavily loaded", "kind": "checker", "entity_type": "custom", "severity": "warning", "for_seconds": 0, "enabled": true, "match_all": true, "send_recovery": true,
+     "conditions": [{"metric": "avg(value,15m)", "op": "gt", "value": "{$UPS_LOAD_HIGH}"}],
+     "ruleset": {"condition": "AND", "rules": [{"scope": "entity", "metric": "name", "op": "match", "value": "UPS output load*"}]},
+     "message": "{device} output load has averaged over {$UPS_LOAD_HIGH}% for 15 minutes"}
+  ]
+}

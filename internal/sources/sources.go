@@ -34,7 +34,9 @@ const (
 
 // Source is one place measures are read from, as people see it. Headers are never shown.
 type Source struct {
-	ID         string     `json:"id"`
+	ID string `json:"id"`
+	// Template is the template that made this copy, which is changed there instead.
+	Template   string     `json:"template,omitempty"`
 	DeviceID   string     `json:"device_id"`
 	DeviceName string     `json:"device_name"`
 	Name       string     `json:"name"`
@@ -180,12 +182,12 @@ func guardedClient(context.Context) *http.Client {
 	}}
 }
 
-const columns = `s.id::text, s.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), s.name, s.kind, s.url, s.headers IS NOT NULL, s.interval_s, s.spec, s.enabled, s.last_run_at, s.last_error, s.last_count`
+const columns = `s.id::text, COALESCE((SELECT t.name FROM template_sources ts JOIN templates t ON t.id = ts.template_id WHERE ts.id = s.template_source_id), ''), s.device_id::text, COALESCE(NULLIF(d.display_name, ''), NULLIF(d.sys_name, ''), d.host), s.name, s.kind, s.url, s.headers IS NOT NULL, s.interval_s, s.spec, s.enabled, s.last_run_at, s.last_error, s.last_count`
 
 func scanSource(row pgx.Row) (Source, error) {
 	var s Source
 	var spec []byte
-	err := row.Scan(&s.ID, &s.DeviceID, &s.DeviceName, &s.Name, &s.Kind, &s.URL, &s.HasHeaders, &s.IntervalS, &spec, &s.Enabled, &s.LastRunAt, &s.LastError, &s.LastCount)
+	err := row.Scan(&s.ID, &s.Template, &s.DeviceID, &s.DeviceName, &s.Name, &s.Kind, &s.URL, &s.HasHeaders, &s.IntervalS, &spec, &s.Enabled, &s.LastRunAt, &s.LastError, &s.LastCount)
 	if err != nil {
 		return s, err
 	}
@@ -262,6 +264,10 @@ func (s *Store) Save(ctx context.Context, user auth.User, ip, id string, in Inpu
 				user.TenantID, in.DeviceID, in.Name, in.Kind, in.URL, sealed, in.IntervalS, spec, in.Enabled, user.Username).Scan(&id)
 		} else {
 			var oldDevice string
+			var fromTemplate bool
+			if err := tx.QueryRow(ctx, `SELECT template_source_id IS NOT NULL FROM metric_sources WHERE id = $1`, id).Scan(&fromTemplate); err == nil && fromTemplate {
+				return auth.FormError("This source comes from a template. Change it in the template.")
+			}
 			err = tx.QueryRow(ctx, `UPDATE metric_sources SET device_id = $2, name = $3, kind = $4, url = $5,
 				headers = CASE WHEN $10 AND $6::bytea IS NULL THEN headers ELSE $6 END, interval_s = $7, spec = $8, enabled = $9, next_run_at = now()
 				WHERE id = $1 RETURNING (SELECT device_id::text FROM metric_sources WHERE id = $1)`,
@@ -275,7 +281,7 @@ func (s *Store) Save(ctx context.Context, user auth.User, ip, id string, in Inpu
 			}
 		}
 		if err != nil {
-			if strings.Contains(err.Error(), "metric_sources_tenant_id_name_key") {
+			if strings.Contains(err.Error(), "metric_sources_name") {
 				return auth.FormError("Another source already has that name.")
 			}
 			return err
@@ -289,7 +295,7 @@ func (s *Store) Save(ctx context.Context, user auth.User, ip, id string, in Inpu
 func (s *Store) Delete(ctx context.Context, user auth.User, ip, id string) error {
 	return db.InTenant(ctx, s.pool, user.TenantID, func(tx pgx.Tx) error {
 		var name, deviceID string
-		err := tx.QueryRow(ctx, `DELETE FROM metric_sources WHERE id = $1 RETURNING name, device_id::text`, id).Scan(&name, &deviceID)
+		err := tx.QueryRow(ctx, `DELETE FROM metric_sources WHERE id = $1 AND template_source_id IS NULL RETURNING name, device_id::text`, id).Scan(&name, &deviceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -505,4 +511,35 @@ func (s *Store) store(ctx context.Context, d due, readings []Reading, reached bo
 		return s.writer.Write(ctx, samples)
 	}
 	return nil
+}
+
+// HostPlaceholder in a template's address stands for each device's own address.
+const HostPlaceholder = "{host}"
+
+// CheckForTemplate checks a source a template copies to each of its devices. It belongs to no
+// device yet, and its address may say {host}.
+func CheckForTemplate(in *Input) error {
+	in.URL = strings.TrimSpace(in.URL)
+	probe := *in
+	probe.DeviceID = "template"
+	probe.URL = strings.ReplaceAll(in.URL, HostPlaceholder, "device.example.net")
+	err := probe.validate()
+	url := in.URL
+	*in = probe
+	in.DeviceID, in.URL = "", url
+	return err
+}
+
+// Spec is what a source reads, as it is stored.
+func Spec(in Input) ([]byte, error) { return specOf(in) }
+
+// SealHeaders seals "Name: value" lines for storing, or returns nil for none.
+func (s *Store) SealHeaders(text string) ([]byte, error) { return s.sealHeaders(text) }
+
+// AddressFor puts a device's address in place of {host}, bracketing an IPv6 address.
+func AddressFor(pattern, host string) string {
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	return strings.ReplaceAll(pattern, HostPlaceholder, host)
 }

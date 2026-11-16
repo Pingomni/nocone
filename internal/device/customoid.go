@@ -175,10 +175,13 @@ func (s *Store) DeleteCustomOID(ctx context.Context, user auth.User, ip, id stri
 	})
 }
 
-// CustomOIDsFor lists what's to be read from one device, for the poller. It runs as the system.
+// CustomOIDsFor lists what's to be read from one device, for the poller: what was added to it, and
+// what its templates add. It runs as the system.
 func CustomOIDsFor(ctx context.Context, tx pgx.Tx, deviceID string) ([]CustomOID, error) {
 	rows, err := tx.Query(ctx, `SELECT c.id::text, c.name, c.oid, c.counter, c.unit, c.scale FROM custom_oids c
-		JOIN device_custom_oids d ON d.custom_oid_id = c.id WHERE d.device_id = $1 ORDER BY c.name`, deviceID)
+		WHERE c.id IN (SELECT custom_oid_id FROM device_custom_oids WHERE device_id = $1
+			UNION SELECT o.custom_oid_id FROM template_oids o JOIN template_devices t ON t.template_id = o.template_id WHERE t.device_id = $1)
+		ORDER BY c.name`, deviceID)
 	if err != nil {
 		return nil, err
 	}

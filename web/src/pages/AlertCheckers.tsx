@@ -422,13 +422,15 @@ export function CheckerEditor() {
   const [ruleset, setRuleset] = useState<CheckerRuleset>(emptyRuleset)
   const [channelIds, setChannelIds] = useState<string[]>([])
   const [enabled, setEnabled] = useState(true)
+  const [templateId, setTemplateId] = useState(params.get('template') ?? '')
+  const templates = useQuery({ queryKey: ['templates'], queryFn: () => api.get<{ id: string; name: string; devices: number }[]>('/templates'), retry: false })
   const [error, setError] = useState('')
   const [result, setResult] = useState<CheckerTest | null>(null)
   const [asText, setAsText] = useState(false)
   useEffect(() => {
     if (source) {
       setName(id ? source.name : `Copy of ${source.name}`); setSeverity(source.severity); setWait(String(source.for_seconds)); setEscalate(String(source.escalate_after_s)); setPolicy(source.escalation_policy_id ?? '')
-      setMessage(source.message); setRecovery(source.send_recovery); setMatchAll(source.match_all); setConditionText(conditionsText(source.conditions)); setRuleset(source.ruleset?.condition ? source.ruleset : emptyRuleset()); setChannelIds(source.channel_ids); setEnabled(source.enabled)
+      setMessage(source.message); setRecovery(source.send_recovery); setMatchAll(source.match_all); setConditionText(conditionsText(source.conditions)); setRuleset(source.ruleset?.condition ? source.ruleset : emptyRuleset()); setChannelIds(source.channel_ids); setTemplateId(source.template_id ?? ''); setEnabled(source.enabled)
     } else if (example) {
       setName(example.name); setSeverity(example.severity ?? 'warning'); setWait(String(example.wait ?? 300)); setMatchAll(!example.any); setConditionText(example.conditions); setRuleset({ condition: 'AND', rules: example.rules ?? [] })
     }
@@ -442,7 +444,7 @@ export function CheckerEditor() {
   function body() {
     const parsed = parseConditions(conditionText)
     if (parsed.bad) throw new Error(`Each condition needs a metric, a comparison and a value. This line doesn't read: ${parsed.bad}`)
-    return { name: name || 'Test', kind: 'checker', entity_type: entityType, severity, for_seconds: Number(wait), escalate_after_s: Number(escalate), escalation_policy_id: policy, enabled, threshold: null, pattern: '', message, send_recovery: recovery, match_all: matchAll, conditions: parsed.conditions, ruleset, channel_ids: channelIds }
+    return { template_id: templateId, name: name || 'Test', kind: 'checker', entity_type: entityType, severity, for_seconds: Number(wait), escalate_after_s: Number(escalate), escalation_policy_id: policy, enabled, threshold: null, pattern: '', message, send_recovery: recovery, match_all: matchAll, conditions: parsed.conditions, ruleset, channel_ids: channelIds }
   }
   const test = useMutation({
     mutationFn: () => api.post<CheckerTest>('/alert-rules/test', body()),
@@ -451,7 +453,7 @@ export function CheckerEditor() {
   })
   const save = useMutation({
     mutationFn: () => { const data = { ...body(), name }; return id ? api.patch(`/alert-rules/${id}`, data) : api.post('/alert-rules', data) },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['alert-rules'] }); navigate('/alerts/rules') },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['alert-rules'] }); queryClient.invalidateQueries({ queryKey: ['templates'] }); navigate(params.get('template') ? `/devices/templates/${params.get('template')}` : '/alerts/rules') },
     onError: e => setError(e.message),
   })
   const [deleting, setDeleting] = useState(false)
@@ -554,6 +556,15 @@ export function CheckerEditor() {
       )}
       <section className="panel">
         <h2 className="panel-title">Where does it apply?</h2>
+        {(templates.data?.length ?? 0) > 0 && (
+          <div className="checker-template">
+            <label className="checker-label" htmlFor="checker-template">Devices</label>
+            <select id="checker-template" className="input" value={templateId} onChange={e => setTemplateId(e.target.value)}>
+              <option value="">All devices</option>
+              {templates.data!.map(t => <option key={t.id} value={t.id}>Devices of the template {t.name} ({t.devices})</option>)}
+            </select>
+          </div>
+        )}
         <p className="dim">{ruleset.rules?.length ? `Only what matches below is checked. Narrow it by device, or by a detail of the ${(type?.label ?? 'item').toLowerCase()} itself.` : `Everywhere: every ${(type?.label ?? 'item').toLowerCase()} on every device. Add a line to narrow it to some devices, or to some ${(type?.label ?? 'item').toLowerCase()}s by name.`}</p>
         <RulesetEditor node={ruleset} depth={0} onChange={setRuleset} entityLabel={type?.label ?? ''} entityMetrics={metrics} deviceFields={catalog.data?.device_fields ?? []} allowAttrs={allowAttrs} />
       </section>

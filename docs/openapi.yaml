@@ -117,6 +117,16 @@ paths:
   /metric-sources/{sourceID}:
     put: {summary: "Change a source; keep_headers keeps the stored headers (needs devices.manage)", parameters: [{name: sourceID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
     delete: {summary: "Remove a source and the measures it read (needs devices.manage)", parameters: [{name: sourceID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /templates:
+    get: {summary: "Templates: what to watch on a kind of device (custom OIDs, custom metric sources, alert rules, variable values) and the devices and groups each is linked to", responses: {'200': {description: OK}}}
+    post: {summary: "Add a template: name, description, custom_oid_ids, sources [{name, kind, url with {host}, headers, interval_s, items or prom}], variables [{name, value}], device_ids, group_ids. It is applied to its devices at once (needs devices.manage)", responses: {'200': {description: Added}, '400': {description: Not valid}}}
+  /templates/examples: {get: {summary: "Ready-made templates that ship with NOCOne, to import by id", responses: {'200': {description: OK}}}}
+  /templates/import: {post: {summary: "Create a template from a file ({file}) or a ready-made one ({example}), optionally under another name. Its alert rules need alerts.rules as well (needs devices.manage)", responses: {'200': {description: Created}, '400': {description: Not valid}}}}
+  /templates/{templateID}:
+    get: {summary: One template with what it holds, parameters: [{name: templateID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}}}
+    put: {summary: "Replace what a template holds and where it applies; keep_headers on a source keeps its stored headers (needs devices.manage)", parameters: [{name: templateID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: Saved}}}
+    delete: {summary: "Remove a template, its alert rules, and what it put on its devices (needs devices.manage)", parameters: [{name: templateID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
+  /templates/{templateID}/export: {get: {summary: "Download a template as a file, without devices, groups or source headers", parameters: [{name: templateID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: The file}}}}
   /alert-variables:
     get: {summary: "Defaults for {$NAME} in alert rule conditions, with how many devices set their own value in a device field of the same name", responses: {'200': {description: OK}}}
     post: {summary: "Add a variable: name, value, description (needs alerts.rules)", responses: {'200': {description: Added}, '400': {description: Not valid}}}

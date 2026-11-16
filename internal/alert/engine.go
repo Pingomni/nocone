@@ -51,6 +51,8 @@ type rule struct {
 	matchAll, sendRecovery             bool
 	ruleset                            Ruleset
 	channelIDs                         []string
+	// templateID limits a checker to its template's devices.
+	templateID string
 	// steps and repeatS are the rule's escalation policy, if it has one.
 	steps   []EscalationStep
 	repeatS int
@@ -77,7 +79,7 @@ func (e *Engine) evaluateLocked(ctx context.Context, now time.Time) error {
 	}
 	var rules []rule
 	err = db.AsSystem(ctx, e.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, ruleset, channel_ids,
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, kind, severity, threshold, for_seconds, escalate_after_s, enabled, pattern, entity_type, message, conditions, match_all, send_recovery, ruleset, channel_ids, COALESCE(template_id::text, ''),
 			COALESCE((SELECT p.steps FROM escalation_policies p WHERE p.id = alert_rules.escalation_policy_id), '[]'),
 			COALESCE((SELECT p.repeat_s FROM escalation_policies p WHERE p.id = alert_rules.escalation_policy_id), 0)
 			FROM alert_rules WHERE `+db.TenantActive)
@@ -87,7 +89,7 @@ func (e *Engine) evaluateLocked(ctx context.Context, now time.Time) error {
 		defer rows.Close()
 		for rows.Next() {
 			var r rule
-			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.ruleset, &r.channelIDs, &r.steps, &r.repeatS); err != nil {
+			if err := rows.Scan(&r.id, &r.tenantID, &r.name, &r.kind, &r.severity, &r.threshold, &r.forSeconds, &r.escalateAfter, &r.enabled, &r.pattern, &r.entityType, &r.message, &r.conditions, &r.matchAll, &r.sendRecovery, &r.ruleset, &r.channelIDs, &r.templateID, &r.steps, &r.repeatS); err != nil {
 				return err
 			}
 			rules = append(rules, r)

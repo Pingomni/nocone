@@ -441,6 +441,9 @@ export interface AlertRule {
   message: string
   send_recovery: boolean
   channel_ids: string[]
+  /** Part of a template: it then covers only the template's devices. */
+  template_id?: string
+  template_name?: string
 }
 
 export interface CheckerCondition {

@@ -42,6 +42,7 @@ import (
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/sources"
 	"github.com/Pingomni/nocone/internal/sysconfig"
+	"github.com/Pingomni/nocone/internal/templates"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
 	"github.com/Pingomni/nocone/internal/update"
@@ -63,6 +64,7 @@ type Server struct {
 	push          *webpush.Service
 	updates       *update.Checker
 	sources       *sources.Store
+	templates     *templates.Store
 	configRules   *configbackup.Rules
 	diskMu        sync.Mutex
 	diskCheckedAt time.Time
@@ -200,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 			s.forwardingRoutes(r)
 			s.pushRoutes(r)
 			s.sourceRoutes(r)
+			s.templateRoutes(r)
 			s.configRuleRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)

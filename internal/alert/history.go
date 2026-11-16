@@ -240,6 +240,27 @@ func withVariables(ctx context.Context, tx pgx.Tx, conditions []Condition, targe
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// A template's value comes between the device's own and the organization's default. With
+	// several templates, the first by name gives it.
+	fromTemplates := map[string]string{}
+	rows, err = tx.Query(ctx, `SELECT DISTINCT ON (t.device_id, lower(v.name)) t.device_id::text, lower(v.name), v.value
+		FROM template_variables v JOIN template_devices t ON t.template_id = v.template_id JOIN templates p ON p.id = v.template_id
+		ORDER BY t.device_id, lower(v.name), lower(p.name)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var device, name, value string
+		if err := rows.Scan(&device, &name, &value); err != nil {
+			rows.Close()
+			return err
+		}
+		fromTemplates[device+"\x00"+name] = value
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for i := range targets {
 		t := &targets[i]
 		for _, c := range conditions {
@@ -249,10 +270,43 @@ func withVariables(ctx context.Context, tx pgx.Tx, conditions []Condition, targe
 			}
 			if own := strings.TrimSpace(t.fields[name]); own != "" {
 				t.values[variableKey+name] = own
+			} else if value, ok := fromTemplates[t.deviceID+"\x00"+name]; ok {
+				t.values[variableKey+name] = value
 			} else if value, ok := defaults[name]; ok {
 				t.values[variableKey+name] = value
 			}
 		}
 	}
 	return nil
+}
+
+// onlyTemplate keeps the targets on a template's devices, for a rule that belongs to a template.
+func onlyTemplate(ctx context.Context, tx pgx.Tx, templateID string, targets []target) ([]target, error) {
+	if templateID == "" {
+		return targets, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT device_id::text FROM template_devices WHERE template_id = $1`, templateID)
+	if err != nil {
+		return nil, err
+	}
+	devices := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		devices[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	kept := targets[:0]
+	for _, t := range targets {
+		if devices[t.deviceID] {
+			kept = append(kept, t)
+		}
+	}
+	return kept, nil
 }

@@ -71,6 +71,11 @@ type Rule struct {
 	Message      string      `json:"message"`
 	SendRecovery bool        `json:"send_recovery"`
 	ChannelIDs   []string    `json:"channel_ids"`
+	// TemplateID makes the rule part of a template: it then covers only the template's devices.
+	TemplateID   string `json:"template_id"`
+	TemplateName string `json:"template_name,omitempty"`
+	// KeepTemplate leaves the rule's template as it is when it is changed.
+	KeepTemplate bool `json:"-"`
 }
 
 // Validate applies the rules for a kind and clears a threshold that doesn't apply.
@@ -253,7 +258,8 @@ func (s *Store) Rules(ctx context.Context, tenantID string) ([]Rule, error) {
 
 const ruleColumns = `r.id::text, r.name, r.kind, r.threshold, r.for_seconds, r.severity, r.enabled,
 	(SELECT count(*) FROM alerts a WHERE a.rule_id = r.id AND a.state = 'firing'), r.escalate_after_s, r.pattern,
-	r.entity_type, r.conditions, r.match_all, r.ruleset, r.message, r.send_recovery, r.channel_ids, COALESCE(r.escalation_policy_id::text, '')`
+	r.entity_type, r.conditions, r.match_all, r.ruleset, r.message, r.send_recovery, r.channel_ids, COALESCE(r.escalation_policy_id::text, ''),
+	COALESCE(r.template_id::text, ''), COALESCE((SELECT t.name FROM templates t WHERE t.id = r.template_id), '')`
 
 func scanRules(rows pgx.Rows) ([]Rule, error) {
 	defer rows.Close()
@@ -261,12 +267,23 @@ func scanRules(rows pgx.Rows) ([]Rule, error) {
 	for rows.Next() {
 		var r Rule
 		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Threshold, &r.ForSeconds, &r.Severity, &r.Enabled, &r.OpenAlerts, &r.EscalateAfter, &r.Pattern,
-			&r.EntityType, &r.Conditions, &r.MatchAll, &r.Ruleset, &r.Message, &r.SendRecovery, &r.ChannelIDs, &r.EscalationPolicyID); err != nil {
+			&r.EntityType, &r.Conditions, &r.MatchAll, &r.Ruleset, &r.Message, &r.SendRecovery, &r.ChannelIDs, &r.EscalationPolicyID, &r.TemplateID, &r.TemplateName); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func knownTemplate(ctx context.Context, tx pgx.Tx, id string) error {
+	if id == "" {
+		return nil
+	}
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM templates WHERE id::text = $1)`, id).Scan(&ok); err != nil || !ok {
+		return auth.FormError("That template no longer exists.")
+	}
+	return nil
 }
 
 func (r *Rule) normalize() {
@@ -278,6 +295,9 @@ func (r *Rule) normalize() {
 	}
 	if r.Conditions == nil {
 		r.Conditions = []Condition{}
+	}
+	if r.Kind != "checker" {
+		r.TemplateID = ""
 	}
 	if r.ChannelIDs == nil {
 		r.ChannelIDs = []string{}
@@ -291,7 +311,7 @@ func (r *Rule) normalize() {
 }
 
 func ruleDetail(r Rule) map[string]any {
-	return map[string]any{"entity_type": r.EntityType, "conditions": r.Conditions, "match_all": r.MatchAll, "ruleset": r.Ruleset, "send_recovery": r.SendRecovery, "channel_ids": r.ChannelIDs, "kind": r.Kind, "threshold": r.Threshold, "for_seconds": r.ForSeconds, "severity": r.Severity, "enabled": r.Enabled, "escalate_after_s": r.EscalateAfter}
+	return map[string]any{"template_id": r.TemplateID, "entity_type": r.EntityType, "conditions": r.Conditions, "match_all": r.MatchAll, "ruleset": r.Ruleset, "send_recovery": r.SendRecovery, "channel_ids": r.ChannelIDs, "kind": r.Kind, "threshold": r.Threshold, "for_seconds": r.ForSeconds, "severity": r.Severity, "enabled": r.Enabled, "escalate_after_s": r.EscalateAfter}
 }
 
 // CreateRule adds a rule.
@@ -301,9 +321,12 @@ func (s *Store) CreateRule(ctx context.Context, user auth.User, ip string, r Rul
 		if err := knownPolicy(ctx, tx, r.EscalationPolicyID); err != nil {
 			return err
 		}
+		if err := knownTemplate(ctx, tx, r.TemplateID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s, pattern, entity_type, conditions, match_all, ruleset, message, send_recovery, channel_ids, escalation_policy_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, '')::uuid)`,
-			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs, r.EscalationPolicyID)
+			INSERT INTO alert_rules (tenant_id, name, kind, threshold, for_seconds, severity, enabled, escalate_after_s, pattern, entity_type, conditions, match_all, ruleset, message, send_recovery, channel_ids, escalation_policy_id, template_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULLIF($17, '')::uuid, NULLIF($18, '')::uuid)`,
+			user.TenantID, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs, r.EscalationPolicyID, r.TemplateID)
 		if err != nil {
 			return err
 		}
@@ -318,10 +341,16 @@ func (s *Store) UpdateRule(ctx context.Context, user auth.User, ip, id string, r
 		if err := knownPolicy(ctx, tx, r.EscalationPolicyID); err != nil {
 			return err
 		}
+		if r.KeepTemplate {
+			r.TemplateID = ""
+		}
+		if err := knownTemplate(ctx, tx, r.TemplateID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE alert_rules SET name = $2, kind = $3, threshold = $4, for_seconds = $5, severity = $6, enabled = $7, escalate_after_s = $8, pattern = $9,
-				entity_type = $10, conditions = $11, match_all = $12, ruleset = $13, message = $14, send_recovery = $15, channel_ids = $16, escalation_policy_id = NULLIF($17, '')::uuid WHERE id = $1`,
-			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs, r.EscalationPolicyID)
+				entity_type = $10, conditions = $11, match_all = $12, ruleset = $13, message = $14, send_recovery = $15, channel_ids = $16, escalation_policy_id = NULLIF($17, '')::uuid, template_id = CASE WHEN $19 THEN template_id ELSE NULLIF($18, '')::uuid END WHERE id = $1`,
+			id, r.Name, r.Kind, r.Threshold, r.ForSeconds, r.Severity, r.Enabled, r.EscalateAfter, r.Pattern, r.EntityType, r.Conditions, r.MatchAll, r.Ruleset, r.Message, r.SendRecovery, r.ChannelIDs, r.EscalationPolicyID, r.TemplateID, r.KeepTemplate)
 		if err != nil {
 			return err
 		}

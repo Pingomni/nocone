@@ -53,6 +53,7 @@ import (
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/sources"
 	"github.com/Pingomni/nocone/internal/sysconfig"
+	"github.com/Pingomni/nocone/internal/templates"
 	"github.com/Pingomni/nocone/internal/trace"
 	"github.com/Pingomni/nocone/internal/tracing"
 	"github.com/Pingomni/nocone/internal/webpush"
@@ -288,6 +289,9 @@ func runServer(ctx context.Context) error {
 	apiServer.UsePush(push)
 	metricSources := sources.NewStore(pool, box, writer)
 	apiServer.UseSources(metricSources)
+	deviceTemplates := templates.NewStore(pool, metricSources)
+	apiServer.UseTemplates(deviceTemplates)
+	start(cfg.Roles["poller"], func() { deviceTemplates.Run(ctx) })
 	start(cfg.Roles["poller"], func() { metricSources.Run(ctx) })
 	apiServer.UseUpdates(update.NewChecker(buildinfo.Version, netguard.HTTPClient(30*time.Second, true)))
 	apiServer.UseSettings(settingsFrom(cfg))

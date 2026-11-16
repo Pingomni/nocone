@@ -643,6 +643,9 @@ func renderMessage(template string, t target, failed []Failed) string {
 	}
 	pairs := []string{"{device}", t.device, "{entity}", t.entity, "{failed}", text}
 	for key, value := range t.values {
+		if name, ok := strings.CutPrefix(key, variableKey); ok {
+			key = "$" + strings.ToUpper(name)
+		}
 		pairs = append(pairs, "{"+key+"}", value)
 	}
 	return strings.NewReplacer(pairs...).Replace(template)
@@ -894,6 +897,9 @@ func checkerViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([
 	if err != nil {
 		return nil, err
 	}
+	if targets, err = onlyTemplate(ctx, tx, r.templateID, targets); err != nil {
+		return nil, err
+	}
 	if r.id != "" && usesPrevious(r.conditions) {
 		if err := withPrevious(ctx, tx, r.tenantID, r.id, r.conditions, targets, true); err != nil {
 			return nil, err
@@ -942,6 +948,9 @@ const maxEntries = 1000
 func checkerEntries(ctx context.Context, tx pgx.Tx, tenantID string, r Rule, open map[string]Entry, now time.Time) (Tested, error) {
 	targets, err := loadTargets(ctx, tx, r.EntityType, now)
 	if err != nil {
+		return Tested{}, err
+	}
+	if targets, err = onlyTemplate(ctx, tx, r.TemplateID, targets); err != nil {
 		return Tested{}, err
 	}
 	if r.ID != "" && usesPrevious(r.Conditions) {

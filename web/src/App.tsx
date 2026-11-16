@@ -1,4 +1,5 @@
 import { DeviceFieldSettings } from './pages/DeviceFieldSettings'
+import { TemplateEditor, Templates } from './pages/Templates'
 import { CustomMetrics } from './pages/CustomMetrics'
 import { AlertVariables } from './pages/AlertVariables'
 import { ProblemDetail } from './pages/ProblemDetail'
@@ -105,6 +106,8 @@ export default function App() {
         <Route path="/devices/:id" element={<DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} canConfig={has('config.view')} />} />
 <Route path="/devices/:id/ports/:portId" element={<PortDetail canAck={can('alerts.ack')} canWrite={canManage} />} />
         <Route path="/devices/:id/edit" element={canManage ? <><DeviceDetail canWrite={canManage} canPoll={can('devices.poll')} canMaintain={can('devices.maintenance')} canAck={can('alerts.ack')} isAdmin={isAdmin} canConfig={has('config.view')} /><EditDevice /></> : <Navigate to="/devices" replace />} />
+        <Route path="/devices/templates" element={<Templates canWrite={canManage && !me.data.scoped} />} />
+        <Route path="/devices/templates/:id" element={<TemplateEditor canWrite={canManage && !me.data.scoped} canRules={canRules && !me.data.scoped} />} />
         <Route path="/devices/custom-metrics" element={<CustomMetrics canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/custom-oids" element={<CustomOids canWrite={canManage && !me.data.scoped} />} />
         <Route path="/devices/discover" element={canManage ? <Discovery /> : <Navigate to="/devices" replace />} />

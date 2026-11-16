@@ -210,6 +210,12 @@ Run `nocone-agent --check` to see what each gives without reporting. Logs are co
 
 Devices, Custom metrics reads measures from a web API that answers JSON, or from a Prometheus endpoint, on a schedule. Each source belongs to a device; its readings get history and can be used in alert rules. Try a source before saving it to see what it reads.
 
+## Templates
+
+Devices, Templates bundles what to watch on a kind of device: custom OIDs, custom metric sources (with `{host}` in the address standing for each device's address), alert rules and variable values. Link a template to devices or to device groups and they all get it; a device that joins or leaves a linked group gains or loses it within a minute. A template's rules cover only its devices.
+
+Two ready-made templates come with NOCOne: a Linux server read through Prometheus node exporter, and a UPS read over SNMP through the standard UPS MIB. Export writes a template to a file without its devices, groups or source headers; Import a file creates one from it.
+
 ## Alert rules over time and per-device limits
 
 A condition can look at a measure over a period: its average, lowest or highest over 15 minutes, how much it changed in an hour, or that nothing arrived for 10 minutes. Written as text, these are `avg(value,15m)`, `min(...)`, `max(...)`, `delta(...)` and `nodata(...)`.
