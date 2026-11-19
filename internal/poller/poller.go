@@ -947,20 +947,20 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 					descr = $21, duplex = COALESCE(NULLIF($22, ''), ports.duplex), pvid = CASE WHEN $23 > 0 THEN $23 ELSE ports.pvid END,
 					trunk = CASE WHEN $31 THEN $24 ELSE ports.trunk END, vlans = CASE WHEN $31 THEN $32 ELSE ports.vlans END, in_discards = $25, out_discards = $26, in_unknown = $27,
 					promiscuous = $28, connector_present = $29, has_ipv6 = $30, updated_at = now(),
-					baseline_mean = CASE WHEN $14 THEN ports.baseline_mean + $15 * (GREATEST($10::double precision, $11::double precision) - ports.baseline_mean) ELSE ports.baseline_mean END,
-					baseline_var = CASE WHEN $14 THEN (1 - $15) * (ports.baseline_var + $15 * power(GREATEST($10::double precision, $11::double precision) - ports.baseline_mean, 2)) ELSE ports.baseline_var END,
+					baseline_mean = CASE WHEN $14 THEN settle(ports.baseline_mean) + $15 * (GREATEST($10::double precision, $11::double precision) - settle(ports.baseline_mean)) ELSE ports.baseline_mean END,
+					baseline_var = CASE WHEN $14 THEN (1 - $15) * (settle(ports.baseline_var) + $15 * power(GREATEST($10::double precision, $11::double precision) - settle(ports.baseline_mean), 2)) ELSE ports.baseline_var END,
 					baseline_samples = CASE WHEN $14 THEN ports.baseline_samples + 1 ELSE ports.baseline_samples END,
 					-- The level of the last few minutes, for spotting a sudden jump (DDoS detection). While a
 					-- jump lasts the level is held still, for at most thirty polls: after that the new level
 					-- is simply how things are now.
-					pps_recent = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000))
-						THEN ports.pps_recent + GREATEST(0.1, 1.0 / (ports.recent_samples + 1)) * ($19::double precision - ports.pps_recent) ELSE ports.pps_recent END,
-					bps_recent = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000))
-						THEN ports.bps_recent + GREATEST(0.1, 1.0 / (ports.recent_samples + 1)) * ($10::double precision - ports.bps_recent) ELSE ports.bps_recent END,
-					recent_samples = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000)) THEN ports.recent_samples + 1 ELSE ports.recent_samples END,
+					pps_recent = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * settle(ports.pps_recent) + 1000 OR $10 >= 2 * settle(ports.bps_recent) + 1000000))
+						THEN settle(ports.pps_recent) + GREATEST(0.1, 1.0 / (ports.recent_samples + 1)) * ($19::double precision - settle(ports.pps_recent)) ELSE ports.pps_recent END,
+					bps_recent = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * settle(ports.pps_recent) + 1000 OR $10 >= 2 * settle(ports.bps_recent) + 1000000))
+						THEN settle(ports.bps_recent) + GREATEST(0.1, 1.0 / (ports.recent_samples + 1)) * ($10::double precision - settle(ports.bps_recent)) ELSE ports.bps_recent END,
+					recent_samples = CASE WHEN $14 AND NOT (ports.recent_samples >= 10 AND ports.recent_skips < 30 AND ($19 >= 2 * settle(ports.pps_recent) + 1000 OR $10 >= 2 * settle(ports.bps_recent) + 1000000)) THEN ports.recent_samples + 1 ELSE ports.recent_samples END,
 					-- Counted for as long as the port stays high, so that after thirty the level follows it and
 					-- isn't held again for the same jump.
-					recent_skips = CASE WHEN NOT $14 THEN ports.recent_skips WHEN (ports.recent_samples >= 10 AND ($19 >= 2 * ports.pps_recent + 1000 OR $10 >= 2 * ports.bps_recent + 1000000)) THEN ports.recent_skips + 1 ELSE 0 END
+					recent_skips = CASE WHEN NOT $14 THEN ports.recent_skips WHEN (ports.recent_samples >= 10 AND ($19 >= 2 * settle(ports.pps_recent) + 1000 OR $10 >= 2 * settle(ports.bps_recent) + 1000000)) THEN ports.recent_skips + 1 ELSE 0 END
 				RETURNING id::text`,
 				job.TenantID, job.ID, port.Index, port.Name, port.Alias, port.Type, port.SpeedBps, port.AdminUp, port.OperUp,
 				rate.in, rate.out, clampInt64(port.InErrors), clampInt64(port.OutErr), hasRate, baselineWeight,
@@ -998,8 +998,8 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 			hours.Queue(`
 				INSERT INTO port_baseline_hours AS h (port_id, tenant_id, hour_of_week, mean, updated_at) VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (port_id, hour_of_week) DO UPDATE SET
-					mean = h.mean + $6 * ($4 - h.mean),
-					variance = (1 - $6) * (h.variance + $6 * power($4 - h.mean, 2)),
+					mean = settle(h.mean) + $6 * ($4 - settle(h.mean)),
+					variance = (1 - $6) * (settle(h.variance) + $6 * power($4 - settle(h.mean), 2)),
 					samples = h.samples + 1, updated_at = $5
 				WHERE h.updated_at <= $5 - interval '4 minutes'`,
 				portIDs[port.Index], job.TenantID, hourOfWeek(now), max(rate.in, rate.out), now, hourBaselineWeight)
