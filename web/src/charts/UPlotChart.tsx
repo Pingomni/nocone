@@ -141,7 +141,7 @@ export function UPlotChart({ data, colors, fmt, tick, yMax, area, label, showPer
       cursor: { y: false, drag: { x: true, y: false, setScale: !zoom.current }, points: { size: 9, width: 2, stroke: surface, fill: (_u, i) => resolved[i - 1] ?? axisColor } },
       scales: { x: { time: true }, y: { range: (_u, min, max) => {
         if (fit && max != null && min != null) {
-          const pad = Math.max((max - min) * 0.15, Math.abs(max) * 0.02, 0.5)
+          const pad = max > min ? (max - min) * 0.15 : Math.abs(max) * 0.1 || 1
           return [Math.max(min - pad, min >= 0 ? 0 : -Infinity), max + pad]
         }
         if (mirror) {

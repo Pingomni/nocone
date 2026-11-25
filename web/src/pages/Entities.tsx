@@ -1,3 +1,4 @@
+import { valueText } from '../device/health'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import type { Range } from '../charts/RangeSelect'
@@ -28,10 +29,7 @@ export const KIND_LABEL: Record<string, string> = {
 const humanize = (key: string) => (key.charAt(0).toUpperCase() + key.slice(1)).replaceAll('_', ' ')
 
 function formatValue(e: Entity): string {
-  if (e.value == null) return '–'
-  const digits = Math.abs(e.value) >= 100 || Number.isInteger(e.value) ? 0 : 1
-  const number = e.value.toLocaleString('en-US', { maximumFractionDigits: digits })
-  return e.unit === '%' ? `${number}%` : e.unit ? `${number} ${e.unit}` : number
+  return e.value == null ? '–' : valueText(e.value, e.unit ?? '')
 }
 
 function EntityTable({ items, selected, onSelect }: { items: Entity[]; selected: string | null; onSelect: (e: Entity) => void }) {

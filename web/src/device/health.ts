@@ -38,8 +38,20 @@ export function statusItems(entities: Entity[]): Entity[] {
   return entities.filter(e => ['status', 'sensor', 'power'].includes(e.kind) && e.value == null && e.state)
 }
 
+/** Electrical readings below one are shown in milli or micro units, so 0.0157 A reads 15.7 mA rather than 0 A. */
+const SCALED_UNITS = new Set(['A', 'V', 'W'])
+
 export function valueText(value: number, unit: string): string {
-  const digits = Math.abs(value) >= 100 || Number.isInteger(value) ? 0 : 1
-  const number = value.toLocaleString('en-US', { maximumFractionDigits: digits })
-  return unit === '%' || unit === '°C' ? `${number}${unit}` : `${number} ${unit}`.trim()
+  let v = value
+  let u = unit
+  if (SCALED_UNITS.has(unit) && value !== 0 && Math.abs(value) < 1) {
+    if (Math.abs(value) >= 0.001) { v = value * 1e3; u = 'm' + unit } else { v = value * 1e6; u = 'µ' + unit }
+  }
+  const a = Math.abs(v)
+  const number = Number.isInteger(v) || a >= 100
+    ? v.toLocaleString('en-US', { maximumFractionDigits: 0 })
+    : a >= 1
+      ? v.toLocaleString('en-US', { maximumFractionDigits: 1 })
+      : v.toLocaleString('en-US', { maximumSignificantDigits: 2 })
+  return u === '%' || u === '°C' ? `${number}${u}` : `${number} ${u}`.trim()
 }
