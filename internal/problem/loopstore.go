@@ -64,7 +64,7 @@ func loadLoops(ctx context.Context, tx pgx.Tx, scope, deviceID string, now time.
 		       count(*) FILTER (WHERE m.message ~* $4)::int, count(*) FILTER (WHERE m.message ~* $5)::int, count(*) FILTER (WHERE m.message ~* $6)::int,
 		       COALESCE((array_agg(left(m.message, 200) ORDER BY m.at DESC) FILTER (WHERE m.message ~* $4))[1:3], '{}')
 		FROM syslog_messages m JOIN devices d ON d.id = m.device_id
-		WHERE m.at > $3 AND (m.message ~* $4 OR m.message ~* $5 OR m.message ~* $6) AND `+scope+`
+		WHERE m.at > $3 AND m.at <= $2::timestamptz + interval '2 minutes' AND (m.message ~* $4 OR m.message ~* $5 OR m.message ~* $6) AND `+scope+`
 		GROUP BY 1`, deviceID, now, now.Add(-loopWindow), loopLogPattern, guardLogPattern, topologyLogPattern)
 	if err != nil {
 		return data, fmt.Errorf("read loop messages: %w", err)

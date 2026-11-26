@@ -25,7 +25,7 @@ var (
 	routingProtocol = regexp.MustCompile(`(?i)\b(bgp|ospf|ospfv3|isis|is-is|ldp)\b|%bgp|%ospf|bgp_|rpd_bgp|rpd_ospf|ospf_nbr|isis_adj`)
 	routingChange   = regexp.MustCompile(`(?i)adjchange|adjchg|state.?change|\b(down|up|established|idle|full|closed|terminated|reset|init)\b`)
 	loginFailure    = regexp.MustCompile(`(?i)authentication fail|login fail|failed (password|login|log-in)|invalid user|login_failed|sshd_login_failed|bad password|user .* failed to log ?in|login incorrect|access denied for user|sec_login-4-login_failed`)
-	hardwareFault   = regexp.MustCompile(`(?i)(power supply|psu|pem|power module)[^.]{0,60}(fail|fault|removed|not present|down|lost|off)|(fan|fan tray)[^.]{0,40}(fail|fault|stopped|removed|not present)|(fail|fault)[^.]{0,30}(power supply|psu|fan)|pwr_fail|fan_fail|envmon.*(fail|critical|shutdown)|temperature[^.]{0,40}(critical|exceed|too high|shutdown)|overheat`)
+	hardwareFault   = regexp.MustCompile(`(?i)\b(power supply|psu|pem|power module)\b[^.]{0,60}(fail|fault|removed|not present|down|lost|off)|\b(fan|fan tray)\b[^.]{0,40}(fail|fault|stopped|removed|not present)|(fail|fault)[^.]{0,30}\b(power supply|psu|fan)\b|pwr_fail|fan_fail|envmon.*(fail|critical|shutdown)|temperature[^.]{0,40}(critical|exceed|too high|shutdown)|overheat`)
 	ipv4Text        = regexp.MustCompile(`\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b`)
 	fromAddress     = regexp.MustCompile(`(?i)\bfrom[: ]+(?:host )?\[?(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+)\]?`)
 	// Junos with structured-data writes a failed login as an event with fields and no sentence,
@@ -78,6 +78,11 @@ func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Fin
 	var events, eventSources, eventUsers []string
 	for _, l := range lines {
 		age := now.Sub(l.At)
+		// A message dated ahead of now came from a device whose clock ran fast, before such
+		// times were corrected on arrival. It would count as recent until its time came round.
+		if age < -2*time.Minute {
+			continue
+		}
 		switch {
 		case routingProtocol.MatchString(l.Message) && routingChange.MatchString(l.Message) && age <= flapLogWindow:
 			neighbour := "unnamed neighbour"
@@ -85,6 +90,9 @@ func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Fin
 				neighbour = m[1]
 			}
 			changes[neighbour] = append(changes[neighbour], l.Message)
+		case loginFailure.MatchString(l.Message) && age > loginWindow:
+			// An old failed login is nothing now, and never a hardware fault: people try names
+			// such as "fanshu" and "power", which read like one.
 		case loginFailure.MatchString(l.Message) && age <= loginWindow && structuredLogin.MatchString(l.Message):
 			events = append(events, l.Message)
 			if m := structuredSource.FindStringSubmatch(l.Message); m != nil {

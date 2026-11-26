@@ -274,7 +274,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 		return logViolations(ctx, tx, `
 			SELECT d.id::text, d.id::text, `+deviceLabel+` || ' logged: ' || left(max(m.message), 160)
 			FROM syslog_messages m JOIN devices d ON d.id = m.device_id
-			WHERE m.at > $3 AND m.message ILIKE $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
+			WHERE m.at > $3 AND m.at <= $2::timestamptz + interval '2 minutes' AND m.message ILIKE $1 AND (d.maintenance_until IS NULL OR d.maintenance_until <= $2)
 			GROUP BY d.id`, r, now)
 	case "trap_match":
 		return logViolations(ctx, tx, `

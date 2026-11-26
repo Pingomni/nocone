@@ -195,7 +195,7 @@ func load(ctx context.Context, tx pgx.Tx, deviceID string, now time.Time) (Snaps
 	}
 	rows, err = tx.Query(ctx, `
 		SELECT m.device_id::text, m.message, m.at FROM syslog_messages m JOIN devices d ON d.id = m.device_id
-		WHERE m.at > $3 AND m.message ~* $4 AND `+scope+` ORDER BY m.at DESC LIMIT $5`, deviceID, now, now.Add(-flapLogWindow), logPrefilter, maxLogRows)
+		WHERE m.at > $3 AND m.at <= $2::timestamptz + interval '2 minutes' AND m.message ~* $4 AND `+scope+` ORDER BY m.at DESC LIMIT $5`, deviceID, now, now.Add(-flapLogWindow), logPrefilter, maxLogRows)
 	if err != nil {
 		return snap, fmt.Errorf("read syslog: %w", err)
 	}

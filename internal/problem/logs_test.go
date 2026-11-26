@@ -79,6 +79,30 @@ func TestSyslogChecks(t *testing.T) {
 	if !ok || !strings.Contains(evidence, "34 failed logins") || !strings.Contains(evidence, "As root (30)") || strings.Contains(evidence, "from (") || !strings.Contains(evidence, "From 203.0.113.7 (30), 203.0.113.9 (4)") {
 		t.Fatalf("both forms: %+v", login)
 	}
+	// Password guessing with names that sound like hardware isn't a hardware fault, when the
+	// attempts are counted and when they are too old to count.
+	lines = nil
+	add(3, 5*time.Minute, "sshd[1]: Failed password for fanshu from 203.0.113.7 port %d ssh2")
+	add(3, 40*time.Minute, "sshd[1]: Failed password for fan from 203.0.113.7 port %d ssh2")
+	add(3, 40*time.Minute, "sshd[1]: Failed password for invalid user psu from 203.0.113.7 port %d ssh2")
+	add(3, 5*time.Minute, "kernel: transfer failed on fanout queue %d")
+	if got := Analyse(Snapshot{Devices: []deviceData{d}, Logs: lines}, true, at); len(got) != 0 {
+		t.Fatalf("names that sound like hardware: %s", kinds(got))
+	}
+	lines = nil
+	add(1, 5*time.Minute, "chassisd: Fan Tray 2 Fan 1 failed%.0d")
+	add(1, 5*time.Minute, "%%ENVMON-3-PSU: failure of PSU 1%.0d")
+	if hw, ok := findingOf(Analyse(Snapshot{Devices: []deviceData{d}, Logs: lines}, true, at), "hardware_log"); !ok || len(hw.Evidence) != 2 {
+		t.Fatalf("real hardware faults: %+v", hw)
+	}
+
+	// Messages dated ahead of now, from a device whose clock ran fast, aren't recent.
+	lines = nil
+	add(40, -30*time.Minute, "sshd[1]: Failed password for root from 203.0.113.7 port %d ssh2")
+	if got := Analyse(Snapshot{Devices: []deviceData{d}, Logs: lines}, true, at); len(got) != 0 {
+		t.Fatalf("messages from the future: %s", kinds(got))
+	}
+
 	// A device that sends only the events is read from their fields.
 	lines = nil
 	add(30, 10*time.Minute, `SSHD_LOGIN_FAILED [junos@2636.1.1.1.2.21 username="deploy" source-address="192.0.2.44"]%.0d`)
