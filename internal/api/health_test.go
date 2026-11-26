@@ -388,6 +388,13 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 	if res := get(t, base+"/platform/health/support-file", viewer); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("a viewer downloaded the support file: %d", res.StatusCode)
 	}
+	// A listener switched on from the system page shows as on, though the configuration file has none.
+	if _, err := pool.Exec(ctx, `UPDATE installation_settings SET trap_enabled = true`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `UPDATE installation_settings SET trap_enabled = false`)
+	})
 	res = get(t, base+"/platform/health/support-file", admin)
 	if res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("Content-Disposition"), "nocone-support-") {
 		t.Fatalf("support file: %d %s", res.StatusCode, res.Header.Get("Content-Disposition"))
@@ -422,6 +429,9 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 		if !strings.Contains(parts[part], want) {
 			t.Fatalf("%s lacks %q:\n%s", part, want, parts[part])
 		}
+	}
+	if !strings.Contains(strings.Join(strings.Fields(parts["settings.json"]), " "), `{ "name": "SNMP traps", "on": true }`) || !strings.Contains(strings.Join(strings.Fields(parts["settings.json"]), " "), `{ "name": "Syslog over UDP", "on": false }`) {
+		t.Fatalf("listeners in settings.json:\n%s", parts["settings.json"])
 	}
 	var compat support.Compatibility
 	if err := json.Unmarshal([]byte(parts["compatibility.json"]), &compat); err != nil {

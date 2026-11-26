@@ -294,19 +294,25 @@ func PreviewSyslogFilter(ctx context.Context, tx pgx.Tx, f SyslogFilter, limit i
 		if err := rows.Scan(&deviceID, &msg.App, &msg.Text); err != nil {
 			return out, err
 		}
-		out.Checked++
-		if f.Matches(deviceID, msg) {
-			out.Matched++
-			if len(out.Examples) < 5 {
-				text := msg.Text
-				if len(text) > 140 {
-					text = text[:137] + "..."
-				}
-				out.Examples = append(out.Examples, fmt.Sprintf("%s%s", prefix(msg.App), text))
-			}
-		}
+		out.add(f, deviceID, msg)
 	}
 	return out, rows.Err()
+}
+
+// add counts one message against a filter, keeping the first few that match as examples.
+func (p *FilterPreview) add(f SyslogFilter, deviceID string, msg Message) {
+	p.Checked++
+	if !f.Matches(deviceID, msg) {
+		return
+	}
+	p.Matched++
+	if len(p.Examples) < 5 {
+		text := msg.Text
+		if len(text) > 140 {
+			text = text[:137] + "..."
+		}
+		p.Examples = append(p.Examples, fmt.Sprintf("%s%s", prefix(msg.App), text))
+	}
 }
 
 func prefix(app string) string {

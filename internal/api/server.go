@@ -39,6 +39,7 @@ import (
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/ipam"
+	"github.com/Pingomni/nocone/internal/logstore"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/sources"
@@ -65,6 +66,7 @@ type Server struct {
 	recorder      *faults.Recorder
 	captures      *support.Captures
 	startedAt     time.Time
+	logStore      *logstore.Client
 	forwarding    *forward.Store
 	push          *webpush.Service
 	updates       *update.Checker
@@ -166,6 +168,11 @@ func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Cl
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(s.recoverer, tracing.Middleware, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
+	// The app's script is over a megabyte and a device's page reads several hundred kilobytes of
+	// JSON, both of which shrink to a fifth or less. Done here and not left to a proxy in front,
+	// because a proxy's defaults compress neither. Downloads that are already packed are left alone.
+	r.Use(middleware.Compress(5, "text/html", "text/css", "text/javascript", "application/javascript", "application/json",
+		"image/svg+xml", "text/plain", "text/csv", "application/x-ndjson"))
 	s.mountSCIM(r)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"), s.limits.middleware)

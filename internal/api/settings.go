@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -23,9 +24,11 @@ type ServerSettings struct {
 	MetricSpool        bool     `json:"metric_spool"`
 	PrometheusEndpoint bool     `json:"prometheus_endpoint"`
 	Tracing            bool     `json:"tracing"`
-	Listeners          []Toggle `json:"listeners"`
-	SignIn             []Toggle `json:"sign_in"`
-	Integrations       []Toggle `json:"integrations"`
+	// LogStore is where syslog is kept: "PostgreSQL" or "VictoriaLogs".
+	LogStore     string   `json:"log_store"`
+	Listeners    []Toggle `json:"listeners"`
+	SignIn       []Toggle `json:"sign_in"`
+	Integrations []Toggle `json:"integrations"`
 }
 
 // Toggle is one feature and whether it's on.
@@ -37,8 +40,31 @@ type Toggle struct {
 // UseSettings gives the settings page what to show.
 func (s *Server) UseSettings(settings ServerSettings) { s.settings = settings }
 
-func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.settings)
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.liveSettings(r.Context()))
+}
+
+// liveSettings is the server's settings with the listeners as they are now. Listeners are switched
+// on from the system page without a restart, so what the configuration file said at startup isn't
+// the whole answer.
+func (s *Server) liveSettings(ctx context.Context) ServerSettings {
+	out := s.settings
+	chosen, err := ingest.GetListenerSettings(ctx, s.dbPool())
+	if err != nil {
+		return out
+	}
+	configured := map[string]bool{}
+	for _, t := range s.settings.Listeners {
+		configured[t.Name] = t.On
+	}
+	out.Listeners = nil
+	for _, t := range []Toggle{
+		{"Syslog over UDP", chosen.UDPEnabled}, {"Syslog over TCP", chosen.TCPEnabled}, {"Syslog over TLS", chosen.TLSEnabled},
+		{"SNMP traps", chosen.TrapEnabled}, {"NetFlow and IPFIX", chosen.FlowEnabled},
+	} {
+		out.Listeners = append(out.Listeners, Toggle{Name: t.Name, On: t.On || configured[t.Name]})
+	}
+	return out
 }
 
 func (s *Server) handleGetTenantSettings(w http.ResponseWriter, r *http.Request) {

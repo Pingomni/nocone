@@ -123,6 +123,20 @@ Each router's route count (IP-FORWARD-MIB) and default route are read every two 
 - A default route that goes missing is critical, but only on a device that had one, so routers without a default by design stay quiet.
 - A peer falling to no prefixes stays a warning, as its BGP session alert already covers that.
 
+## Where syslog is kept
+
+By default syslog is in PostgreSQL, one table a day, which suits up to a few million messages a day. Each message takes about 350 bytes there with its indexes.
+
+For more than that, set `NOCONE_LOGS_URL` to a VictoriaLogs (free, Apache 2.0; `install.sh --log-store` installs one beside NOCOne and sets this). Then:
+
+- Every message goes to the log store, which keeps logs compressed. The Logs pages, a device's log and the syslog filter preview read from it.
+- PostgreSQL keeps only the messages something reads there: the ones loop, routing, sign-in and hardware detection look for, and the ones a syslog alert rule matches. Rules and detection work as before.
+- How long messages are kept on disk is the log store's own `-retentionPeriod` (the installer's `--log-days`, 90 by default), one setting for the whole installation. A tenant's "days to keep" then limits what that tenant sees, and can't keep more than the store does.
+- A deleted device's messages stay in the store until they age out, shown under "Removed device". Deleting a tenant hides its messages at once; the disk space returns when they age out.
+- While the store can't be reached, up to 200,000 messages wait in memory and are stored when it answers; past that the oldest are lost and counted as dropped under Settings, System. The outage shows on System health. Detection and alert rules keep working throughout.
+- Messages that were in PostgreSQL before the switch aren't copied. They no longer show in searches, and are removed as they age out.
+- Back it up by copying `/var/lib/nocone-logs` with the service stopped, or from a filesystem snapshot. `scripts/backup.sh` doesn't include it.
+
 ## Syslog checks
 
 Problems reads the last hour of syslog for three things alerts on single lines miss:

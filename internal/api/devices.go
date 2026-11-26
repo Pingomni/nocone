@@ -886,7 +886,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Unknown device.")
 		return
 	}
-	logs, err := ingest.SearchLogs(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, ingest.LogFilter{Query: r.URL.Query().Get("q"), MaxSeverity: severity, DeviceID: deviceID, Limit: 500})
+	logs, err := s.logs().Recent(r.Context(), userFrom(r.Context()).TenantID, ingest.LogFilter{Query: r.URL.Query().Get("q"), MaxSeverity: severity, DeviceID: deviceID, Limit: 500})
 	if err != nil {
 		s.fail(w, "search logs", err)
 		return

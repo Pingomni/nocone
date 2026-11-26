@@ -1,6 +1,7 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -52,6 +53,43 @@ func readAll(t *testing.T, res *http.Response) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+func TestResponsesAreCompressedWhenAsked(t *testing.T) {
+	srv := testServer(t)
+	fetch := func(encoding string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/devices", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if encoding != "" {
+			// Set by hand, so the client doesn't unpack the answer itself.
+			req.Header.Set("Accept-Encoding", encoding)
+		}
+		res, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	plain := fetch("")
+	if plain.Header.Get("Content-Encoding") != "" || !strings.Contains(readAll(t, plain), "error") {
+		t.Fatalf("unasked: encoding %q", plain.Header.Get("Content-Encoding"))
+	}
+	packed := fetch("gzip")
+	if packed.Header.Get("Content-Encoding") != "gzip" || !strings.Contains(packed.Header.Get("Vary"), "Accept-Encoding") {
+		t.Fatalf("asked: encoding %q, vary %q", packed.Header.Get("Content-Encoding"), packed.Header.Get("Vary"))
+	}
+	unpacked, err := gzip.NewReader(packed.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(unpacked)
+	if err != nil || !strings.Contains(string(body), "error") {
+		t.Fatalf("unpacked body %q: %v", body, err)
+	}
 }
 
 func TestDeviceAPIRequiresAuth(t *testing.T) {

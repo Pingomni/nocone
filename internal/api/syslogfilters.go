@@ -73,12 +73,7 @@ func (s *Server) handlePreviewSyslogFilter(w http.ResponseWriter, r *http.Reques
 	if f.Action == "" {
 		f.Action = ingest.FilterDrop
 	}
-	var preview ingest.FilterPreview
-	err := db.InTenant(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, func(tx pgx.Tx) error {
-		var err error
-		preview, err = ingest.PreviewSyslogFilter(r.Context(), tx, f, filterPreviewMessages)
-		return err
-	})
+	preview, err := s.logs().Preview(r.Context(), userFrom(r.Context()).TenantID, f, filterPreviewMessages)
 	if !s.syslogFilterError(w, "preview syslog filter", err) {
 		writeJSON(w, http.StatusOK, preview)
 	}

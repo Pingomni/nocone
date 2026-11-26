@@ -46,6 +46,7 @@ import (
 	"github.com/Pingomni/nocone/internal/housekeeping"
 	"github.com/Pingomni/nocone/internal/ingest"
 	"github.com/Pingomni/nocone/internal/ipam"
+	"github.com/Pingomni/nocone/internal/logstore"
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/mitigate"
 	"github.com/Pingomni/nocone/internal/poller"
@@ -207,7 +208,7 @@ func runServer(ctx context.Context) error {
 	defer pool.Close()
 	netguard.SetInternalLookup(db.InternalTargets(pool))
 	// Tenants' channels, checks and devices may never reach this installation's own services.
-	netguard.Protect(cfg.VictoriaURL, cfg.DatabaseURL, cfg.OxidizedURL)
+	netguard.Protect(cfg.VictoriaURL, cfg.DatabaseURL, cfg.OxidizedURL, cfg.LogsURL)
 	box, err := secret.New(cfg.SecretKey)
 	if err != nil {
 		return err
@@ -239,6 +240,16 @@ func runServer(ctx context.Context) error {
 		}
 	}()
 	metricsClient := metrics.New(cfg.VictoriaURL)
+	// Optional: with it, syslog is kept there and only what detection reads stays in the database.
+	var logStore *logstore.Client
+	if cfg.LogsURL != "" {
+		logStore = logstore.New(cfg.LogsURL)
+		pingCtx, cancelPing := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := logStore.Ping(pingCtx); err != nil {
+			slog.Warn("the log store isn't answering; syslog waits in memory until it does", "error", err)
+		}
+		cancelPing()
+	}
 	// Alert rules read graph history for conditions over a period, such as avg(value,5m).
 	alert.History = metricsClient
 	devices := device.NewStore(pool, box)
@@ -285,7 +296,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
 	var syslogManager *ingest.Manager
 	if cfg.Roles["ingest"] {
-		syslogManager = startIngest(ctx, cfg, pool, box, &workers)
+		syslogManager = startIngest(ctx, cfg, pool, box, logStore, &workers)
 	}
 	if !cfg.Roles["api"] {
 		slog.Info("worker started without the API", "roles", cfg.Roles)
@@ -307,6 +318,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["poller"], func() { metricSources.Run(ctx) })
 	apiServer.UseUpdates(update.NewChecker(buildinfo.Version, netguard.HTTPClient(30*time.Second, true)))
 	apiServer.UseSettings(settingsFrom(cfg))
+	apiServer.UseLogStore(logStore)
 	captures := support.NewCaptures(ctx, pool, devices)
 	defer captures.Wait()
 	apiServer.UseSupport(recorder, captures)
@@ -395,9 +407,12 @@ func runServer(ctx context.Context) error {
 	return srv.Shutdown(shutdown)
 }
 
-func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, workers *sync.WaitGroup) *ingest.Manager {
+func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, logStore *logstore.Client, workers *sync.WaitGroup) *ingest.Manager {
 	resolver := ingest.NewResolver(pool)
 	syslog := ingest.NewSyslog(pool, resolver)
+	if logStore != nil {
+		syslog.UseLogStore(logStore, problem.SyslogInterest)
+	}
 	serve := func(name string, run func() error) {
 		workers.Add(1)
 		go func() {
@@ -577,6 +592,7 @@ func settingsFrom(cfg config.Config) api.ServerSettings {
 		MetricSpool:        cfg.MetricSpool != "",
 		PrometheusEndpoint: cfg.MetricsToken != "",
 		Tracing:            cfg.OTLPEndpoint != "",
+		LogStore:           map[bool]string{false: "PostgreSQL", true: "VictoriaLogs"}[cfg.LogsURL != ""],
 		Listeners: []api.Toggle{
 			{Name: "Syslog over UDP", On: cfg.SyslogUDP != ""},
 			{Name: "Syslog over TCP", On: cfg.SyslogTCP != ""},

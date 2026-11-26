@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/logstore"
 )
 
 const (
@@ -82,7 +84,16 @@ func parse5424(rest string, m *Message, now time.Time) {
 	if strings.HasPrefix(body, "-") {
 		body = strings.TrimPrefix(strings.TrimPrefix(body, "-"), " ")
 	} else if strings.HasPrefix(body, "[") {
+		data := body
 		body = skipStructuredData(body)
+		// Some devices, Junos with structured-data among them, put everything in the message ID
+		// and the structured data and send no text at all. That is then the message.
+		if strings.TrimSpace(body) == "" {
+			body = strings.TrimSpace(data)
+			if fields[4] != "-" {
+				body = fields[4] + " " + body
+			}
+		}
 	}
 	m.Text = strings.TrimPrefix(body, "\xEF\xBB\xBF")
 }
@@ -142,10 +153,12 @@ func parse3164(rest string, m *Message, now time.Time) {
 	}
 }
 
-// plausible rejects device clocks that are wildly wrong, which would file messages in the wrong
-// partition or nowhere at all. The time they arrived is used instead.
+// plausible rejects device clocks that are wrong: far in the past, which would file messages in
+// the wrong partition or nowhere at all, or ahead of this server at all, beyond what clocks drift.
+// A message can't have been written after it arrived, and one filed in the future is missing from
+// "the last hour" and stays on top of every newer message. The time they arrived is used instead.
 func plausible(at, now time.Time) bool {
-	return at.After(now.AddDate(0, 0, -7)) && at.Before(now.Add(24*time.Hour))
+	return at.After(now.AddDate(0, 0, -7)) && at.Before(now.Add(2*time.Minute))
 }
 
 // Resolver maps a source address to the device it belongs to.
@@ -284,6 +297,97 @@ type Syslog struct {
 
 	ignoredMu sync.Mutex
 	ignored   map[string]*IgnoredSource
+
+	// With a log store, every message goes there, and the database keeps only what detection
+	// and alert rules read. Only the writer touches backlog.
+	logs       *logstore.Client
+	interest   *regexp.Regexp
+	backlog    []logstore.Entry
+	storeDown  bool
+	rulesMu    sync.Mutex
+	rules      map[string][]string
+	rulesAt    time.Time
+	rulesKnown bool
+}
+
+// maxBacklog is how many messages wait in memory while the log store can't be reached. Past it,
+// the oldest are lost and counted as dropped.
+const maxBacklog = 200_000
+
+// UseLogStore sends every message to a log store. interest matches the messages that detection
+// reads, which are kept in the database as well.
+func (s *Syslog) UseLogStore(store *logstore.Client, interest *regexp.Regexp) {
+	s.logs, s.interest = store, interest
+}
+
+// wanted reports whether detection or an alert rule reads this message, so it has to be in the
+// database too. When the rules can't be read, everything is kept: too much is safe, too little
+// would silence an alert.
+func (s *Syslog) wanted(ctx context.Context, item queued) bool {
+	if s.interest == nil || s.interest.MatchString(item.msg.Text) {
+		return true
+	}
+	s.rulesMu.Lock()
+	defer s.rulesMu.Unlock()
+	if time.Since(s.rulesAt) > 30*time.Second {
+		s.rulesAt = time.Now()
+		rules := map[string][]string{}
+		err := db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT tenant_id::text, lower(pattern) FROM alert_rules WHERE kind = 'syslog_match' AND enabled`)
+			if err != nil {
+				return err
+			}
+			var tenant, pattern string
+			_, err = pgx.ForEachRow(rows, []any{&tenant, &pattern}, func() error {
+				rules[tenant] = append(rules[tenant], pattern)
+				return nil
+			})
+			return err
+		})
+		if err != nil {
+			slog.Warn("read syslog alert rules", "error", err)
+		} else {
+			s.rules, s.rulesKnown = rules, true
+		}
+	}
+	if !s.rulesKnown {
+		return true
+	}
+	text := strings.ToLower(item.msg.Text)
+	for _, pattern := range s.rules[item.ref.tenantID] {
+		if strings.Contains(text, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// toStore sends a batch to the log store, after anything still waiting from an outage.
+func (s *Syslog) toStore(ctx context.Context, batch []queued) {
+	for _, item := range batch {
+		s.backlog = append(s.backlog, logstore.Entry{TenantID: item.ref.tenantID, DeviceID: item.ref.deviceID, Facility: item.msg.Facility,
+			Severity: item.msg.Severity, App: item.msg.App, Text: strings.ReplaceAll(item.msg.Text, "\x00", ""), At: item.msg.At})
+	}
+	for len(s.backlog) > 0 {
+		n := min(len(s.backlog), 5000)
+		if err := s.logs.Write(ctx, s.backlog[:n]); err != nil {
+			if !s.storeDown {
+				s.storeDown = true
+				slog.Error("store syslog in the log store", "error", err, "waiting", len(s.backlog))
+			}
+			if over := len(s.backlog) - maxBacklog; over > 0 {
+				s.backlog = append(s.backlog[:0], s.backlog[over:]...)
+				s.Dropped.Add(int64(over))
+			}
+			return
+		}
+		s.backlog = s.backlog[n:]
+	}
+	s.backlog = nil
+	if s.storeDown {
+		s.storeDown = false
+		slog.Info("the log store is back, and what waited is stored")
+	}
 }
 
 // NewSyslog creates a Syslog receiver.
@@ -485,10 +589,22 @@ func (s *Syslog) Writer(ctx context.Context) {
 }
 
 func (s *Syslog) write(ctx context.Context, batch []queued) error {
+	keep := make([]bool, len(batch))
+	for i := range batch {
+		keep[i] = true
+	}
+	if s.logs != nil {
+		s.toStore(ctx, batch)
+		for i, item := range batch {
+			keep[i] = s.wanted(ctx, item)
+		}
+	}
 	return db.AsSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		days := map[string]time.Time{}
-		for _, item := range batch {
-			days[item.msg.At.UTC().Format("20060102")] = item.msg.At.UTC()
+		for i, item := range batch {
+			if keep[i] {
+				days[item.msg.At.UTC().Format("20060102")] = item.msg.At.UTC()
+			}
 		}
 		for name, at := range days {
 			if err := EnsurePartition(ctx, tx, name, at); err != nil {
@@ -498,9 +614,11 @@ func (s *Syslog) write(ctx context.Context, batch []queued) error {
 		// COPY isn't allowed on tables with row-level security, so this is a batch of inserts.
 		queries := &pgx.Batch{}
 		changed := map[string]bool{}
-		for _, item := range batch {
-			queries.Queue(`INSERT INTO syslog_messages (tenant_id, device_id, source, facility, severity, app, message, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-				item.ref.tenantID, item.ref.deviceID, item.source, item.msg.Facility, item.msg.Severity, item.msg.App, strings.ReplaceAll(item.msg.Text, "\x00", ""), item.msg.At)
+		for i, item := range batch {
+			if keep[i] {
+				queries.Queue(`INSERT INTO syslog_messages (tenant_id, device_id, source, facility, severity, app, message, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+					item.ref.tenantID, item.ref.deviceID, item.source, item.msg.Facility, item.msg.Severity, item.msg.App, strings.ReplaceAll(item.msg.Text, "\x00", ""), item.msg.At)
+			}
 			// A configuration change goes in the device's event log too, once per user every ten
 			// minutes, as one commit can log many lines.
 			if user, ok := ConfigChangeBy(item.msg.Text); ok {
@@ -513,6 +631,9 @@ func (s *Syslog) write(ctx context.Context, batch []queued) error {
 						item.ref.tenantID, item.ref.deviceID, "Configuration changed by "+user+" (from the device's log)", item.msg.At)
 				}
 			}
+		}
+		if queries.Len() == 0 {
+			return nil
 		}
 		return tx.SendBatch(ctx, queries).Close()
 	})

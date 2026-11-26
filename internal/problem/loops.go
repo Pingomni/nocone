@@ -2,6 +2,7 @@ package problem
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -40,6 +41,10 @@ const (
 	// Spanning tree reconverging.
 	topologyLogPattern = `topology[ _-]?change|new root|root (bridge|port) chang|topotc`
 )
+
+// SyslogInterest matches every message that detection here reads. An installation that keeps
+// its messages in a log store keeps only these in the database, where detection looks.
+var SyslogInterest = regexp.MustCompile(`(?i)` + strings.Join([]string{loopLogPattern, guardLogPattern, topologyLogPattern, logPrefilter}, "|"))
 
 // stpTrapOIDs are BRIDGE-MIB's newRoot and topologyChange.
 var stpTrapOIDs = []string{"1.3.6.1.2.1.17.0.1", "1.3.6.1.2.1.17.0.2", ".1.3.6.1.2.1.17.0.1", ".1.3.6.1.2.1.17.0.2"}

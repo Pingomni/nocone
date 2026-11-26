@@ -160,7 +160,7 @@ func (s *Server) handleCloseReport(w http.ResponseWriter, r *http.Request) {
 // so a failure halfway gives an error and not half a zip.
 func (s *Server) handleSupportFile(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r.Context())
-	opts := support.Options{Settings: s.settings, StartedAt: s.startedAt}
+	opts := support.Options{Settings: s.liveSettings(r.Context()), StartedAt: s.startedAt}
 	if s.recorder != nil {
 		s.recorder.Flush(r.Context(), s.pool)
 		opts.Recent = s.recorder.Recent()

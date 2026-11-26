@@ -8,6 +8,7 @@ import (
 	"github.com/Pingomni/nocone/internal/alert"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/ingest"
+	"github.com/Pingomni/nocone/internal/logstore"
 )
 
 const (
@@ -90,7 +91,7 @@ func (s *Server) handleSyslogLog(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(r.URL.Query().Get("severity")); err == nil && v >= 0 && v <= 7 {
 		severity = v
 	}
-	items, total, err := ingest.SearchLogPage(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, ingest.LogSearch{
+	items, total, err := s.logs().Page(r.Context(), userFrom(r.Context()).TenantID, ingest.LogSearch{
 		DeviceID: page.deviceID, Query: page.query, MaxSeverity: severity, From: page.from, To: page.to, Limit: page.limit, Offset: page.offset,
 	})
 	if err != nil {
@@ -119,6 +120,12 @@ func (s *Server) handleAlertLog(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": items})
 }
+
+// UseLogStore reads stored syslog from a log store instead of the database.
+func (s *Server) UseLogStore(store *logstore.Client) { s.logStore = store }
+
+// logs is where stored syslog is read from.
+func (s *Server) logs() ingest.Logs { return ingest.Logs{Pool: s.dbPool(), Store: s.logStore} }
 
 // UseSyslogManager attaches the listeners on this server. It's nil on one that doesn't receive syslog.
 func (s *Server) UseSyslogManager(manager *ingest.Manager) { s.syslogManager = manager }

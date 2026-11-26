@@ -31,6 +31,8 @@ type Config struct {
 	FlowListen                                  string
 	// OTLPEndpoint receives traces, and OxidizedURL holds device configuration backups.
 	OTLPEndpoint, OxidizedURL string
+	// LogsURL is a VictoriaLogs that keeps syslog. Empty keeps it in PostgreSQL.
+	LogsURL string
 	// GNMICAFile checks devices' gNMI certificates, unless GNMISkipVerify says not to.
 	GNMICAFile     string
 	GNMISkipVerify bool
@@ -76,6 +78,7 @@ func Load() (Config, error) {
 	cfg.GNMICAFile = os.Getenv("NOCONE_GNMI_CA_FILE")
 	cfg.GNMISkipVerify = os.Getenv("NOCONE_GNMI_SKIP_VERIFY") == "true"
 	cfg.OxidizedURL = os.Getenv("NOCONE_OXIDIZED_URL")
+	cfg.LogsURL = strings.TrimRight(os.Getenv("NOCONE_LOGS_URL"), "/")
 	cfg.MetricSpool = os.Getenv("NOCONE_METRIC_SPOOL")
 	cfg.MetricSpoolMB = 1024
 	if text := os.Getenv("NOCONE_METRIC_SPOOL_MB"); text != "" {
