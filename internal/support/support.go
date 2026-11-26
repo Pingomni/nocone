@@ -184,7 +184,8 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 	if err != nil {
 		return fmt.Errorf("read device models: %w", err)
 	}
-	recent := append([]faults.Line(nil), opts.Recent...)
+	// An empty list, not null: someone reading the file should see that nothing was logged.
+	recent := append([]faults.Line{}, opts.Recent...)
 	for i := range recent {
 		recent[i].Message, recent[i].Fields = faults.Mask(recent[i].Message), faults.Mask(recent[i].Fields)
 	}
