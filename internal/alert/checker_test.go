@@ -344,7 +344,7 @@ func TestNaturalLess(t *testing.T) {
 	}
 }
 
-func TestObserviumNamesWork(t *testing.T) {
+func TestOtherNamesWork(t *testing.T) {
 	cases := []struct {
 		entityType string
 		in, want   Condition

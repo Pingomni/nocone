@@ -541,7 +541,7 @@ export function CheckerEditor() {
             <>
               <textarea className="input mono" aria-label="Conditions, one per line" rows={7} spellCheck={false} placeholder={'One per line\nin_use_percent gt 80'} value={conditionText} onChange={e => setConditionText(e.target.value)} />
               {unreadable && <p className="hint">The lists come back once every line reads as a measure, a comparison and a value.</p>}
-              <p className="hint">Each line is a measure, a comparison and a value. Comparisons: gt ge lt le eq ne match notmatch regexp notregexp in notin between notbetween null notnull. In a match, * is any text and ? is one character. Compare with another measure using @, like @limit_high, or with the last poll using @previous. Observium's names work too.</p>
+              <p className="hint">Each line is a measure, a comparison and a value. Comparisons: gt ge lt le eq ne match notmatch regexp notregexp in notin between notbetween null notnull. In a match, * is any text and ? is one character. Compare with another measure using @, like @limit_high, or with the last poll using @previous. The names other monitoring tools commonly use for these work too.</p>
             </>
           ) : (
             <ConditionBuilder text={conditionText} metrics={metrics} onChange={setConditionText} />

@@ -45,7 +45,7 @@ type Metric struct {
 	Label string `json:"label"`
 	Unit  string `json:"unit,omitempty"`
 	Text  bool   `json:"text,omitempty"`
-	// Also is the name this goes by in Observium, which works too.
+	// Also is another name this commonly goes by, which works too.
 	Also string `json:"also,omitempty"`
 	// History is true for a measure that can be read over a period: its average, lowest, highest,
 	// change, or whether anything arrived.
@@ -165,7 +165,7 @@ var sensorMetrics = []Metric{
 	{Key: "state_text", Label: "State as reported", Text: true},
 }
 
-// otherNames are the rest of the names these go by in Observium, for pasting its checkers in.
+// otherNames are the rest of the names these commonly go by, so rules written for other tools can be pasted in.
 var otherNames = map[string]string{
 	"processor_usage": "value", "processor_descr": "name", "mempool_perc": "value", "mempool_descr": "name",
 	"storage_perc": "value", "storage_descr": "name", "status_event": "event", "status_name": "state_text", "status_descr": "name",

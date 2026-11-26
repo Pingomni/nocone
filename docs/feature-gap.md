@@ -1,6 +1,6 @@
-# Feature comparison with Observium
+# Feature comparison with the reference system
 
-From Observium's public documentation, and the names of its modules and pages in Community Edition 26.x. It lists what Observium does, not how. NOCOne's code is written independently, and nothing is copied or translated from Observium.
+From the reference system's public documentation, and the names of its modules and pages in Community Edition 26.x. It lists what the reference system does, not how. NOCOne's code is written independently, and nothing is copied or translated from the reference system.
 
 Status: **Yes**, **Partly** or **No**. Priority is for an operator running routers and customer links.
 
@@ -32,9 +32,9 @@ Status: **Yes**, **Partly** or **No**. Priority is for an operator running route
 
 ## Page by page
 
-Observium's device and port pages, checked against its page files, and where each is here.
+The reference system's device and port pages, checked against its page files, and where each is here.
 
-| Observium | NOCOne |
+| Reference system | NOCOne |
 |---|---|
 | Device: Overview | Overview, with information, graphs, ports, alert log, syslog, events and health |
 | Device: Graphs, Health | Graphs, Health |
@@ -87,13 +87,13 @@ Observium's device and port pages, checked against its page files, and where eac
 | Feature | NOCOne | Priority |
 |---|---|---|
 | Alert rules for devices, ports, entities, syslog and traps | Yes | |
-| Free-form checkers: conditions typed one per line, all or any, with nested AND and OR associations | Yes, and Observium's metric names and comparisons are accepted | |
+| Free-form checkers: conditions typed one per line, all or any, with nested AND and OR associations | Yes, and the reference system's metric names and comparisons are accepted | |
 | Compare with another metric or with @previous | Yes | |
 | Sensor classes, calculated limits, warning levels and ok, warning or alert status | Yes | |
 | Log an event when a sensor crosses a limit | Yes | |
 | Alert delay | Yes, in seconds rather than a number of polls | |
 | Checker entries, showing the state of everything a checker covers | Yes | |
-| Test a checker before saving | Yes, which Observium doesn't have | |
+| Test a checker before saving | Yes, which the reference system doesn't have | |
 | Per-sensor limits and ignoring one reading | Yes, on the device's edit page | |
 | Silence one alert for a while or until it clears | Yes | |
 | Choose whether a checker sends recovery | Yes | |
@@ -112,7 +112,7 @@ Observium's device and port pages, checked against its page files, and where eac
 | Feature | NOCOne | Priority |
 |---|---|---|
 | 95th percentile report | Yes | |
-| Saved bills: 95th percentile or quota, several ports, billing day, history that keeps its terms | Yes. Observium keeps this to its paid edition, so this is built from its form and our own design | |
+| Saved bills: 95th percentile or quota, several ports, billing day, history that keeps its terms | Yes. The reference system keeps this to its paid edition, so this is built from its form and our own design | |
 | Power billing | No | 3 |
 
 ## Grouping

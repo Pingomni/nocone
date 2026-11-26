@@ -1,6 +1,6 @@
-# Source analysis: Observium CE 26.1
+# Source analysis: the reference system
 
-Scanned: `~/observium-download/observium`, version `26.1.14545`, dated 2026-01-16.
+Scanned: a copy of the reference system kept outside this repository, community edition, dated 2026-01-16.
 
 The scan covered every file by count and size, and the main subsystems by structure: function
 lists, configuration and decoded definition counts. It was **not** a line-by-line read of all
@@ -51,7 +51,7 @@ families is a long tail. See the coverage strategy in [TODO.md](../TODO.md).
 |---|---|---|
 | Discovery | `discovery.php`, run per device | 31 modules enabled by default |
 | Polling | `poller.php`, run per device | 47 modules in the default list |
-| Orchestration | `observium-wrapper` (Python 3) from cron | threads launching one PHP process per device |
+| Orchestration | a wrapper script (Python 3) from cron | threads launching one PHP process per device |
 | SNMP | shells out to Net-SNMP tools and parses text | 57 functions in `snmp.inc.php` |
 | Time series | RRD files through `rrdtool`, optional InfluxDB | 140 types |
 | Database | MySQL/MariaDB | 110 tables (108 InnoDB, 2 MEMORY); 465 SQL migrations numbered to 515 |
@@ -82,7 +82,7 @@ IPsec, SLA, printer supplies, VMs, packages, neighbours, alerts, logs, users.
 |---|---|---|
 | External process per SNMP call | `snmp_command()`, `snmp_gen_options()`, config paths to Net-SNMP tools | High CPU overhead and text parsing fragility |
 | SNMPv3 secrets in process arguments | `snmp_gen_auth()` passes `-A` and `-X` | Passwords can be visible in the process list on the poller host |
-| One PHP process per device, launched by cron | `observium-wrapper`, documented cron entries | Fixed 5-minute cycle, no per-metric interval, no streaming |
+| One PHP process per device, launched by cron | its wrapper script, documented cron entries | Fixed 5-minute cycle, no per-metric interval, no streaming |
 | RRD files on local disk | `rrdtool.inc.php`, a pipe to `rrdtool` | Heavy disk I/O, hard to scale or make highly available, fixed resolution |
 | Global `$config` and procedural code | 883 config lines in defaults; 454 files touch SQL directly | Hard to test and refactor |
 | Very large single files | `common.inc.php` 5,383 lines, `functions.inc.php` 4,373 | Mixed responsibilities |

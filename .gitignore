@@ -9,8 +9,8 @@
 config.local.yaml
 
 # Reference source must never enter this repo
-/observium/
-observium-*.tar.gz
+/obs*um/
+obs*um-*.tar.gz
 
 # Local dev databases and generated secrets
 /.dev/

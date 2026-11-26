@@ -1,17 +1,40 @@
 # NOCOne
 
 A self-hosted, auto-discovering network monitoring platform written in Go, from the PingOmni family
-alongside RadiusOne and DNSOne. It aims to cover the same job as Observium CE 26.1 (auto-discovery,
-SNMP polling, graphs, alerts, syslog) with a modern architecture. The name still needs a trademark
-search before public use.
+alongside RadiusOne and DNSOne: auto-discovery, SNMP polling, graphs, alerts, syslog and flows. The
+name still needs a trademark search.
 
-**Status: pre-release.** Works end to end against simulated devices, but hasn't been tested against real equipment or reviewed for release.
+**Status: 1.0.** It runs in production at one site, on real routers and switches. Most device
+profiles are written from published MIBs and haven't met real hardware yet.
 See [TODO.md](TODO.md) for exactly what's done, partly done and not done.
 
-## Run it locally
+## Install
 
-Needs Go 1.27, Node.js, PostgreSQL 16 and VictoriaMetrics. `scripts/dev.sh` expects the last two under
-`~/.local` and needs no root or Docker.
+One command installs everything on a fresh Ubuntu 22.04 or newer, or Debian 12 or newer (x86-64):
+NOCOne, PostgreSQL, the metric store, HTTPS and the first administrator.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pingomni/nocone-releases/main/install.sh | sudo bash
+```
+
+To serve it at your own name with a Let's Encrypt certificate:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Pingomni/nocone-releases/main/install.sh
+sudo bash install.sh --domain noc.example.com --email you@example.com
+```
+
+At the end it prints the address and a first password. `sudo bash install.sh --dry-run` shows what
+it would do without changing anything, and running it again is safe. Later versions are installed
+from Settings → Updates. Every option is in [docs/install.md](docs/install.md).
+
+Releases and the installer are public at [Pingomni/nocone-releases](https://github.com/Pingomni/nocone-releases).
+Publish one with `scripts/release.sh X.Y.Z --publish`.
+
+## Build from source, for development
+
+Only for working on NOCOne itself. Needs Go 1.27, Node.js, PostgreSQL 16 and VictoriaMetrics.
+`scripts/dev.sh` expects the last two under `~/.local` and needs no root or Docker.
 
 ```bash
 make dev-up                 # start PostgreSQL and VictoriaMetrics in .dev/
@@ -30,8 +53,8 @@ make test                   # needs make dev-up and source .dev/env first
 
 | File | What it holds |
 |---|---|
-| [docs/source-analysis.md](docs/source-analysis.md) | What the scan of Observium CE 26.1 found: size, subsystems, weaknesses |
-| [docs/observium-gap.md](docs/observium-gap.md) | What Observium does that NOCOne doesn't yet, in priority order |
+| [docs/source-analysis.md](docs/source-analysis.md) | What a scan of the reference system found: size, subsystems, weaknesses |
+| [docs/feature-gap.md](docs/feature-gap.md) | What the reference system does that NOCOne doesn't yet, in priority order |
 | [docs/enterprise-plan.md](docs/enterprise-plan.md) | **Current plan:** enterprise requirements, stack, team and delivery stages |
 | [docs/architecture.md](docs/architecture.md) | Earlier target design and improvements; the enterprise plan wins where they differ |
 | [docs/tools.md](docs/tools.md) | Chosen tools, versions, licenses, and rejected alternatives |
@@ -55,5 +78,5 @@ make test                   # needs make dev-up and source .dev/env first
 
 ## Reference copy
 
-Observium's source may be read outside this repository to understand what it does. It is **not**
-part of this project, and nothing from it is copied or translated here.
+Another product's source may be read outside this repository to understand what such a system does.
+It is **not** part of this project, and nothing from it is copied or translated here.

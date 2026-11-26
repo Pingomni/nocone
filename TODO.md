@@ -6,7 +6,7 @@ team of 8 to 10, phases overlap: MVP at about month 10, general availability at 
 Durations below are effort if 3 engineers worked through Phases 0 to 8 in order. They are rough
 estimates, not commitments, so re-estimate after Phase 2.
 
-**Rule:** own code only. Reuse ideas, never Observium's code, schema, definitions or UI.
+**Rule:** own code only. Reuse ideas, never the reference system's code, schema, definitions or UI.
 
 | Phase | Goal | Estimate |
 |---|---|---|
@@ -45,7 +45,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 ## Phase 0: Decisions and setup
 
 ### Legal
-- [ ] 👤 Have an IP lawyer review the project, including use of Observium as a reference and vendor logos. Needed before any release; the owner chose to start coding on 2026-11-02
+- [ ] 👤 Have an IP lawyer review the project, including the use of another product as a reference, and vendor logos. Needed before any release; the owner chose to start coding on 2026-11-02
 - [ ] 👤 Decide the clean-room setup: who may see the source, and who writes the code
 - [x] Remove the reference copy from this machine (done 2026-11-02)
 - [ ] 👤 Run a trademark search on the name NOCOne (see [brand/BRAND.md](brand/BRAND.md))
@@ -54,7 +54,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 ### Product decisions
 - [ ] 👤 Decide on the business model: internal tool, SaaS, commercial or open source
 - [ ] 👤 Pick the first 20 device families, based on devices you actually run or can get
-- [ ] 👤 Decide if existing Observium users are a target
+- [ ] 👤 Decide if existing users of the reference system are a target
 - [ ] 👤 Write a functional spec from public docs and product use
 
 ### Technical setup
@@ -155,14 +155,14 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [x] Navigation grouped into menus, with a phone layout, and a device page with its own sections, health summary, port state and activity log
 - [x] Device sections: each measure across 6 hours, a day, a week and a month with now, average and maximum. Ports with basic and detail views, small graphs, state filters and search, plus IP addresses, ARP, FDB, neighbours and VLANs. A year's view needs longer retention than the default 30 days
 - [x] Each port has its own page with traffic, packets and errors over four periods, a real-time view read straight from the device, and its alerts and events. Real-time readings are shared and taken at most about once a second
-- [x] Connections page from port descriptions (customers, transit, peering, core, servers), Locations page, device notes, network stats graphs, and each port's addresses, ARP, MAC addresses and neighbours. The rest of the comparison with Observium is in [docs/observium-gap.md](docs/observium-gap.md)
+- [x] Connections page from port descriptions (customers, transit, peering, core, servers), Locations page, device notes, network stats graphs, and each port's addresses, ARP, MAC addresses and neighbours. The rest of the comparison with the reference system is in [docs/feature-gap.md](docs/feature-gap.md)
 - [x] Ports that go from a device are kept for 90 days, with their graphs, and a port returning under its name carries on with its history. Ping-only hosts for equipment without SNMP
 - [x] Scheduled maintenance windows for a device, a group or everything, once, daily or weekly
 - [x] Event log, syslog and alert log with search, filters, dates and pages, across all devices and on each device. Events for an address changing MAC. Syslog listeners turned on and moved from Settings without a restart, with what to keep and for how long. Icons from Lucide on every menu and tab
 - [x] Full port detail: unicast, multicast and broadcast, discards, Ethernet errors including MikroTik's table, IPv6 traffic, packet size, use, native VLAN and trunk, MACs learned, SFP readings on MikroTik, QoS and stack on the port page, and port list filters. ADSL, MAC accounting, PAgP and Juniper or Nokia queues aren't built
-- [x] Device and port pages compared with Observium's, page by page in docs/observium-gap.md: port VLANs and Data, device Data, Connect, Syslog on the overview, IPv4 and IPv6 lists, port Sensors, Map, Graphs and Minigraphs, processes, hardware and installed software, time by table, What to collect, and alerts off per port
+- [x] Device and port pages compared with the reference system's, page by page in docs/feature-gap.md: port VLANs and Data, device Data, Connect, Syslog on the overview, IPv4 and IPv6 lists, port Sensors, Map, Graphs and Minigraphs, processes, hardware and installed software, time by table, What to collect, and alerts off per port
 - [x] Custom alert checkers: conditions on any value of devices, ports and collected items, all or any, associations by device, group and item, a test before saving, an entries page, reading limits, silencing one alert, per-checker recovery and channels
-- [x] Sensors as Observium has them: class, calculated limits from the first reading, warning levels, status and events. Checker conditions typed one per line with every Observium comparison, its metric names and @previous, nested association rules, and an alert list with types and status filter
+- [x] Sensors as the reference system has them: class, calculated limits from the first reading, warning levels, status and events. Checker conditions typed one per line with every comparison the reference system has, its metric names and @previous, nested association rules, and an alert list with types and status filter
 - [x] Traffic accounting: bills by 95th percentile or quota, with their own permanent five-minute samples, finished periods frozen with their terms, CSV, and a Create bill link on each port
 - [x] Dashboards: several per person, private or shared, 24 kinds of configurable widget, an edit mode, templates and a full-screen wall mode that rotates
 - [~] Vendor logos kept in the app for 17 brands, shown on the device page, device list and device support page. Arista, Aruba, Extreme, HPE, Microsoft and APC have none, so they show an initial. 👤 Needs the lawyer's view before release
@@ -234,7 +234,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [ ] Load test at 20,000 simulated devices: this machine can't simulate that many
 - [ ] 👤 External security audit and penetration test
 - [~] SBOM generated. Signed releases are written in `release.yml`, but have never run
-- [ ] 👤 Observium data importer, only if counsel approves
+- [ ] 👤 Importer for the reference system's data, only if counsel approves
 - [x] User, admin and profile-author documentation
 - [x] Upgrades: an automated test (`scripts/failure-test.py`) runs an older version on the new schema, then replaces it
 

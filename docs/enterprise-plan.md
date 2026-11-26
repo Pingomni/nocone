@@ -1,7 +1,7 @@
 # Enterprise build plan
 
-**Goal:** an enterprise network monitoring platform that takes product ideas from tools like
-Observium and is built entirely from our own code. It should run reliably for large,
+**Goal:** an enterprise network monitoring platform that takes product ideas from existing
+monitoring tools and is built entirely from our own code. It should run reliably for large,
 multi-site organisations with strict security requirements.
 
 **Rule:** we reuse ideas, such as auto-discovery, device health pages and alerting on entities.
