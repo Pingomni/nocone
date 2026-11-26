@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, Menu as MenuIcon, MonitorDown, Moon, Network, Receipt, Route, ScrollText, Search as SearchIcon, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, BellRing, Binary, Building2, Cable, ChartColumn, ChevronRight, CircleCheck, CircleUser, EthernetPort, Globe, HeartPulse, LayoutDashboard, LayoutGrid, ListChecks, LogOut, MapPin, MessageSquareWarning, Menu as MenuIcon, MonitorDown, Moon, Network, Receipt, Route, ScrollText, Search as SearchIcon, Server, Settings, Sun, User as UserIcon, Wrench, type LucideIcon } from 'lucide-react'
 import { useInstall } from '../lib/install'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -13,6 +13,9 @@ import { applyPreferences, EMPTY_PREFERENCES, STARTED } from '../lib/prefs'
 import { useProfile, type TenantProfile } from '../lib/profile'
 import { SETTINGS_PERMISSIONS } from '../lib/permissions'
 import { brandName } from '../lib/brand'
+import { openReport } from '../lib/errors'
+import { ErrorBoundary } from './ErrorBoundary'
+import { ReportProblem } from './ReportProblem'
 
 const ROLE_NAME = { admin: 'Administrator', operator: 'Operator', viewer: 'Viewer' } as const
 
@@ -119,7 +122,7 @@ function SideLink({ to, label, icon: Icon, tight }: { to: string; label: string;
 
 const CRUMB_NAMES: Record<string, string> = {
   dashboard: 'Dashboards', graph: 'Graph history', devices: 'Devices', ports: 'Ports', fleet: 'Health', connections: 'Connections', locations: 'Locations', services: 'Service checks', bills: 'Traffic accounting', new: 'New', edit: 'Edit', discover: 'Discover', 'custom-oids': 'Custom OIDs', 'port-rules': 'Port rules', 'setup-rules': 'Setup rules', 'device-fields': 'Device fields', 'syslog-filters': 'Syslog filters', checks: 'Automatic checks', branding: 'Branding', 'audit-forwarding': 'Audit forwarding', 'config-rules': 'Configuration rules', downtime: 'Downtime calendar',
-  alerts: 'Alerts', rules: 'Rules', checkers: 'Rules', log: 'History', syslog: 'Syslog rules', contacts: 'Contacts', variables: 'Variables', 'custom-metrics': 'Custom metrics', templates: 'Templates', actions: 'Response actions', problems: 'Problems', ddos: 'DDoS attacks', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support',
+  alerts: 'Alerts', rules: 'Rules', checkers: 'Rules', log: 'History', syslog: 'Syslog rules', contacts: 'Contacts', variables: 'Variables', 'custom-metrics': 'Custom metrics', templates: 'Templates', actions: 'Response actions', problems: 'Problems', ddos: 'DDoS attacks', maintenance: 'Maintenance', logs: 'Logs', map: 'Map', reports: 'Reports', settings: 'Settings', account: 'Your account', search: 'Search', profiles: 'Device support', health: 'System health',
   paths: 'Path monitor', locate: 'Find a host', ipam: 'IPAM', subnets: 'Subnets', clients: 'Clients', vlans: 'VLANs', vrfs: 'VRFs', calculator: 'Calculator', dns: 'DNS lookup', import: 'Import', fields: 'Custom fields', check: 'Address check',
 }
 const IS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/
@@ -266,6 +269,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
           <NavLink to="/account" end><UserIcon size={15} aria-hidden="true" />Your account</NavLink>
           <button type="button" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button>
           {install && <button type="button" onClick={install}><MonitorDown size={15} aria-hidden="true" />Install as an app</button>}
+          <button type="button" onClick={openReport}><MessageSquareWarning size={15} aria-hidden="true" />Report a problem</button>
           <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" />Sign out</button>
         </Menu>
       </header>
@@ -278,8 +282,10 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
         ...(user.scoped ? [] : [{ label: 'Path monitor', to: '/paths', group: 'Network', keywords: 'traceroute ping' }, ...ipamItems.map(i => ({ label: i.label, to: i.to, group: 'IPAM', keywords: 'ip address' }))]),
         ...(canSettings ? [{ label: 'Settings', to: '/settings', group: 'Settings' }] : []),
         { label: 'Your account', to: '/account', group: 'Settings', keywords: 'password profile' },
+        ...(user.platform_admin ? [{ label: 'System health', to: '/settings/health', group: 'Settings', keywords: 'errors crash support bug problem report' }] : []),
       ]} />
       <Toaster />
+      <ReportProblem user={user} version={version.data?.version} />
       <div className="app-frame">
         <nav className={`side${sideTight ? ' tight' : ''}${drawer ? ' open' : ''}`} aria-label="Main">
           <SideGroup label="Overview" icon={LayoutDashboard} tight={sideTight} onOpenMenu={openSide} items={[{ to: '/', label: 'Network overview', icon: Activity, end: true }, { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid }]} />
@@ -300,7 +306,7 @@ export function Shell({ user, canAddDevice, children }: { user: User; canAddDevi
         <div className="app-main">
           <Breadcrumbs />
           <ThemeContext.Provider value={theme}>
-            <main>{user.role === 'admin' && <UsageBanner tenant={user.tenant_id} />}{children}</main>
+            <main>{user.role === 'admin' && <UsageBanner tenant={user.tenant_id} />}<ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary></main>
           </ThemeContext.Provider>
         </div>
       </div>

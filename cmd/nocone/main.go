@@ -39,6 +39,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/faults"
 	"github.com/Pingomni/nocone/internal/flow"
 	"github.com/Pingomni/nocone/internal/forward"
 	"github.com/Pingomni/nocone/internal/gnmi"
@@ -52,6 +53,7 @@ import (
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/sources"
+	"github.com/Pingomni/nocone/internal/support"
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/templates"
 	"github.com/Pingomni/nocone/internal/trace"
@@ -82,6 +84,8 @@ func main() {
 		err = runCert(os.Args[2:])
 	case "capture":
 		err = runCapture(ctx, os.Args[2:])
+	case "support":
+		err = runSupport(ctx, os.Args[2:])
 	case "collector":
 		err = runCollector(ctx, os.Args[2:])
 	case "netbox":
@@ -116,6 +120,7 @@ func usage() {
   nocone netbox sync --url URL --username ADMIN [--dry-run]    reads NOCONE_NETBOX_TOKEN, and the community from NOCONE_NETBOX_COMMUNITY_FILE
   nocone collector --server URL [--spool DIR]    reads the token from NOCONE_COLLECTOR_TOKEN
   nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]
+  nocone support --out FILE    writes the support file: version, recorded errors, device models; no secrets
   nocone update check    compares this installation with the latest release
   nocone release keygen --out FILE | public | sign --version X.Y.Z --package FILE`)
 }
@@ -182,6 +187,12 @@ func runUser(ctx context.Context, args []string) error {
 }
 
 func runServer(ctx context.Context) error {
+	// From here on every warning and error the server logs is also kept for Settings → System health.
+	recorder := faults.NewRecorder()
+	slog.SetDefault(slog.New(recorder.Handler(slog.NewJSONHandler(os.Stderr, nil))))
+	if err := recorder.WatchCrashes(stateDir()); err != nil {
+		slog.Warn("crashes won't be recorded", "error", err)
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -243,6 +254,7 @@ func runServer(ctx context.Context) error {
 			fn()
 		}()
 	}
+	start(true, func() { recorder.Run(ctx, pool) })
 	sender := alert.NewSender()
 	push := webpush.New(pool, box)
 	sender.Push = push
@@ -295,6 +307,9 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["poller"], func() { metricSources.Run(ctx) })
 	apiServer.UseUpdates(update.NewChecker(buildinfo.Version, netguard.HTTPClient(30*time.Second, true)))
 	apiServer.UseSettings(settingsFrom(cfg))
+	captures := support.NewCaptures(ctx, pool, devices)
+	defer captures.Wait()
+	apiServer.UseSupport(recorder, captures)
 	apiServer.UsePortReader(localPoller)
 	apiServer.UseOIDReader(localPoller)
 	apiServer.UseSyslogManager(syslogManager)
@@ -534,6 +549,16 @@ func cleanupLoop(ctx context.Context, svc *auth.Service) {
 }
 
 // settingsFrom picks what the settings page may show. Secrets and addresses stay out.
+// stateDir is where the server may keep small files of its own. systemd sets STATE_DIRECTORY from
+// the unit's StateDirectory; NOCONE_STATE_DIR names one anywhere else. Without either there is none.
+func stateDir() string {
+	if dir := os.Getenv("NOCONE_STATE_DIR"); dir != "" {
+		return dir
+	}
+	// systemd gives a colon-separated list; ours has one entry.
+	return strings.SplitN(os.Getenv("STATE_DIRECTORY"), ":", 2)[0]
+}
+
 func settingsFrom(cfg config.Config) api.ServerSettings {
 	roles := make([]string, 0, len(cfg.Roles))
 	for role, on := range cfg.Roles {

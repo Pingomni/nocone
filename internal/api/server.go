@@ -34,6 +34,7 @@ import (
 	"github.com/Pingomni/nocone/internal/db"
 	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/discovery"
+	"github.com/Pingomni/nocone/internal/faults"
 	"github.com/Pingomni/nocone/internal/forward"
 	"github.com/Pingomni/nocone/internal/gnmi"
 	"github.com/Pingomni/nocone/internal/ingest"
@@ -41,6 +42,7 @@ import (
 	"github.com/Pingomni/nocone/internal/metrics"
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/sources"
+	"github.com/Pingomni/nocone/internal/support"
 	"github.com/Pingomni/nocone/internal/sysconfig"
 	"github.com/Pingomni/nocone/internal/templates"
 	"github.com/Pingomni/nocone/internal/trace"
@@ -60,6 +62,9 @@ const (
 
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
+	recorder      *faults.Recorder
+	captures      *support.Captures
+	startedAt     time.Time
 	forwarding    *forward.Store
 	push          *webpush.Service
 	updates       *update.Checker
@@ -154,13 +159,13 @@ func (s *Server) trusted(host string) bool {
 
 // New builds a Server. ui is the built web app, or nil to serve only the API.
 func New(authSvc *auth.Service, devices *device.Store, metricsClient *metrics.Client, alerts *alert.Store, cookieSecure bool, ui fs.FS) *Server {
-	return &Server{live: newLiveCache(), limits: newRateLimiter(50, 200), auth: authSvc, devices: devices, metrics: metricsClient, alerts: alerts, cookieSecure: cookieSecure, ui: ui}
+	return &Server{startedAt: time.Now().UTC(), live: newLiveCache(), limits: newRateLimiter(50, 200), auth: authSvc, devices: devices, metrics: metricsClient, alerts: alerts, cookieSecure: cookieSecure, ui: ui}
 }
 
 // Handler returns the full route tree.
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer, tracing.Middleware, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
+	r.Use(s.recoverer, tracing.Middleware, s.countRequests, s.realClient, s.securityHeaders, sameOrigin)
 	s.mountSCIM(r)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"), s.limits.middleware)
@@ -206,6 +211,7 @@ func (s *Server) Handler() http.Handler {
 			s.configRuleRoutes(r)
 			s.setupRuleRoutes(r)
 			s.deviceFieldRoutes(r)
+			s.reportRoutes(r)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "Not found.")

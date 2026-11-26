@@ -2373,3 +2373,69 @@ a.problem-title:hover{color:var(--accent);text-decoration:underline}
 .template-examples li p{margin:4px 0 6px;font-size:13px;color:var(--ink2);max-width:70ch}
 .template-examples li .btn{align-self:flex-start}
 @media (max-width:700px){.template-var{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.template-examples ul{grid-template-columns:minmax(0,1fr)}}
+
+/* System health: what went wrong inside the installation itself. */
+.health-facts{grid-template-columns:repeat(4,minmax(0,1fr))}
+.health-section{margin:0 0 26px}
+.health-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}
+.health-section-head h2{margin:0;font-size:15px;font-weight:650;color:var(--ink)}
+.health-section>.hint{margin-top:8px}
+.health-lead{max-width:92ch;margin:0 0 12px}
+.health-clear{display:flex;align-items:center;gap:8px;margin:0;padding:14px 16px;border:1px solid var(--grid);border-radius:6px;background:var(--surface);color:var(--ink2)}
+.health-clear svg{color:var(--good);flex:none}
+.health-list{list-style:none;margin:0;padding:0;border:1px solid var(--grid);border-radius:6px;background:var(--surface);overflow:hidden}
+.health-list>li{border-top:1px solid var(--grid)}
+.health-list>li:first-child{border-top:0}
+.health-list.past{margin-top:12px}
+.health-list.past .health-fault-title,.health-list.past .health-report-text{color:var(--ink2)}
+.health-fault-head{display:grid;grid-template-columns:16px minmax(0,1fr) auto auto;align-items:center;gap:4px 12px;width:100%;padding:11px 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.health-fault-head:hover,.health-fault.open .health-fault-head{background:var(--raise)}
+.health-fault-head>svg{color:var(--muted)}
+.health-fault-title{font-size:13.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.health-fault-facts{font-size:12.5px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.health-fault-body{padding:4px 14px 14px 42px}
+.health-fault-body p{margin:0 0 8px;font-size:12.5px}
+.health-detail{margin:0 0 10px;padding:10px 12px;max-height:340px;overflow:auto;border-radius:4px;background:var(--raise);font:12px/1.5 'Roboto Mono',ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.health-report{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;align-items:start;padding:12px 14px}
+.health-report-text{grid-column:1;margin:0;font-size:13.5px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.health-report-facts{grid-column:1;margin:0;font-size:12.5px;color:var(--ink2);overflow-wrap:anywhere}
+.health-report .btn{grid-column:2;grid-row:1/span 2}
+.health-models{border:1px solid var(--grid);border-radius:6px;background:var(--surface)}
+.health-send{margin-bottom:26px}
+.health-send p{max-width:92ch;margin:0 0 12px}
+.health-inout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 32px;margin:0 0 12px;max-width:92ch}
+.health-inout h3{margin:0 0 6px;font-size:12.5px;font-weight:650;color:var(--ink2)}
+.health-inout ul{margin:0;padding-left:18px;display:grid;gap:3px;font-size:13px}
+@media (max-width:900px){
+  .health-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .health-facts>div:nth-child(3){border-left:0}
+  .health-facts>div:nth-child(n+3){border-top:1px solid var(--grid)}
+}
+@media (max-width:760px){
+  .health-facts{grid-template-columns:minmax(0,1fr)}
+  .health-fault-head{grid-template-columns:16px minmax(0,1fr) auto}
+  .health-fault-facts{grid-column:2/-1;grid-row:2;white-space:normal}
+  .health-fault-body{padding-left:14px}
+  .health-inout{grid-template-columns:minmax(0,1fr)}
+  .health-report{grid-template-columns:minmax(0,1fr)}
+  .health-report .btn{grid-column:1;grid-row:auto;justify-self:start;margin-top:6px}
+}
+
+/* A page that broke, shown inside the frame so the menus still work. */
+.page-broke{max-width:520px;margin:8vh auto 0}
+.page-broke .form-actions{justify-content:center;margin-top:14px}
+
+/* Report a problem */
+.report-facts{margin:16px 0 8px;padding:10px 12px;border-radius:4px;background:var(--raise);font-size:12.5px}
+.report-facts dt{font-weight:650;color:var(--ink2);margin-bottom:4px}
+.report-facts dd{margin:0 0 2px;color:var(--ink);overflow-wrap:anywhere}
+
+/* Devices no profile recognises */
+.unsupported{margin-bottom:16px}
+.unsupported>p{max-width:98ch;margin:0 0 12px}
+.unsupported-descr{max-width:44ch;overflow-wrap:anywhere}
+.unsupported-actions{text-align:right}
+.unsupported-actions .btn+.btn{margin-left:6px}
+.capture-running{display:inline-flex;align-items:center;gap:6px;color:var(--ink2)}
+.capture-failed{color:var(--danger)}
+.model-note{margin:0 0 14px;padding:9px 12px;border-left:3px solid var(--warning);border-radius:4px;background:var(--raise);font-size:13px;color:var(--ink2)}

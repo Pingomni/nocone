@@ -156,3 +156,17 @@ Finding versions takes several seconds, longer than snmpd should keep a poll wai
 Reports opens on Summary: devices monitored and answering now, average availability, problems found and alerts raised by severity, configuration changes, the five least available devices, the ten worst problems, and ports forecast to pass 70% use within 30 days. "Print or save as PDF" lays it out for paper. As CSV it has three columns: Section, What, Value.
 
 Any report can be sent on a schedule (daily, weekly or monthly) to an email or Telegram channel. Email gets the CSV attached. Telegram gets a message, the summary itself for the summary report, followed by the CSV as a file.
+
+## System health and support
+
+Settings → System health (platform administrators) shows what went wrong inside NOCOne itself.
+
+- Every warning and error the server logs is kept there, each distinct one once with a count. Ids, addresses and numbers are taken out before two are compared, so the same fault on a hundred devices is one line. The latest occurrence is kept in full.
+- Errors in people's browsers are sent to the server and listed the same way. Who had the error is not kept.
+- A crash writes its stack to `crash.log` in the state directory (`/var/lib/nocone` under systemd, or `NOCONE_STATE_DIR`), and the next start records it. Without a state directory crashes are not recorded.
+- Anyone signed in can use "Report a problem" in the account menu. Reports are listed on the same page.
+- A fault marked fixed comes back if it happens again. Fixed ones are deleted after 30 days, and ones not seen for 90 days.
+
+"Download support file" (or `nocone support --out support.zip` on the server, when the app won't open) makes a zip of text files: version, counts, recorded faults, reports, device models and which features are on. It holds no passwords, communities, tokens, device names or addresses; IP and e-mail addresses inside error messages are replaced. Nothing is sent anywhere by NOCOne.
+
+A device whose model no profile recognises is listed under Settings → Device support and on System health. "Record" walks the device over SNMP in the background (up to ten minutes, routing and forwarding tables left out) and keeps one recording per device, with names, addresses, contacts, serial numbers and interface descriptions replaced. Send it with the support file to get the model supported. A device behind a remote collector is recorded there with `nocone capture`.

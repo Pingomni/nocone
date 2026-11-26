@@ -76,6 +76,7 @@ Last updated 2026-11-03. Checked only against what was actually run.
 - [x] goose migrations. sqlc was [decided against](docs/decisions/001-storage-and-messaging.md)
 - [x] Config validated at startup, from a YAML file and the environment, with unknown settings refused
 - [x] Structured logging, Prometheus self-metrics and OpenTelemetry traces of requests and polls, tested against a stand-in collector
+- [x] System health: server errors, browser errors and crashes recorded and grouped, problem reports from users, a support file without secrets, and recordings of unsupported device models. Nothing is sent automatically; sending to PingOmni is not built
 - [x] Credential encryption with a key outside the database
 - [x] YAML profile schema: match rules, inheritance, metrics, states, provenance
 - [x] `nocone profile lint` command

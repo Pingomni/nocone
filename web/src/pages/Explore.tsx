@@ -1,3 +1,4 @@
+import { UnsupportedDevices } from '../components/UnsupportedDevices'
 import { VendorLogo } from '../components/VendorLogo'
 import { searchLabel, SEARCH_NOTE } from '../lib/search'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -352,12 +353,13 @@ function ScheduleRow({ schedule: sc, now, onChange, onError }: { schedule: Disco
   )
 }
 
-export function Profiles() {
+export function Profiles({ canWrite = false }: { canWrite?: boolean }) {
   usePageTitle('Device support')
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api.get<ProfileInfo[]>('/profiles') })
   return (
     <>
       <div className="head"><h1>Device support<span className="sub">Device families {brandName()} recognises. Anything else still works through standard MIBs. MikroTik has been checked on a real CCR2116. The others are written from published MIBs and haven't met real hardware yet.</span></h1></div>
+      <UnsupportedDevices canWrite={canWrite} />
       <section className="card">
         {profiles.isError && <div className="notice" role="alert">{profiles.error.message}</div>}
         {!!profiles.data?.length && (

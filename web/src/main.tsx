@@ -10,9 +10,12 @@ import './index.css'
 import { applyTheme, initialTheme } from './theme'
 import { loadBrand } from './lib/brand'
 import { watchInstall } from './lib/install'
+import { watchErrors } from './lib/errors'
+import { ErrorBoundary } from './components/ErrorBoundary'
 
 applyTheme(initialTheme())
 watchInstall()
+watchErrors()
 const queryClient: QueryClient = new QueryClient({
   // A session that ended while the app was open returns to the sign-in screen.
   queryCache: new QueryCache({
@@ -31,7 +34,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <ErrorBoundary bare><App /></ErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

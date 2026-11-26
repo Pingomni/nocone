@@ -248,6 +248,9 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
       </nav>
       {d.maintenance_until && <div className="warn" style={{ marginBottom: 14 }} role="status">In maintenance until {new Date(d.maintenance_until).toLocaleString()}. New alerts and notifications are held.</div>}
       {(d.status === 'down' || d.status === 'snmp_down') && <div className="notice" role="alert">{d.status_reason || 'The device is not responding.'}</div>}
+      {d.profile_id === 'generic' && d.snmp_version !== 'none' && d.status === 'up' && (
+        <p className="model-note">{brandName()} doesn't recognise this model yet, so it shows standard data only: ports, traffic and uptime, without the vendor's own sensors. <Link to={isAdmin ? '/settings/profiles' : '/profiles'}>How to get it supported</Link></p>
+      )}
       {remove.isError && <div className="notice" role="alert">{remove.error.message}</div>}
 
       {active === 'overview' && (

@@ -21,6 +21,7 @@ import (
 	"github.com/Pingomni/nocone/internal/profile"
 	"github.com/Pingomni/nocone/internal/secret"
 	"github.com/Pingomni/nocone/internal/snmp"
+	"github.com/Pingomni/nocone/internal/support"
 )
 
 func runProfile(args []string) error {
@@ -89,6 +90,41 @@ func runCapture(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("Wrote %d values to %s. Identifying details were replaced, but review the file before sharing it.\n", n, *outPath)
+	return nil
+}
+
+// runSupport writes the support file from the command line, for when the web app itself is the
+// problem. It reads the database only.
+func runSupport(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("support", flag.ContinueOnError)
+	outPath := flags.String("out", "", "file to write, such as nocone-support.zip")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *outPath == "" {
+		return errors.New("--out is required")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	out, err := os.OpenFile(*outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := support.Bundle(ctx, pool, out, support.Options{Settings: settingsFrom(cfg)}); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	fmt.Printf("Wrote %s. It holds the version, recorded errors and device models, and no passwords, device names or addresses. It is a zip of text files: read it before you send it.\n", *outPath)
 	return nil
 }
 

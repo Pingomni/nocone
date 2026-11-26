@@ -8,6 +8,7 @@ import { SyslogFilters } from './pages/SyslogFilters'
 import { DDoS } from './pages/DDoS'
 import { BrandingSettings } from './pages/Branding'
 import { Updates } from './pages/Updates'
+import { SystemHealth } from './pages/SystemHealth'
 import { ResponseActions } from './pages/ResponseActions'
 import { DDoSSettings } from './pages/DDoSSettings'
 import { AuditForwarding } from './pages/AuditForwarding'
@@ -161,7 +162,7 @@ export default function App() {
         <Route path="/alerts/checkers/:id/edit" element={canRules ? <><AlertRules canWrite isAdmin={canContacts} /><CheckerEditor /></> : <Navigate to="/alerts/rules" replace />} />
         <Route path="/alerts/checkers/:id" element={<CheckerDetail canWrite={canRules} isAdmin={canContacts} />} />
         <Route path="/account" element={<Account user={me.data} onChanged={() => me.refetch()} />} />
-        <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles />} />
+        <Route path="/profiles" element={isAdmin ? <Navigate to="/settings/profiles" replace /> : <Profiles canWrite={canManage} />} />
         {/* Older addresses keep working. */}
         {[['/users', 'users'], ['/groups', 'groups'], ['/collectors', 'collectors'], ['/roles', 'roles'], ['/tenants', 'tenants'], ['/audit', 'audit'], ['/alerts/channels', 'notifications']].map(([from, to]) => (
           <Route key={from} path={from} element={<Navigate to={`/settings/${to}`} replace />} />
@@ -184,13 +185,14 @@ export default function App() {
           {has('devices.groups') && <Route path="groups" element={<Groups />} />}
           {canContacts && <Route path="notifications" element={<Channels />} />}
           {has('collectors.manage') && <Route path="collectors" element={<Collectors />} />}
-          {isAdmin && <Route path="profiles" element={<Profiles />} />}
+          {isAdmin && <Route path="profiles" element={<Profiles canWrite={canManage} />} />}
           {has('audit.view') && <Route path="audit" element={<Audit />} />}
           {has('audit.forward') && <Route path="audit-forwarding" element={<AuditForwarding />} />}
           {me.data.platform_admin && <Route path="tenants" element={<Tenants />} />}
           {me.data.platform_admin && <Route path="system" element={<SystemSettings />} />}
           {me.data.platform_admin && <Route path="branding" element={<BrandingSettings />} />}
           {me.data.platform_admin && <Route path="updates" element={<Updates />} />}
+          {me.data.platform_admin && <Route path="health" element={<SystemHealth />} />}
           <Route path="*" element={<Navigate to={firstSetting(me.data)} replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

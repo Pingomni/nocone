@@ -127,17 +127,47 @@ func (s *Sanitizer) Line(v snmp.Var) (string, bool) {
 	return "", false
 }
 
+// SupportRoots are the subtrees recorded from the app for a device that isn't fully supported:
+// what identifies the model, the standard tables profiles read, and everything the vendor adds.
+// Routing and forwarding tables are left out. They can hold a million rows and say nothing about
+// the model.
+var SupportRoots = []string{
+	"1.3.6.1.2.1.1", "1.3.6.1.2.1.2", "1.3.6.1.2.1.4.20", "1.3.6.1.2.1.10", "1.3.6.1.2.1.15.3", "1.3.6.1.2.1.17.1", "1.3.6.1.2.1.17.2",
+	"1.3.6.1.2.1.25", "1.3.6.1.2.1.26", "1.3.6.1.2.1.31", "1.3.6.1.2.1.33", "1.3.6.1.2.1.43", "1.3.6.1.2.1.47", "1.3.6.1.2.1.99", "1.3.6.1.2.1.105",
+	"1.0.8802.1.1.2", "1.3.6.1.4.1",
+}
+
 // Record walks every root and writes a sanitised recording. It returns how many values were written.
 func Record(w Walker, roots []string, out io.Writer) (int, error) {
+	n, failed, err := record(w, roots, out, 0)
+	if err == nil && len(failed) > 0 {
+		return 0, fmt.Errorf("walk %s", failed[0])
+	}
+	return n, err
+}
+
+// RecordPartial is Record for a device that may not answer everything: a subtree that fails or runs
+// out of time is left out and named in failed, and the rest is still written. It stops reading once
+// limit values are held.
+func RecordPartial(w Walker, roots []string, out io.Writer, limit int) (n int, failed []string, err error) {
+	return record(w, roots, out, limit)
+}
+
+func record(w Walker, roots []string, out io.Writer, limit int) (int, []string, error) {
 	if _, err := fmt.Fprintln(out, "# Captured by nocone capture. Identifying details are replaced, but review before sharing."); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	sanitizer := NewSanitizer()
-	var lines []string
+	var lines, failed []string
 	for _, root := range roots {
+		if limit > 0 && len(lines) >= limit {
+			failed = append(failed, root+": left out, the recording was already full")
+			continue
+		}
 		vars, err := w.Walk(root)
 		if err != nil {
-			return 0, fmt.Errorf("walk %s: %w", root, err)
+			failed = append(failed, fmt.Sprintf("%s: %v", root, err))
+			continue
 		}
 		for _, v := range vars {
 			if line, ok := sanitizer.Line(v); ok {
@@ -148,8 +178,8 @@ func Record(w Walker, roots []string, out io.Writer) (int, error) {
 	sort.Strings(lines)
 	for _, line := range lines {
 		if _, err := fmt.Fprintln(out, line); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
-	return len(lines), nil
+	return len(lines), failed, nil
 }
