@@ -180,6 +180,12 @@ type tenantWatch struct {
 // DDoS is the detector. Feed it records with Observe and call Evaluate once a minute.
 type DDoS struct {
 	pool *pgxpool.Pool
+	// history is stored port traffic, to tell a surge from the port's usual level at this time
+	// of day. Without it every surge is reported.
+	history PortHistory
+	// usual remembers, for a while, the ports found to be at their usual level, so that a
+	// morning's rise isn't looked up again on every scan.
+	usual map[string]time.Time
 
 	mu            sync.Mutex
 	tenants       map[string]*tenantWatch
@@ -191,6 +197,93 @@ type DDoS struct {
 // NewDDoS creates a detector.
 func NewDDoS(pool *pgxpool.Pool) *DDoS {
 	return &DDoS{pool: pool, tenants: map[string]*tenantWatch{}, settings: map[string]Settings{}}
+}
+
+// PortHistory answers instant queries over stored port traffic, each result keyed by a label.
+type PortHistory interface {
+	QueryVector(ctx context.Context, query, label string) (map[string]float64, error)
+}
+
+// UseHistory lets the port check look at earlier days before calling a surge an attack.
+func (d *DDoS) UseHistory(h PortHistory) { d.history = h }
+
+const (
+	// A surge isn't reported when, on usualNeeded of the last usualDays days, the port carried
+	// at least usualShare of this level around the same time of day: from half an hour before
+	// to an hour after. A network that fills up when the working day starts does that every
+	// morning, and an attack doesn't keep office hours.
+	usualDays   = 7
+	usualNeeded = 3
+	usualShare  = 0.6
+	// usualFor is how long a port found at its usual level is left alone before it's looked up again.
+	usualFor = 30 * time.Minute
+)
+
+type surge struct {
+	port     string
+	pps, bps float64
+}
+
+// usualLevel returns the surging ports that are only as busy as they usually are at this time.
+// When the history can't be read, none are: an attack reported twice is better than one missed.
+func (d *DDoS) usualLevel(ctx context.Context, surges []surge, now time.Time) []string {
+	if d.usual == nil {
+		d.usual = map[string]time.Time{}
+	}
+	for port, until := range d.usual {
+		if now.After(until) {
+			delete(d.usual, port)
+		}
+	}
+	var ask []surge
+	for _, s := range surges {
+		if _, known := d.usual[s.port]; !known {
+			ask = append(ask, s)
+		}
+	}
+	if d.history != nil && len(ask) > 0 {
+		ids := make([]string, len(ask))
+		for i, s := range ask {
+			ids[i] = s.port
+		}
+		match := strings.Join(ids, "|")
+		similar := map[string]int{}
+		for day := 1; day <= usualDays; day++ {
+			// The 90 minutes that end an hour after this time of day, that many days ago.
+			offset := day*24*60 - 60
+			bps, err := d.history.QueryVector(ctx, fmt.Sprintf(`max_over_time((rate(nocone_port_in_octets_total{port=~"%s"}[5m]) * 8)[90m:1m] offset %dm)`, match, offset), "port")
+			if err != nil {
+				slog.Warn("read port history for the DDoS check", "error", err)
+				similar = nil
+				break
+			}
+			pps, err := d.history.QueryVector(ctx, fmt.Sprintf(`max_over_time(rate(nocone_port_in_packets_total{port=~"%s"}[5m])[90m:1m] offset %dm)`, match, offset), "port")
+			if err != nil {
+				slog.Warn("read port history for the DDoS check", "error", err)
+				similar = nil
+				break
+			}
+			for _, s := range ask {
+				// Both, so that a flood of small packets on a port that is busy in bits still counts.
+				if bps[s.port] >= usualShare*s.bps && pps[s.port] >= usualShare*s.pps {
+					similar[s.port]++
+				}
+			}
+		}
+		for _, s := range ask {
+			if similar[s.port] >= usualNeeded {
+				d.usual[s.port] = now.Add(usualFor)
+				slog.Info("a port's surge is its usual level at this time of day, and isn't reported", "port", s.port, "days", similar[s.port])
+			}
+		}
+	}
+	var out []string
+	for _, s := range surges {
+		if _, ok := d.usual[s.port]; ok {
+			out = append(out, s.port)
+		}
+	}
+	return out
 }
 
 func (d *DDoS) settingsOf(tenantID string) Settings {
@@ -891,7 +984,7 @@ func (d *DDoS) scanPorts(ctx context.Context, now time.Time) error {
 		// packet size moved by a quarter, as it does when a flood of small or large packets joins the
 		// usual mix; a jump of twice the factor needs no such sign. A sub-interface isn't reported
 		// when its own port is, since they carry the same traffic.
-		_, err := tx.Exec(ctx, `
+		hits := `
 			WITH s AS (
 				SELECT t.id AS tenant_id, COALESCE(x.enabled, true) AND COALESCE(x.watch_ports, true) AS enabled, COALESCE(x.min_pps, $2) AS min_pps,
 					COALESCE(x.min_mbps, $3) AS min_mbps, COALESCE(x.factor, $4) AS factor
@@ -913,7 +1006,27 @@ func (d *DDoS) scanPorts(ctx context.Context, now time.Time) error {
 				WHERE l.jumped AND l.shifted AND NOT EXISTS (
 					SELECT 1 FROM live parent WHERE parent.device_id = l.device_id AND parent.port_id <> l.port_id
 					  AND parent.jumped AND parent.shifted AND l.name LIKE parent.name || '.%')
-			), seen AS (
+			)`
+		args := []any{now, DefaultSettings().MinPPS, DefaultSettings().MinMbps, DefaultSettings().Factor}
+		// The ports that would be reported now, to look at their history first.
+		rows, err := tx.Query(ctx, hits+`
+			SELECT h.port_id::text, h.in_pps, h.in_bps FROM hit h
+			WHERE NOT EXISTS (SELECT 1 FROM ddos_events e WHERE e.port_id = h.port_id AND e.ended_at IS NULL AND e.source = 'snmp')`, args...)
+		if err != nil {
+			return err
+		}
+		surges, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (surge, error) {
+			var s surge
+			return s, row.Scan(&s.port, &s.pps, &s.bps)
+		})
+		if err != nil {
+			return err
+		}
+		usual := d.usualLevel(ctx, surges, now)
+		if usual == nil {
+			usual = []string{}
+		}
+		_, err = tx.Exec(ctx, hits+`, seen AS (
 				-- Once reported, a jump stays reported while the port is well above where it was.
 				UPDATE ddos_events e SET last_seen_at = $1, peak_pps = GREATEST(e.peak_pps, l.in_pps), peak_bps = GREATEST(e.peak_bps, l.in_bps)
 				FROM live l WHERE e.port_id = l.port_id AND e.ended_at IS NULL AND e.source = 'snmp' AND l.still_high
@@ -921,13 +1034,13 @@ func (d *DDoS) scanPorts(ctx context.Context, now time.Time) error {
 			)
 			INSERT INTO ddos_events (tenant_id, device_id, port_id, source, target, vector, summary, started_at, last_seen_at, peak_pps, peak_bps, usual_pps, usual_bps)
 			SELECT h.tenant_id, h.device_id, h.port_id, 'snmp', h.target, 'Sudden surge on a port', '', $1, $1, h.in_pps, h.in_bps, h.pps_recent, h.bps_recent
-			FROM hit h WHERE h.port_id NOT IN (SELECT port_id FROM seen)
+			FROM hit h WHERE h.port_id NOT IN (SELECT port_id FROM seen) AND h.port_id::text <> ALL($5::text[])
 			ON CONFLICT (port_id) WHERE ended_at IS NULL AND source = 'snmp' DO NOTHING`,
-			now, DefaultSettings().MinPPS, DefaultSettings().MinMbps, DefaultSettings().Factor)
+			append(args, usual)...)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text, target, peak_pps, peak_bps, usual_pps FROM ddos_events WHERE source = 'snmp' AND ended_at IS NULL`)
+		rows, err = tx.Query(ctx, `SELECT id::text, target, peak_pps, peak_bps, usual_pps FROM ddos_events WHERE source = 'snmp' AND ended_at IS NULL`)
 		if err != nil {
 			return err
 		}

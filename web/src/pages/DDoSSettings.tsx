@@ -99,7 +99,7 @@ export function DDoSSettings({ platformAdmin }: { platformAdmin: boolean }) {
             <Rule on={saved.min_syn_pps > 0} disabled={off} onChange={on => flip({ min_syn_pps: on ? 2000 : 0 })} name="Many new connections to one address" text="Connection attempts (TCP SYN) a second: a SYN flood, or a flood of requests to a service.">
               {saved.min_syn_pps > 0 && <Limit label="New connections a second" unit="a second" min={10} disabled={off} value={draft.min_syn_pps} onChange={min_syn_pps => setDraft({ ...draft, min_syn_pps })} />}
             </Rule>
-            <Rule on={saved.watch_ports} disabled={off} onChange={watch_ports => flip({ watch_ports })} name="A sudden surge on a port, over SNMP" text="Needs no flows, but can't name the address under attack. A jump within minutes together with a change in packet size." />
+            <Rule on={saved.watch_ports} disabled={off} onChange={watch_ports => flip({ watch_ports })} name="A sudden surge on a port, over SNMP" text="Needs no flows, but can't name the address under attack. A jump within minutes together with a change in packet size. A port that was about this busy around the same time on three of the last seven days isn't reported: that is its working day starting, not an attack." />
           </ul>
           <div className="row even" style={{ marginTop: 12 }}>
             <label className="field">Times the usual level <span className="hint">For every rule. Lower catches smaller attacks, but may report busy moments.</span>

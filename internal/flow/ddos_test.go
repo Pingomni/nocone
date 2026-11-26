@@ -2,8 +2,11 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -270,6 +273,94 @@ func TestPortSurgeIsFoundOverSNMP(t *testing.T) {
 	port(t, f, 1, "xe-0/0/0", 900000, 700e6, 60000, 480e6, 1)
 	if list := evaluate(now.Add(7 * time.Minute)); len(list) != 2 {
 		t.Fatalf("the port check ran while off: %+v", list)
+	}
+}
+
+// fakeHistory says how busy every port was around this time on each earlier day.
+type fakeHistory struct {
+	bps, pps map[int]float64 // by how many days ago
+	calls    int
+	err      error
+}
+
+var historyQuery = regexp.MustCompile(`port=~"([^"]+)".* offset (\d+)m\)$`)
+
+func (h *fakeHistory) QueryVector(_ context.Context, query, label string) (map[string]float64, error) {
+	h.calls++
+	if h.err != nil {
+		return nil, h.err
+	}
+	m := historyQuery.FindStringSubmatch(query)
+	if m == nil || label != "port" {
+		return nil, fmt.Errorf("unexpected query %q by %q", query, label)
+	}
+	minutes, _ := strconv.Atoi(m[2])
+	day := (minutes + 60) / (24 * 60)
+	level := h.bps[day]
+	if strings.Contains(query, "packets") {
+		level = h.pps[day]
+	}
+	out := map[string]float64{}
+	for _, id := range strings.Split(m[1], "|") {
+		out[id] = level
+	}
+	return out, nil
+}
+
+// A port that fills up at the same time every day isn't under attack every morning.
+func TestPortSurgeThatIsUsualForTheHourIsNotReported(t *testing.T) {
+	f, d := ddosSetup(t)
+	ctx := context.Background()
+	now := time.Now()
+	evaluate := func(at time.Time) []Event {
+		t.Helper()
+		if err := d.Evaluate(ctx, at); err != nil {
+			t.Fatal(err)
+		}
+		return events(t, f, f.tenantA)
+	}
+	// Five working days at about 700 Mbps around this time, and a quiet weekend.
+	busy := &fakeHistory{bps: map[int]float64{1: 700e6, 2: 40e6, 3: 45e6, 4: 720e6, 5: 690e6, 6: 750e6, 7: 710e6},
+		pps: map[int]float64{1: 95000, 2: 6000, 3: 6500, 4: 97000, 5: 93000, 6: 99000, 7: 96000}}
+	d.UseHistory(busy)
+
+	// The working day starts: from 50 to 600 Mbps within minutes, with larger packets.
+	port(t, f, 1, "Te0/0/24", 90000, 600e6, 9000, 50e6, 1)
+	if list := evaluate(now); len(list) != 0 {
+		t.Fatalf("the morning's rise was reported: %+v", list)
+	}
+	asked := busy.calls
+	if asked != 2*usualDays {
+		t.Fatalf("%d history queries, want two for each of %d days", asked, usualDays)
+	}
+	// It isn't looked up again on the next scans, and still isn't reported.
+	if list := evaluate(now.Add(time.Minute)); len(list) != 0 || busy.calls != asked {
+		t.Fatalf("second scan: %d events, %d queries", len(list), busy.calls-asked)
+	}
+
+	// An attack at the same hour that is far above the usual level is reported.
+	port(t, f, 2, "Te0/0/27", 400000, 2400e6, 9000, 50e6, 1)
+	list := evaluate(now.Add(2 * time.Minute))
+	if len(list) != 1 || !strings.Contains(list[0].Summary, "Te0/0/27") {
+		t.Fatalf("an attack above the usual level: %+v", list)
+	}
+	// So is a flood of small packets that the port's bits alone would hide.
+	port(t, f, 3, "xe-5/0/0", 400000, 650e6, 9000, 50e6, 1)
+	if list = evaluate(now.Add(3 * time.Minute)); len(list) != 2 {
+		t.Fatalf("a flood of small packets: %+v", list)
+	}
+
+	// Seen on two earlier days only, a surge is still news.
+	d.UseHistory(&fakeHistory{bps: map[int]float64{1: 700e6, 2: 710e6}, pps: map[int]float64{1: 95000, 2: 96000}})
+	port(t, f, 4, "xe-5/0/11", 90000, 600e6, 9000, 50e6, 1)
+	if list = evaluate(now.Add(4 * time.Minute)); len(list) != 3 {
+		t.Fatalf("a surge seen on two earlier days: %+v", list)
+	}
+	// When the history can't be read, the surge is reported rather than missed.
+	d.UseHistory(&fakeHistory{err: errors.New("the metric store is down")})
+	port(t, f, 5, "xe-5/0/5", 90000, 600e6, 9000, 50e6, 1)
+	if list = evaluate(now.Add(5 * time.Minute)); len(list) != 4 {
+		t.Fatalf("a surge with no history to read: %+v", list)
 	}
 }
 

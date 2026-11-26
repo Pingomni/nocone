@@ -305,7 +305,7 @@ func runServer(ctx context.Context) error {
 	start(cfg.Roles["alerts"], func() { devices.RunMaintenance(ctx) })
 	var syslogManager *ingest.Manager
 	if cfg.Roles["ingest"] {
-		syslogManager = startIngest(ctx, cfg, pool, box, logStore, &workers)
+		syslogManager = startIngest(ctx, cfg, pool, box, logStore, metricsClient, &workers)
 	}
 	if !cfg.Roles["api"] {
 		slog.Info("worker started without the API", "roles", cfg.Roles)
@@ -416,7 +416,7 @@ func runServer(ctx context.Context) error {
 	return srv.Shutdown(shutdown)
 }
 
-func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, logStore *logstore.Client, workers *sync.WaitGroup) *ingest.Manager {
+func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box *secret.Box, logStore *logstore.Client, metricsClient *metrics.Client, workers *sync.WaitGroup) *ingest.Manager {
 	resolver := ingest.NewResolver(pool)
 	syslog := ingest.NewSyslog(pool, resolver)
 	if logStore != nil {
@@ -497,6 +497,8 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 	}()
 	// DDoS detection reads the flows as they arrive and, without them, checks ports over SNMP.
 	ddos := flow.NewDDoS(pool)
+	// A port that is as busy as it usually is at this time of day isn't under attack.
+	ddos.UseHistory(metricsClient)
 	collector.WatchForDDoS(ddos)
 	workers.Add(1)
 	go func() {

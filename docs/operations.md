@@ -123,6 +123,14 @@ Each router's route count (IP-FORWARD-MIB) and default route are read every two 
 - A default route that goes missing is critical, but only on a device that had one, so routers without a default by design stay quiet.
 - A peer falling to no prefixes stays a warning, as its BGP session alert already covers that.
 
+## DDoS: a sudden surge on a port
+
+Without flows, NOCOne watches port counters. It reports a port whose incoming traffic is over the tenant's minimum (50 kpps or 500 Mbps unless changed), at least four times the level of the minutes before, and either eight times it or with a clear change in packet size.
+
+A surge like that also happens every morning on a link whose customer starts work. So before reporting, NOCOne reads the port's graph history: if on three of the last seven days the port carried at least 60% of this level, in bits and in packets, between half an hour before and an hour after this time of day, the surge is its usual level and isn't reported. A real attack at that hour is still reported once it is well above the usual level (about 1.7 times). A new port, or a pattern seen on fewer than three days, is reported as before, and so is every surge when the graph history can't be read.
+
+One surge crosses several ports and devices on its way, and each is reported on its own line.
+
 ## Where syslog is kept
 
 NOCOne's packages carry a log store, VictoriaLogs (Apache 2.0, shipped unchanged; its license is in `/usr/share/doc/nocone/third-party/`). It runs as the `nocone-logs` service, which `nocone.service` starts, listens on this machine only (127.0.0.1:9430) and keeps its data in `/var/lib/nocone-logs`. Nothing has to be installed or switched on.
