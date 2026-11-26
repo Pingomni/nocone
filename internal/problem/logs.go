@@ -28,7 +28,12 @@ var (
 	hardwareFault   = regexp.MustCompile(`(?i)(power supply|psu|pem|power module)[^.]{0,60}(fail|fault|removed|not present|down|lost|off)|(fan|fan tray)[^.]{0,40}(fail|fault|stopped|removed|not present)|(fail|fault)[^.]{0,30}(power supply|psu|fan)|pwr_fail|fan_fail|envmon.*(fail|critical|shutdown)|temperature[^.]{0,40}(critical|exceed|too high|shutdown)|overheat`)
 	ipv4Text        = regexp.MustCompile(`\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b`)
 	fromAddress     = regexp.MustCompile(`(?i)\bfrom[: ]+(?:host )?\[?(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+)\]?`)
-	userName        = regexp.MustCompile(`(?i)(?:invalid user|for user|user[: ]+|for(?: invalid user)?)\s*['"]?([a-z0-9._@-]{1,40})`)
+	// Junos with structured-data writes a failed login as an event with fields and no sentence,
+	// beside sshd's own line for the same attempt.
+	structuredLogin  = regexp.MustCompile(`(?i)^\S*login_failed \[`)
+	structuredUser   = regexp.MustCompile(`(?i)\busername="([^"]{1,40})"`)
+	structuredSource = regexp.MustCompile(`(?i)\bsource-address="([^"]{1,45})"`)
+	userName         = regexp.MustCompile(`(?i)(?:invalid user|for user|user[: ]+|for(?: invalid user)?)\s*['"]?([a-z0-9._@-]{1,40})`)
 )
 
 // logLine is one recent syslog message.
@@ -70,6 +75,7 @@ func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Fin
 	var out []Finding
 	changes := map[string][]string{} // neighbour -> messages
 	var failures, sources, users, faults []string
+	var events, eventSources, eventUsers []string
 	for _, l := range lines {
 		age := now.Sub(l.At)
 		switch {
@@ -79,12 +85,21 @@ func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Fin
 				neighbour = m[1]
 			}
 			changes[neighbour] = append(changes[neighbour], l.Message)
+		case loginFailure.MatchString(l.Message) && age <= loginWindow && structuredLogin.MatchString(l.Message):
+			events = append(events, l.Message)
+			if m := structuredSource.FindStringSubmatch(l.Message); m != nil {
+				eventSources = append(eventSources, m[1])
+			}
+			if m := structuredUser.FindStringSubmatch(l.Message); m != nil {
+				eventUsers = append(eventUsers, m[1])
+			}
 		case loginFailure.MatchString(l.Message) && age <= loginWindow:
 			failures = append(failures, l.Message)
 			if m := fromAddress.FindStringSubmatch(l.Message); m != nil {
 				sources = append(sources, m[1])
 			}
-			if m := userName.FindStringSubmatch(l.Message); m != nil {
+			// sshd leaves the name out when it was empty, and the next word isn't one.
+			if m := userName.FindStringSubmatch(l.Message); m != nil && !strings.EqualFold(m[1], "from") {
 				users = append(users, m[1])
 			}
 		case hardwareFault.MatchString(l.Message) && age <= hardwareWindow:
@@ -111,6 +126,11 @@ func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Fin
 			Evidence: flapping})
 	}
 
+	// A device that sends both forms says each attempt twice, so the events count only when
+	// they are all there is.
+	if len(failures) == 0 {
+		failures, sources, users = events, eventSources, eventUsers
+	}
 	if float64(len(failures)) >= lim.v("login_failures") {
 		severity := "warning"
 		if float64(len(failures)) >= lim.v("login_failures_serious") {

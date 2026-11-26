@@ -118,12 +118,25 @@ function ProblemRow({ problem, related, canAck }: { problem: Problem; related: A
   )
 }
 
+// A problem that is about who reaches a device or which addresses are in use doesn't explain a
+// port going down or a sensor reading on that device, so those alerts keep their own line.
+const UNRELATED_KINDS = new Set(['login_failures', 'rogue_dhcp', 'address_stolen', 'ipam_conflict', 'ipam_full'])
+const HOUR = 3600_000
+
+/** Whether a device's problem is a likely reason for a group of its alerts, so they are shown under it. */
+function explains(p: Problem | undefined, g: AlertGroup): p is Problem {
+  if (!p || UNRELATED_KINDS.has(p.kind) || RANK[g.severity] < RANK[p.severity]) return false
+  // Alerts that were already there well before the problem began have another cause.
+  const began = Date.parse(p.opened_at ?? p.last_seen)
+  return !(Date.parse(g.since) < began - HOUR)
+}
+
 /** How many lines the list shows, and how many of them someone has already acknowledged. */
 export function attentionCounts(problems: Problem[], alerts: Alert[]): { all: number; handled: number } {
   const order = [...problems].sort((a, b) => RANK[a.severity] - RANK[b.severity])
   const home = new Map<string, Problem>()
   for (const p of order) if (p.device_id && !home.has(p.device_id)) home.set(p.device_id, p)
-  const loose = groupAlerts(alerts).filter(g => { const p = home.get(g.deviceId); return !(p && RANK[g.severity] >= RANK[p.severity]) })
+  const loose = groupAlerts(alerts).filter(g => !explains(home.get(g.deviceId), g))
   return { all: problems.length + loose.length, handled: problems.filter(p => p.acked_at).length + loose.filter(g => g.alerts.every(a => a.acked_at)).length }
 }
 
@@ -140,8 +153,9 @@ export function AttentionList({ problems, alerts, canAck, limit, openOnly }: { p
   const loose: AlertGroup[] = []
   for (const g of groups) {
     const home = onProblemDevice.get(g.deviceId)
-    // Under its device's problem, unless more urgent than that problem, when it needs its own line.
-    if (home && RANK[g.severity] >= RANK[home.severity]) relatedTo.set(home.id, [...(relatedTo.get(home.id) ?? []), g])
+    // Under its device's problem when that problem is a likely reason for it. More urgent than the
+    // problem, older than it, or about something else, it needs its own line.
+    if (explains(home, g)) relatedTo.set(home.id, [...(relatedTo.get(home.id) ?? []), g])
     else loose.push(g)
   }
   // Something is taken on once it is acknowledged: a problem by itself, a group once every alert in it is.

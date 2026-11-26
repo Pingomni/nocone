@@ -68,6 +68,26 @@ func TestSyslogChecks(t *testing.T) {
 		t.Fatalf("found %s", kinds(got))
 	}
 
+	// Junos writes each attempt twice, as sshd's sentence and as an event with fields. It is
+	// counted once. A line where sshd left the name out doesn't make "from" a user.
+	lines = nil
+	add(30, 10*time.Minute, "sshd[1]: Failed password for root from 203.0.113.7 port %d ssh2")
+	add(30, 10*time.Minute, `SSHD_LOGIN_FAILED [junos@2636.1.1.1.2.21 username="root" source-address="203.0.113.7"]%.0d`)
+	add(4, 5*time.Minute, "sshd[1]: Invalid user  from 203.0.113.9 port %d")
+	login, ok = findingOf(Analyse(Snapshot{Devices: []deviceData{d}, Logs: lines}, true, at), "login_failures")
+	evidence = strings.Join(login.Evidence, "|")
+	if !ok || !strings.Contains(evidence, "34 failed logins") || !strings.Contains(evidence, "As root (30)") || strings.Contains(evidence, "from (") || !strings.Contains(evidence, "From 203.0.113.7 (30), 203.0.113.9 (4)") {
+		t.Fatalf("both forms: %+v", login)
+	}
+	// A device that sends only the events is read from their fields.
+	lines = nil
+	add(30, 10*time.Minute, `SSHD_LOGIN_FAILED [junos@2636.1.1.1.2.21 username="deploy" source-address="192.0.2.44"]%.0d`)
+	login, ok = findingOf(Analyse(Snapshot{Devices: []deviceData{d}, Logs: lines}, true, at), "login_failures")
+	evidence = strings.Join(login.Evidence, "|")
+	if !ok || !strings.Contains(evidence, "30 failed logins") || !strings.Contains(evidence, "From 192.0.2.44 (30)") || !strings.Contains(evidence, "As deploy (30)") {
+		t.Fatalf("events only: %+v", login)
+	}
+
 	// A few failed logins are people mistyping.
 	lines = nil
 	add(5, time.Minute, "Failed password for admin from 10.0.0.5 port %d ssh2")
