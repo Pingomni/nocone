@@ -145,7 +145,10 @@ What is inside
   compatibility.json
                  How well NOCOne reads each of those models: how many devices give ports, CPU,
                  memory, storage, sensors, inventory and neighbours, everything else collected
-                 by kind, what is missing, and parts of a poll that take five seconds or more.
+                 by kind, what is missing and why (never asked for, asked and nothing came back,
+                 or reading failed), every table that was asked for with what it gave, sensors
+                 whose type isn't known, the software versions in use, and how polling goes:
+                 times, outages in the last day and devices that only answer small requests.
                  "full" means a profile knows the model and ports, CPU and memory are read;
                  "partial" means one of those is missing; "unsupported" means no profile knows it.
   settings.json  Which features are switched on.

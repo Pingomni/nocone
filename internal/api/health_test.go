@@ -361,12 +361,19 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 	// What the device gives, for the compatibility part of the support file.
 	err = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			WITH d AS (UPDATE devices SET cpu_percent = 12, poll_timings = '{"fdb-qbridge": 9000, "vlan": 40, "custom-paris": 20000}', disabled_kinds = '{arp}'
+			WITH d AS (UPDATE devices SET cpu_percent = 12, poll_timings = '{"fdb-qbridge": 9000, "vlan": 40, "custom-paris": 20000}', disabled_kinds = '{arp}',
+			           snmp_tuning = '{"max_repetitions": 5, "no_bulk": false}',
+			           poll_parts = jsonb_build_object(
+			               'hr-memory', jsonb_build_object('k', 'memory', 'n', 1, 't', extract(epoch FROM now())::bigint),
+			               'entity-sensor', jsonb_build_object('k', 'sensor', 'n', 3, 't', extract(epoch FROM now())::bigint),
+			               'lldp-neighbour', jsonb_build_object('k', 'neighbour', 'n', 0, 't', extract(epoch FROM now())::bigint),
+			               'hr-storage', jsonb_build_object('k', 'storage', 'n', 0, 'e', 'timeout', 't', extract(epoch FROM now())::bigint),
+			               'old-table', jsonb_build_object('k', 'inventory', 'n', 4, 't', extract(epoch FROM now() - interval '30 days')::bigint))
 			           WHERE id = $1 RETURNING id, tenant_id),
 			p AS (INSERT INTO ports (tenant_id, device_id, if_index, name, alias) SELECT tenant_id, id, 1, 'ether1', 'Paris core uplink' FROM d)
 			INSERT INTO entities (tenant_id, device_id, kind, key, name, value, attrs)
 			SELECT tenant_id, id, v.kind, v.key, 'Paris core ' || v.key, 1, v.attrs::jsonb FROM d,
-			(VALUES ('memory', 'm1', '{}'), ('sensor', 's1', '{"type":"temperature"}'), ('sensor', 's2', '{"type":"temperature"}'), ('sensor', 's3', '{}')) v(kind, key, attrs)`, created.ID)
+			(VALUES ('memory', 'm1', '{}'), ('sensor', 'entity-sensor:1', '{"type":"temperature"}'), ('sensor', 'entity-sensor:2', '{"type":"temperature"}'), ('sensor', 'vendor-env:7', '{}')) v(kind, key, attrs)`, created.ID)
 		return err
 	})
 	if err != nil {
@@ -439,6 +446,23 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 	// Only the slow part is listed, and never a reading someone named themselves.
 	if len(model.SlowPartsMs) != 1 || model.SlowPartsMs["fdb-qbridge"] != 9000 || model.SwitchedOff["arp"] != 1 {
 		t.Fatalf("slow parts: %v, switched off: %v", model.SlowPartsMs, model.SwitchedOff)
+	}
+	// Why each basic is missing: asked and empty, asked and failed, or never asked. A table last
+	// asked for a month ago is left out.
+	if len(model.Tables) != 4 || model.Tables["lldp-neighbour"].Kind != "neighbour" || model.Tables["lldp-neighbour"].Asked != 1 || model.Tables["lldp-neighbour"].Empty != 1 || model.Tables["hr-storage"].Failed != 1 || model.Tables["hr-storage"].Failures[0] != "timeout" || model.Tables["entity-sensor"].WithData != 1 {
+		t.Fatalf("tables: %+v", model.Tables)
+	}
+	if why := model.WhyMissing; !strings.HasPrefix(why["neighbours"], "asked, nothing") || !strings.HasPrefix(why["storage"], "asked, reading failed") || !strings.HasPrefix(why["inventory"], "not asked") {
+		t.Fatalf("why missing: %v", why)
+	}
+	if strings.Join(model.AskedButEmpty, ",") != "neighbour" || strings.Join(model.Failing, ",") != "storage" {
+		t.Fatalf("empty: %v, failing: %v", model.AskedButEmpty, model.Failing)
+	}
+	if len(model.UntypedSensors) != 1 || model.UntypedSensors[0] != (support.UntypedSensors{Table: "vendor-env", Items: 1}) {
+		t.Fatalf("untyped sensors: %+v", model.UntypedSensors)
+	}
+	if model.OS != "Linux" || model.Versions["5.4"] != 1 || model.Polling.SmallerRequests != 1 || model.Polling.WithoutBulk != 0 {
+		t.Fatalf("software %q %v, polling %+v", model.OS, model.Versions, model.Polling)
 	}
 	// Once a profile knows the model, the same readings make it fully supported.
 	setModel("linux")

@@ -289,9 +289,18 @@ func (p *Poller) Apply(ctx context.Context, job Job, result Result) error {
 	if err != nil {
 		return err
 	}
-	if len(result.TimingsMs) > 0 {
+	if len(result.TimingsMs) > 0 || len(result.Parts) > 0 || result.Tuning != nil {
+		timings, parts := result.TimingsMs, result.Parts
+		if timings == nil {
+			timings = map[string]int{}
+		}
+		if parts == nil {
+			parts = map[string]Part{}
+		}
 		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE devices SET poll_timings = poll_timings || $2 WHERE id = $1`, job.ID, result.TimingsMs)
+			// A remote collector of an older version sends no tuning, and what is known stays.
+			_, err := tx.Exec(ctx, `UPDATE devices SET poll_timings = poll_timings || $2, poll_parts = poll_parts || $3,
+				snmp_tuning = COALESCE($4, snmp_tuning) WHERE id = $1`, job.ID, timings, parts, result.Tuning)
 			return err
 		})
 		if err != nil {

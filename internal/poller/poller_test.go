@@ -826,6 +826,30 @@ func TestNetworkStatsAreCollectedAsRates(t *testing.T) {
 	if err := p.Poll(ctx, job); err != nil {
 		t.Fatal(err)
 	}
+	// Every table that was asked for is written down with what it gave, a table the device
+	// doesn't have included, so a gap can be told from something never asked for.
+	var parts map[string]Part
+	var tuning Tuning
+	err = db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT poll_parts, snmp_tuning FROM devices WHERE id = $1`, d.ID).Scan(&parts, &tuning)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gave, empty int
+	for id, part := range parts {
+		if part.Kind == "" || part.At == 0 || part.Failure != "" {
+			t.Fatalf("part %s: %+v", id, part)
+		}
+		if part.Rows > 0 {
+			gave++
+		} else {
+			empty++
+		}
+	}
+	if gave == 0 || empty == 0 || tuning.MaxRepetitions == 0 {
+		t.Fatalf("%d tables gave rows and %d gave none, tuning %+v: %v", gave, empty, tuning, parts)
+	}
 	read := func() map[string]*float64 {
 		t.Helper()
 		out := map[string]*float64{}

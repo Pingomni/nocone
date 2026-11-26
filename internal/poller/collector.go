@@ -84,6 +84,41 @@ type Result struct {
 	Specs     []SpecResult `json:"specs,omitempty"`
 	// TimingsMs is how long each part of the poll took.
 	TimingsMs map[string]int `json:"timings_ms,omitempty"`
+	// Parts is what each profile table that ran in this poll gave, by spec.
+	Parts map[string]Part `json:"parts,omitempty"`
+	// Tuning is what the device needed to answer at all.
+	Tuning *Tuning `json:"tuning,omitempty"`
+}
+
+// Part is the outcome of asking a device for one table.
+type Part struct {
+	Kind string `json:"k"`
+	Rows int    `json:"n"`
+	// Failure is why nothing could be read: timeout, refused, too_big or error. Empty when the
+	// device answered, even with nothing.
+	Failure string `json:"e,omitempty"`
+	At      int64  `json:"t"`
+}
+
+// Tuning is how carefully a device has to be asked.
+type Tuning struct {
+	MaxRepetitions uint32 `json:"max_repetitions"`
+	NoBulk         bool   `json:"no_bulk"`
+}
+
+// failureKind names why a table couldn't be read, without the error's text: that can hold the
+// device's address.
+func failureKind(err error) string {
+	text := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(text, "timeout") || strings.Contains(text, "deadline"):
+		return "timeout"
+	case strings.Contains(text, "toobig") || strings.Contains(text, "too big"):
+		return "too_big"
+	case strings.Contains(text, "authorization") || strings.Contains(text, "noaccess") || strings.Contains(text, "authentication") || strings.Contains(text, "unknown user"):
+		return "refused"
+	}
+	return "error"
 }
 
 // Collector talks to devices. It remembers what each agent can cope with, and which data sets are due.
@@ -147,6 +182,7 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 	c.mu.Lock()
 	c.tuning[target.ID] = tuning{maxRepetitions: maxReps, noBulk: noBulk}
 	c.mu.Unlock()
+	result.Tuning = &Tuning{MaxRepetitions: maxReps, NoBulk: noBulk}
 	if err != nil {
 		slog.Debug("collect", "device", target.ID, "error", err)
 		c.classifyFailure(ctx, target, &result)
@@ -224,9 +260,20 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 				}
 			}
 		}
+		// A reading someone added by hand says nothing about the model.
+		record := spec.Kind != "custom"
+		if record && result.Parts == nil {
+			result.Parts = map[string]Part{}
+		}
 		if err != nil {
 			slog.Debug("collect spec", "device", deviceID, "spec", spec.ID, "error", err)
+			if record {
+				result.Parts[spec.ID] = Part{Kind: spec.Kind, Failure: failureKind(err), At: specStarted.Unix()}
+			}
 			continue
+		}
+		if record {
+			result.Parts[spec.ID] = Part{Kind: spec.Kind, Rows: len(rows), At: specStarted.Unix()}
 		}
 		result.Specs = append(result.Specs, SpecResult{SpecID: spec.ID, Kind: spec.Kind, Rows: rows})
 	}
