@@ -15,7 +15,7 @@ import (
 )
 
 // DefaultRepo is where releases are published unless the installation says otherwise.
-const DefaultRepo = "Pingomni/nocone"
+const DefaultRepo = "Pingomni/nocone-releases"
 
 // DefaultAPI is GitHub's own API. A GitHub Enterprise server has its own address.
 const DefaultAPI = "https://api.github.com"

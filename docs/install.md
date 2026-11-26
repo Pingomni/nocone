@@ -14,13 +14,13 @@ These steps have been tested only where marked. Everything else is written for r
 On a fresh Ubuntu 22.04 or newer, or Debian 12 or newer, on x86-64:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Pingomni/nocone/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Pingomni/nocone-releases/main/install.sh | sudo bash
 ```
 
 or, to serve it at your own name with a Let's Encrypt certificate:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Pingomni/nocone/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/Pingomni/nocone-releases/main/install.sh
 sudo bash install.sh --domain noc.example.com --email you@example.com
 ```
 
@@ -37,7 +37,7 @@ password, which must be changed at the first sign-in.
 | `--port NUMBER` | The HTTPS port. Default 443. |
 | `--version X.Y.Z` | Install that version instead of the latest. |
 | `--package FILE` | Install a `.deb` you already have, with `FILE.sig` beside it. For servers with no way out to GitHub. |
-| `--repo OWNER/NAME` | Where releases come from. Default `Pingomni/nocone`. |
+| `--repo OWNER/NAME` | Where releases come from. Default `Pingomni/nocone-releases`, which is public. |
 | `--admin NAME` | The first administrator's username. Default `admin`. |
 | `--dry-run` | Say what would be done, and change nothing. |
 
@@ -252,7 +252,7 @@ Settings, in `/etc/nocone/nocone.env`:
 
 | Setting | Meaning |
 | --- | --- |
-| `NOCONE_UPDATE_REPO` | The GitHub repository releases come from, as `owner/name`. Default `Pingomni/nocone`. |
+| `NOCONE_UPDATE_REPO` | The GitHub repository releases come from, as `owner/name`. Default `Pingomni/nocone-releases`, which is public. |
 | `NOCONE_UPDATE_TOKEN` | A token that can read the repository's releases. Only for a private repository. |
 | `NOCONE_UPDATE_API` | The API address of a GitHub Enterprise server. Default `https://api.github.com`. |
 

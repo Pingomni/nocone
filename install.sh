@@ -3,7 +3,7 @@
 # administrator. Safe to run again: it then brings the package up to date and leaves settings,
 # data and passwords as they are.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Pingomni/nocone/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/Pingomni/nocone-releases/main/install.sh | sudo bash
 #   sudo bash install.sh --domain noc.example.com --email you@example.com
 #
 # Options:
@@ -15,7 +15,7 @@
 #   --port NUMBER      The HTTPS port. Default 443.
 #   --version X.Y.Z    Install this version instead of the latest release.
 #   --package FILE     Install this .deb, with FILE.sig beside it, instead of downloading one.
-#   --repo OWNER/NAME  The GitHub repository releases come from. Default Pingomni/nocone.
+#   --repo OWNER/NAME  The GitHub repository releases come from. Default Pingomni/nocone-releases.
 #   --admin NAME       The first administrator's username. Default admin.
 #   --dry-run          Say what would be done, and change nothing.
 #
@@ -26,7 +26,7 @@
 set -euo pipefail
 
 RELEASE_KEY="${NOCONE_RELEASE_KEY_PUBLIC:-maU69HRKeVAcp3JV9q1uZKVEl3i62FwgENi2Er3NDxw=}"
-REPO="${NOCONE_UPDATE_REPO:-Pingomni/nocone}"
+REPO="${NOCONE_UPDATE_REPO:-Pingomni/nocone-releases}"
 API="${NOCONE_UPDATE_API:-https://api.github.com}"
 TOKEN="${NOCONE_UPDATE_TOKEN:-}"
 
@@ -58,7 +58,7 @@ Installs NOCOne on this server. Run as root. Safe to run again.
   --port NUMBER      The HTTPS port. Default 443.
   --version X.Y.Z    Install this version instead of the latest release.
   --package FILE     Install this .deb, with FILE.sig beside it, instead of downloading one.
-  --repo OWNER/NAME  The GitHub repository releases come from. Default Pingomni/nocone.
+  --repo OWNER/NAME  The GitHub repository releases come from. Default Pingomni/nocone-releases.
   --admin NAME       The first administrator's username. Default admin.
   --dry-run          Say what would be done, and change nothing.
 
