@@ -124,7 +124,7 @@ func runSupport(ctx context.Context, args []string) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
-	fmt.Printf("Wrote %s. It holds the version, recorded errors and device models, and no passwords, device names or addresses. It is a zip of text files: read it before you send it.\n", *outPath)
+	fmt.Printf("Wrote %s. It holds the version, recorded errors, device models and how well each is read, and no passwords, device names or addresses. It is a zip of text files: read it before you send it.\n", *outPath)
 	return nil
 }
 

@@ -142,6 +142,12 @@ What is inside
   reports.json   Problems that people reported from inside the app, in their own words.
   devices.json   The device models in use: SNMP object ID, the model's description, which profile
                  matched, and how many there are. Models marked "supported": false need a profile.
+  compatibility.json
+                 How well NOCOne reads each of those models: how many devices give ports, CPU,
+                 memory, storage, sensors, inventory and neighbours, everything else collected
+                 by kind, what is missing, and parts of a poll that take five seconds or more.
+                 "full" means a profile knows the model and ports, CPU and memory are read;
+                 "partial" means one of those is missing; "unsupported" means no profile knows it.
   settings.json  Which features are switched on.
   log.json       The latest warnings and errors in the order they happened.
 
@@ -184,6 +190,10 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 	if err != nil {
 		return fmt.Errorf("read device models: %w", err)
 	}
+	compat, err := Compat(ctx, pool)
+	if err != nil {
+		return fmt.Errorf("work out device compatibility: %w", err)
+	}
 	// An empty list, not null: someone reading the file should see that nothing was logged.
 	recent := append([]faults.Line{}, opts.Recent...)
 	for i := range recent {
@@ -200,7 +210,7 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 	files := []struct {
 		name string
 		data any
-	}{{"about.json", about}, {"errors.json", all}, {"reports.json", reports}, {"devices.json", models}, {"settings.json", opts.Settings}, {"log.json", recent}}
+	}{{"about.json", about}, {"errors.json", all}, {"reports.json", reports}, {"devices.json", models}, {"compatibility.json", compat}, {"settings.json", opts.Settings}, {"log.json", recent}}
 	for _, file := range files {
 		if file.data == nil {
 			continue

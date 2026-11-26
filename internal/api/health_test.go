@@ -358,6 +358,21 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 		t.Fatalf("download after a failed recording: %d", res.StatusCode)
 	}
 
+	// What the device gives, for the compatibility part of the support file.
+	err = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			WITH d AS (UPDATE devices SET cpu_percent = 12, poll_timings = '{"fdb-qbridge": 9000, "vlan": 40, "custom-paris": 20000}', disabled_kinds = '{arp}'
+			           WHERE id = $1 RETURNING id, tenant_id),
+			p AS (INSERT INTO ports (tenant_id, device_id, if_index, name, alias) SELECT tenant_id, id, 1, 'ether1', 'Paris core uplink' FROM d)
+			INSERT INTO entities (tenant_id, device_id, kind, key, name, value, attrs)
+			SELECT tenant_id, id, v.kind, v.key, 'Paris core ' || v.key, 1, v.attrs::jsonb FROM d,
+			(VALUES ('memory', 'm1', '{}'), ('sensor', 's1', '{"type":"temperature"}'), ('sensor', 's2', '{"type":"temperature"}'), ('sensor', 's3', '{}')) v(kind, key, attrs)`, created.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// The support file: every part is there, and nothing that names the customer's network.
 	slog.New(rec.Handler(slog.NewJSONHandler(io.Discard, nil))).Error("poll device", "device", created.ID, "error", errors.New("dial udp 10.44.55.66:161: timeout, tell jean@customer.example"))
 	if res := post(t, base+"/problem-reports", `{"description":"Graphs are empty."}`, nil, viewer); res.StatusCode != http.StatusNoContent {
@@ -385,12 +400,12 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 		rc.Close()
 		parts[f.Name] = string(content)
 	}
-	for _, name := range []string{"README.txt", "about.json", "errors.json", "reports.json", "devices.json", "settings.json", "log.json"} {
+	for _, name := range []string{"README.txt", "about.json", "errors.json", "reports.json", "devices.json", "compatibility.json", "settings.json", "log.json"} {
 		if parts[name] == "" {
 			t.Fatalf("the support file lacks %s (has %v)", name, len(parts))
 		}
 	}
-	whole := strings.Join([]string{parts["about.json"], parts["errors.json"], parts["reports.json"], parts["devices.json"], parts["settings.json"], parts["log.json"]}, "\n")
+	whole := strings.Join([]string{parts["about.json"], parts["errors.json"], parts["reports.json"], parts["devices.json"], parts["compatibility.json"], parts["settings.json"], parts["log.json"]}, "\n")
 	for _, leak := range []string{"core-router-paris", "Paris core", "10.44.55.66", "jean@customer.example", "s3cret-community", "127.0.0.1", "Acme"} {
 		if strings.Contains(whole, leak) {
 			t.Fatalf("the support file holds %q", leak)
@@ -401,6 +416,50 @@ func TestUnsupportedDeviceIsListedRecordedAndInTheSupportFile(t *testing.T) {
 			t.Fatalf("%s lacks %q:\n%s", part, want, parts[part])
 		}
 	}
+	var compat support.Compatibility
+	if err := json.Unmarshal([]byte(parts["compatibility.json"]), &compat); err != nil {
+		t.Fatal(err)
+	}
+	if sum := compat.Summary; len(compat.Models) != 1 || sum.Devices != 1 || sum.Models != 1 || sum.Unsupported != 1 || sum.DevicesUnsupported != 1 || sum.Full != 0 {
+		t.Fatalf("compatibility summary: %+v with %d models", sum, len(compat.Models))
+	}
+	model := compat.Models[0]
+	if model.SysObjectID != "1.3.6.1.4.1.99999.5000" || model.Level != "unsupported" || model.Devices != 1 || model.PortsAverage != 1 {
+		t.Fatalf("compatibility model: %+v", model)
+	}
+	if model.Basics["ports"] != 1 || model.Basics["cpu"] != 1 || model.Basics["memory"] != 1 || model.Basics["sensors"] != 1 || model.Basics["storage"] != 0 {
+		t.Fatalf("basics: %v", model.Basics)
+	}
+	if strings.Join(model.Missing, ",") != "storage,inventory,neighbours" {
+		t.Fatalf("missing: %v", model.Missing)
+	}
+	if model.Readings["sensor"] != (support.Reading{Devices: 1, Items: 3}) || model.SensorTypes["temperature"] != 2 || model.SensorTypes["other"] != 1 {
+		t.Fatalf("readings: %v, sensor types: %v", model.Readings, model.SensorTypes)
+	}
+	// Only the slow part is listed, and never a reading someone named themselves.
+	if len(model.SlowPartsMs) != 1 || model.SlowPartsMs["fdb-qbridge"] != 9000 || model.SwitchedOff["arp"] != 1 {
+		t.Fatalf("slow parts: %v, switched off: %v", model.SlowPartsMs, model.SwitchedOff)
+	}
+	// Once a profile knows the model, the same readings make it fully supported.
+	setModel("linux")
+	compat, err = support.Compat(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(compat.Models) != 1 || compat.Models[0].Level != "full" || compat.Summary.DevicesFull != 1 || compat.Summary.Unsupported != 0 {
+		t.Fatalf("with a profile: %+v", compat)
+	}
+	err = db.AsSystem(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND kind = 'memory'`, created.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compat, err = support.Compat(ctx, pool); err != nil || compat.Models[0].Level != "partial" || compat.Summary.Partial != 1 {
+		t.Fatalf("without memory: %+v %v", compat, err)
+	}
+
 	// Taking the file is written down.
 	var audited int
 	var tenant string

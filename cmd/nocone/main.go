@@ -120,7 +120,7 @@ func usage() {
   nocone netbox sync --url URL --username ADMIN [--dry-run]    reads NOCONE_NETBOX_TOKEN, and the community from NOCONE_NETBOX_COMMUNITY_FILE
   nocone collector --server URL [--spool DIR]    reads the token from NOCONE_COLLECTOR_TOKEN
   nocone capture --host ADDRESS --out FILE [--port 161] [--version 2c]
-  nocone support --out FILE    writes the support file: version, recorded errors, device models; no secrets
+  nocone support --out FILE    writes the support file: version, recorded errors, device models and compatibility; no secrets
   nocone update check    compares this installation with the latest release
   nocone release keygen --out FILE | public | sign --version X.Y.Z --package FILE`)
 }
