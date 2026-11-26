@@ -103,6 +103,16 @@ func TestSyslogChecks(t *testing.T) {
 		t.Fatalf("messages from the future: %s", kinds(got))
 	}
 
+	// A Junos chassis alarm, written as an event and sent again while it lasts, is said once and in words.
+	lines = nil
+	for _, ago := range []time.Duration{20 * time.Minute, 10 * time.Minute} {
+		add(1, ago, `CHASSISD_SNMP_TRAP6 [junos@2636.1.1.1.2.21 trap="Power Supply failed" argument1="jnxContentsContainerIndex" value1="2" argument2="jnxContentsL1Index" value2="1" argument5="jnxContentsDescr" value5="PEM 0" argument6="jnxOperatingState" value6="6"]%.0d`)
+		add(1, ago, `CHASSISD_SNMP_TRAP6 [junos@2636.1.1.1.2.21 trap="Power Supply Input failed" argument1="jnxContentsContainerIndex" value1="2" argument5="jnxContentsDescr" value5="PEM 1" argument6="jnxOperatingState" value6="2"]%.0d`)
+	}
+	if hw, ok := findingOf(Analyse(Snapshot{Devices: []deviceData{d}, Logs: lines}, true, at), "hardware_log"); !ok || strings.Join(hw.Evidence, "|") != "Power Supply failed: PEM 0|Power Supply Input failed: PEM 1" {
+		t.Fatalf("chassis alarm: %+v", hw)
+	}
+
 	// A device that sends only the events is read from their fields.
 	lines = nil
 	add(30, 10*time.Minute, `SSHD_LOGIN_FAILED [junos@2636.1.1.1.2.21 username="deploy" source-address="192.0.2.44"]%.0d`)

@@ -3,6 +3,7 @@ package problem
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,6 +62,26 @@ func countBy(items []string) []string {
 	return out
 }
 
+var (
+	// Junos writes a chassis alarm as an event with numbered arguments: what happened is in
+	// trap="...", and the part it happened to is the value after jnxContentsDescr.
+	junosTrap     = regexp.MustCompile(`\btrap="([^"]+)"`)
+	junosTrapPart = regexp.MustCompile(`"jnxContentsDescr" value\d+="([^"]+)"`)
+)
+
+// plain turns a chassis alarm written as an event into what it says: "Power Supply failed: PEM 0".
+// Anything else comes back as it is.
+func plain(text string) string {
+	what := junosTrap.FindStringSubmatch(text)
+	if what == nil {
+		return text
+	}
+	if part := junosTrapPart.FindStringSubmatch(text); part != nil {
+		return what[1] + ": " + part[1]
+	}
+	return what[1]
+}
+
 // shorten keeps evidence lines readable.
 func shorten(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
@@ -111,7 +132,10 @@ func logFindings(d deviceData, lines []logLine, now time.Time, lim Limits) []Fin
 				users = append(users, m[1])
 			}
 		case hardwareFault.MatchString(l.Message) && age <= hardwareWindow:
-			faults = append(faults, shorten(l.Message))
+			// The same alarm is sent again every hour while it lasts, and is one line here.
+			if line := shorten(plain(l.Message)); !slices.Contains(faults, line) {
+				faults = append(faults, line)
+			}
 		}
 	}
 

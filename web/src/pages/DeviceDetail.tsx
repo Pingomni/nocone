@@ -268,17 +268,18 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
           <div className="device-col">
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
             {portList.length > 0 && <PortsPanel deviceId={id} ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
-            <section className="panel">
-              <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
-              <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
-            </section>
           </div>
           <div className="device-col">
             {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
           </div>
         </div>
-        {/* The logs get the page's whole width: their lines are long, and a busy device has many. */}
+        {/* The logs get the page's whole width: their lines are long, and a busy device has many.
+            In the middle column they ran far below the columns beside it. */}
         <div className="device-logs">
+          <section className="panel wide">
+            <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
+            <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
+          </section>
           {!!syslog.data?.items.length && (
             <section className="panel">
               <h2 className="panel-title">Syslog<button type="button" className="btn small" onClick={() => openTab('logs', 'syslog')}>All</button></h2>
