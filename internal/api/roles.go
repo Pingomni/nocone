@@ -165,7 +165,14 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request) {
 		slog.Error("delete tenant metrics", "tenant", id, "error", err)
 		metricsDeleted = false
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"metrics_deleted": metricsDeleted})
+	logsDeleted := true
+	if s.logStore != nil {
+		if err := s.logStore.DeleteTenant(r.Context(), id); err != nil {
+			slog.Error("delete tenant logs", "tenant", id, "error", err)
+			logsDeleted = false
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"metrics_deleted": metricsDeleted, "logs_deleted": logsDeleted})
 }
 
 func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {

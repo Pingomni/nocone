@@ -252,7 +252,7 @@ All of these work from simulated data and hand-written recordings. 🔌 **None i
 - [~] Rolling upgrade tested across one version step, with no polling gap. No load balancer was in the test, so a request to the instance being replaced still fails
 - [~] Helm chart written, but never deployed. An air-gapped bundle is built by `scripts/build-airgap.sh`, without its own copies of PostgreSQL and VictoriaMetrics
 - [~] Disaster recovery drill: both databases and the key file removed, rebuilt from a backup, with polling back in 7.9 s. Graph history wasn't part of it, and it was on one machine
-- [~] Log store for large sites: with `NOCONE_LOGS_URL`, syslog is kept in VictoriaLogs and PostgreSQL holds only what detection and alert rules read. Tested against a real VictoriaLogs 1.54 for storing, searching, tenants, device groups and an outage. 🔌 Never run at volume or in production. Traps and flows are still in PostgreSQL, and existing messages aren't copied over
+- [~] Log store: the packages carry VictoriaLogs, run as the `nocone-logs` service, and syslog is kept there; PostgreSQL holds only what detection and alert rules read, and existing messages are copied over once. Tested against a real VictoriaLogs 1.54 for storing, searching, tenants, device groups, the copy, deleting a tenant and an outage. 🔌 Never run at volume. Traps and flows are still in PostgreSQL, and `scripts/backup.sh` doesn't include the store
 - [~] Runbook and proposed service levels written. No LTS or support process, which are 👤 business decisions
 
 ### Security and compliance

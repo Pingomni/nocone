@@ -12,6 +12,13 @@ cp "$ROOT/deploy/systemd/nocone.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/systemd/nocone-collector.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/systemd/nocone-update.path" "$ROOT/deploy/systemd/nocone-update.service" "$STAGE/lib/systemd/system/"
 cp "$ROOT/deploy/nocone.env.example" "$STAGE/etc/nocone/"
+# The log store, which nocone.service starts and keeps syslog in. Shipped as its publisher
+# released it, with its license.
+LOGSTORE="$("$ROOT/scripts/fetch-logstore.sh")"
+mkdir -p "$STAGE/usr/lib/nocone" "$STAGE/usr/share/doc/nocone/third-party"
+install -m 755 "$LOGSTORE" "$STAGE/usr/lib/nocone/victoria-logs"
+cp "$ROOT/deploy/systemd/nocone-logs.service" "$STAGE/lib/systemd/system/"
+cp "$ROOT/deploy/third-party/VictoriaLogs-LICENSE" "$ROOT/deploy/third-party/README.md" "$STAGE/usr/share/doc/nocone/third-party/"
 # For servers that NOCOne watches over SNMP: their systemd services. See docs/operations.md.
 mkdir -p "$STAGE/usr/share/nocone/snmp"
 install -m 755 "$ROOT/deploy/snmp/nocone-service-states" "$STAGE/usr/share/nocone/snmp/"

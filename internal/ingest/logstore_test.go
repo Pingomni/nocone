@@ -169,3 +169,92 @@ func TestSyslogWithALogStore(t *testing.T) {
 	page(ctx, f.user.TenantID, LogSearch{Query: run + " during the outage"}, 2)
 	page(ctx, f.user.TenantID, LogSearch{Query: run + " after the outage"}, 1)
 }
+
+// An installation that starts using a log store gets its history copied there, once.
+func TestStoredSyslogIsCopiedToTheLogStoreOnce(t *testing.T) {
+	url := os.Getenv("NOCONE_TEST_LOGS_URL")
+	if url == "" {
+		t.Skip("NOCONE_TEST_LOGS_URL is not set")
+	}
+	f := setup(t)
+	ctx := context.Background()
+	store := logstore.New(url)
+	run := fmt.Sprintf("copy%d", time.Now().UnixNano())
+	reset := func() {
+		if _, err := f.pool.Exec(context.Background(), `UPDATE installation_settings SET log_store_copy_to = NULL, log_store_copied = 0`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reset()
+	t.Cleanup(reset)
+
+	// Three messages from before there was a store.
+	before := NewSyslog(f.pool, NewResolver(f.pool))
+	store3 := func(s *Syslog, words string) {
+		t.Helper()
+		for i := range 3 {
+			s.accept(ctx, "127.0.0.1", []byte(fmt.Sprintf("<134>sshd: %s %s %d", words, run, i)), time.Now())
+		}
+		var batch []queued
+		for len(s.queue) > 0 {
+			batch = append(batch, <-s.queue)
+		}
+		if err := s.write(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store3(before, "history")
+	logs := Logs{Pool: f.pool, Store: store}
+	found := func(query string, want int) {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			_, total, err := logs.Page(ctx, f.user.TenantID, LogSearch{Query: query, MaxSeverity: 7, Limit: 50})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if total == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%q: the store has %d, want %d", query, total, want)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	found("history "+run, 0)
+	if err := CopyToLogStore(ctx, f.pool, store); err != nil {
+		t.Fatal(err)
+	}
+	found("history "+run, 3)
+	var target, done int64
+	if err := f.pool.QueryRow(ctx, `SELECT log_store_copy_to, log_store_copied FROM installation_settings`).Scan(&target, &done); err != nil || target == 0 || done != target {
+		t.Fatalf("copied %d of %d: %v", done, target, err)
+	}
+
+	// From then on messages reach the store as they arrive. The ones the database also keeps
+	// for detection aren't copied a second time, however often the server starts.
+	after := NewSyslog(f.pool, NewResolver(f.pool))
+	after.UseLogStore(store, regexp.MustCompile(`arrival`))
+	store3(after, "arrival")
+	found("arrival "+run, 3)
+	for range 2 {
+		if err := CopyToLogStore(ctx, f.pool, store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(2 * time.Second)
+	found("arrival "+run, 3)
+	found("history "+run, 3)
+
+	// While the store can't be reached the copy waits, and gives up only when told to stop.
+	reset()
+	stopped, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := CopyToLogStore(stopped, f.pool, logstore.New("http://127.0.0.1:1")); err == nil {
+		t.Fatal("a copy to a store that isn't there reported success")
+	}
+	if err := f.pool.QueryRow(ctx, `SELECT log_store_copied FROM installation_settings`).Scan(&done); err != nil || done != 0 {
+		t.Fatalf("a failed copy moved on to %d: %v", done, err)
+	}
+}

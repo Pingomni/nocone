@@ -17,10 +17,8 @@
 #   --package FILE     Install this .deb, with FILE.sig beside it, instead of downloading one.
 #   --repo OWNER/NAME  The GitHub repository releases come from. Default Pingomni/nocone-releases.
 #   --admin NAME       The first administrator's username. Default admin.
-#   --log-store        Also install VictoriaLogs and keep syslog there instead of in PostgreSQL.
-#                      For networks that send more than a few million messages a day. Can be
-#                      added to an existing installation by running this again with the option.
-#   --log-days N       How many days the log store keeps. Default 90. Only with --log-store.
+#   --log-days N       How many days the log store that comes with NOCOne keeps syslog.
+#                      Default 90.
 #   --dry-run          Say what would be done, and change nothing.
 #
 # For a private repository, set NOCONE_UPDATE_TOKEN to a token that can read its releases.
@@ -39,13 +37,7 @@ VM_VERSION="1.155.0"
 VM_SHA256="7180e65913d55ab99c0be8f4a3ad17a0fafe5598a21ff6327fecba3190d7b176"
 VM_URL="https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v${VM_VERSION}/victoria-metrics-linux-amd64-v${VM_VERSION}.tar.gz"
 
-# The log store, optional and pinned the same way.
-VL_VERSION="1.54.0"
-VL_SHA256="739e78c82294520b6079bc8a6ae32a1f9fb95a543092929a53a2fe9ab7383016"
-VL_URL="https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v${VL_VERSION}/victoria-logs-linux-amd64-v${VL_VERSION}.tar.gz"
-VL_ADDR="127.0.0.1:9429"
-
-DOMAIN="" EMAIL="" PORT="443" VERSION="" PACKAGE="" ADMIN="admin" DRY_RUN=0 CREATED_ADMIN=0 LOG_STORE=0 LOG_DAYS=90
+DOMAIN="" EMAIL="" PORT="443" VERSION="" PACKAGE="" ADMIN="admin" DRY_RUN=0 CREATED_ADMIN=0 LOG_DAYS=""
 ENV_FILE="/etc/nocone/nocone.env"
 PASSWORD_FILE="/root/nocone-admin-password.txt"
 WORK=""
@@ -70,10 +62,8 @@ Installs NOCOne on this server. Run as root. Safe to run again.
   --package FILE     Install this .deb, with FILE.sig beside it, instead of downloading one.
   --repo OWNER/NAME  The GitHub repository releases come from. Default Pingomni/nocone-releases.
   --admin NAME       The first administrator's username. Default admin.
-  --log-store        Also install VictoriaLogs and keep syslog there instead of in PostgreSQL.
-                     For networks that send more than a few million messages a day. Can be
-                     added to an existing installation by running this again with the option.
-  --log-days N       How many days the log store keeps. Default 90. Only with --log-store.
+  --log-days N       How many days the log store that comes with NOCOne keeps syslog.
+                     Default 90.
   --dry-run          Say what would be done, and change nothing.
 
 For a private repository, set NOCONE_UPDATE_TOKEN to a token that can read its releases.
@@ -90,7 +80,7 @@ parse_args() {
       --package) PACKAGE="${2:?--package needs a file}"; shift 2 ;;
       --repo)    REPO="${2:?--repo needs owner/name}"; shift 2 ;;
       --admin)   ADMIN="${2:?--admin needs a username}"; shift 2 ;;
-      --log-store) LOG_STORE=1; shift ;;
+      --log-store) say "The log store is part of NOCOne now, so --log-store isn't needed."; shift ;;
       --log-days) LOG_DAYS="${2:?--log-days needs a number of days}"; shift 2 ;;
       --dry-run) DRY_RUN=1; shift ;;
       -h|--help) usage; exit 0 ;;
@@ -98,8 +88,10 @@ parse_args() {
     esac
   done
   VERSION="${VERSION#v}"
-  case "$LOG_DAYS" in ''|*[!0-9]*) die "--log-days needs a whole number of days." ;; esac
-  [ "$LOG_DAYS" -ge 1 ] && [ "$LOG_DAYS" -le 3650 ] || die "--log-days must be between 1 and 3650."
+  if [ -n "$LOG_DAYS" ]; then
+    case "$LOG_DAYS" in *[!0-9]*) die "--log-days needs a whole number of days." ;; esac
+    [ "$LOG_DAYS" -ge 1 ] && [ "$LOG_DAYS" -le 3650 ] || die "--log-days must be between 1 and 3650."
+  fi
   [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--port must be a number from 1 to 65535."
   [ -z "$VERSION" ] || [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--version must look like 1.2.3."
   [[ "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || die "--repo must be a GitHub repository as owner/name."
@@ -293,55 +285,20 @@ UNIT
   run systemctl enable --now victoria-metrics
 }
 
-# The log store is optional. With it, every syslog message is kept there, compressed, and
-# PostgreSQL keeps only the few that detection and alert rules read.
-install_log_store() {
-  [ "$LOG_STORE" = 1 ] || return 0
+# The log store comes inside the package and nocone.service starts it. All there is to choose
+# is how long it keeps messages.
+log_retention() {
+  [ -n "$LOG_DAYS" ] || return 0
   step "Log store"
-  local unit=/etc/systemd/system/victoria-logs.service
-  if [ -x /usr/local/bin/victoria-logs ] && [ -f "$unit" ]; then
-    say "VictoriaLogs is installed already. Leaving it, with the days it was set up to keep."
-  else
-    [ ! -f "$unit" ] || die "a victoria-logs service exists that this installer didn't make. Point NOCONE_LOGS_URL at it in $ENV_FILE instead."
-    if [ "$DRY_RUN" = 1 ]; then
-      say "   would download VictoriaLogs $VL_VERSION, check it and install it as a service keeping $LOG_DAYS days"
-    else
-      curl -fsSL --retry 2 -o "$WORK/vl.tar.gz" "$VL_URL"
-      echo "$VL_SHA256  $WORK/vl.tar.gz" | sha256sum -c --quiet - || die "the VictoriaLogs download doesn't match its published checksum."
-      tar -xzf "$WORK/vl.tar.gz" -C "$WORK" victoria-logs-prod
-      install -m 755 "$WORK/victoria-logs-prod" /usr/local/bin/victoria-logs
-      # It stops taking messages rather than fill the disk, and NOCOne says so on System health.
-      cat > "$unit" <<UNIT
-[Unit]
-Description=VictoriaLogs for NOCOne
-After=network-online.target
-
-[Service]
-User=nocone
-Group=nocone
-StateDirectory=nocone-logs
-ExecStart=/usr/local/bin/victoria-logs -storageDataPath=/var/lib/nocone-logs -httpListenAddr=$VL_ADDR -retentionPeriod=${LOG_DAYS}d -storage.minFreeDiskSpaceBytes=1GB
-Restart=on-failure
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-    fi
-  fi
-  run systemctl daemon-reload
-  run systemctl enable --now victoria-logs
   if [ "$DRY_RUN" = 1 ]; then
-    say "   would set NOCONE_LOGS_URL=http://$VL_ADDR in $ENV_FILE"
-  elif grep -q '^NOCONE_LOGS_URL=' "$ENV_FILE"; then
-    say "$ENV_FILE names a log store already. Leaving it."
-  else
-    echo "NOCONE_LOGS_URL=http://$VL_ADDR" >> "$ENV_FILE"
-    say "Syslog is kept in the log store from now on. Messages already in PostgreSQL stay there until they age out, and no longer show in searches."
+    say "   would set the log store to keep $LOG_DAYS days, in /etc/nocone/logs.env"
+    return
   fi
+  umask 022
+  echo "NOCONE_LOGS_RETENTION=${LOG_DAYS}d" > /etc/nocone/logs.env
+  # Only if it runs already: on a first install nocone.service starts it below.
+  systemctl try-restart nocone-logs 2>/dev/null || true
+  say "The log store keeps $LOG_DAYS days."
 }
 
 # --- settings --------------------------------------------------------------------------------
@@ -503,7 +460,7 @@ main() {
   install_package
   install_metric_store
   configure
-  install_log_store
+  log_retention
   certificate
   start_service
   first_administrator

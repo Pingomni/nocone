@@ -49,10 +49,8 @@ from Settings, Updates.
 Syslog, trap and flow listeners stay off until you turn them on in `/etc/nocone/nocone.env`, for
 your network equipment only.
 
-For a network that sends more than a few million syslog messages a day, add `--log-store` (and
-`--log-days N`, 90 by default). It installs VictoriaLogs beside NOCOne and keeps syslog there
-instead of in PostgreSQL. Running the script again with the option adds it to an existing
-installation. See "Where syslog is kept" in [operations.md](operations.md).
+Syslog is kept in a log store that comes inside the package (VictoriaLogs), for 90 days;
+`--log-days N` changes that. See "Where syslog is kept" in [operations.md](operations.md).
 
 Tested on Ubuntu 24.04 on 2026-11-12 only in part: the release lookup, the signature check and a
 full `--dry-run`. A complete run on a clean machine, the Let's Encrypt path and the older systems

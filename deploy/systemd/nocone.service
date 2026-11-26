@@ -1,7 +1,8 @@
 [Unit]
 Description=NOCOne network monitoring
-After=network-online.target postgresql.service victoria-metrics.service
-Wants=network-online.target
+After=network-online.target postgresql.service victoria-metrics.service nocone-logs.service
+# The log store comes with the package and holds syslog. NOCOne starts without it, and says so.
+Wants=network-online.target nocone-logs.service
 
 [Service]
 Type=simple

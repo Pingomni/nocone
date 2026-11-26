@@ -31,7 +31,7 @@ type Config struct {
 	FlowListen                                  string
 	// OTLPEndpoint receives traces, and OxidizedURL holds device configuration backups.
 	OTLPEndpoint, OxidizedURL string
-	// LogsURL is a VictoriaLogs that keeps syslog. Empty keeps it in PostgreSQL.
+	// LogsURL is the VictoriaLogs that keeps syslog. Empty keeps it in PostgreSQL.
 	LogsURL string
 	// GNMICAFile checks devices' gNMI certificates, unless GNMISkipVerify says not to.
 	GNMICAFile     string
@@ -48,6 +48,28 @@ type Config struct {
 	SAMLRootURL, SAMLMetadataURL, SAMLMetadataFile, SAMLCert, SAMLKey, SAMLTenant, SAMLRole, SAMLLabel string
 	// OIDC is set when single sign-on is configured.
 	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCRedirectURL, OIDCTenant, OIDCRole, OIDCLabel string
+}
+
+// BundledLogStore is the log store that NOCOne's packages install and nocone.service starts, and
+// BundledLogsURL is where it listens.
+var BundledLogStore = "/usr/lib/nocone/victoria-logs"
+
+const BundledLogsURL = "http://127.0.0.1:9430"
+
+// logsURL picks where syslog is kept: the store named in the settings, or the one that came
+// with the package when nothing is named, or PostgreSQL when the setting says "off" or there is
+// no bundled store, as in a container.
+func logsURL(setting string) string {
+	switch strings.ToLower(strings.TrimSpace(setting)) {
+	case "off", "none", "postgres", "postgresql":
+		return ""
+	case "":
+		if _, err := os.Stat(BundledLogStore); err == nil {
+			return BundledLogsURL
+		}
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(setting), "/")
 }
 
 // Load reads settings from the environment and reports every problem at once.
@@ -78,7 +100,7 @@ func Load() (Config, error) {
 	cfg.GNMICAFile = os.Getenv("NOCONE_GNMI_CA_FILE")
 	cfg.GNMISkipVerify = os.Getenv("NOCONE_GNMI_SKIP_VERIFY") == "true"
 	cfg.OxidizedURL = os.Getenv("NOCONE_OXIDIZED_URL")
-	cfg.LogsURL = strings.TrimRight(os.Getenv("NOCONE_LOGS_URL"), "/")
+	cfg.LogsURL = logsURL(os.Getenv("NOCONE_LOGS_URL"))
 	cfg.MetricSpool = os.Getenv("NOCONE_METRIC_SPOOL")
 	cfg.MetricSpoolMB = 1024
 	if text := os.Getenv("NOCONE_METRIC_SPOOL_MB"); text != "" {

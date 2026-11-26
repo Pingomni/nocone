@@ -244,11 +244,20 @@ func runServer(ctx context.Context) error {
 	var logStore *logstore.Client
 	if cfg.LogsURL != "" {
 		logStore = logstore.New(cfg.LogsURL)
-		pingCtx, cancelPing := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := logStore.Ping(pingCtx); err != nil {
-			slog.Warn("the log store isn't answering; syslog waits in memory until it does", "error", err)
+		// It starts beside this server, so it may need a moment.
+		var pingErr error
+		for range 15 {
+			pingCtx, cancelPing := context.WithTimeout(context.Background(), 2*time.Second)
+			pingErr = logStore.Ping(pingCtx)
+			cancelPing()
+			if pingErr == nil || ctx.Err() != nil {
+				break
+			}
+			time.Sleep(time.Second)
 		}
-		cancelPing()
+		if pingErr != nil {
+			slog.Warn("the log store isn't answering; syslog waits in memory until it does. Check the nocone-logs service, or set NOCONE_LOGS_URL=off to keep syslog in PostgreSQL", "error", pingErr)
+		}
 	}
 	// Alert rules read graph history for conditions over a period, such as avg(value,5m).
 	alert.History = metricsClient
@@ -412,6 +421,14 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 	syslog := ingest.NewSyslog(pool, resolver)
 	if logStore != nil {
 		syslog.UseLogStore(logStore, problem.SyslogInterest)
+		// Once per installation: what was in the database before goes to the store too.
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			if err := ingest.CopyToLogStore(ctx, pool, logStore); err != nil && ctx.Err() == nil {
+				slog.Error("copy stored syslog to the log store", "error", err)
+			}
+		}()
 	}
 	serve := func(name string, run func() error) {
 		workers.Add(1)

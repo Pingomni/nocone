@@ -1,0 +1,30 @@
+[Unit]
+Description=NOCOne log store (VictoriaLogs)
+After=network-online.target
+# Started with nocone.service, which keeps syslog here.
+
+[Service]
+Type=simple
+User=nocone
+Group=nocone
+# Optional. NOCONE_LOGS_RETENTION=180d keeps messages longer than the 90 days below.
+EnvironmentFile=-/etc/nocone/logs.env
+Environment=NOCONE_LOGS_RETENTION=90d
+# Listens on this machine only. It stops taking messages rather than fill the disk, which
+# NOCOne reports on System health. Deleting is on so that deleting a tenant removes its messages.
+ExecStart=/usr/lib/nocone/victoria-logs -storageDataPath=/var/lib/nocone-logs -httpListenAddr=127.0.0.1:9430 -retentionPeriod=${NOCONE_LOGS_RETENTION} -storage.minFreeDiskSpaceBytes=1GB -memory.allowedPercent=20 -delete.enable -loggerLevel=WARN
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+StateDirectory=nocone-logs
+
+[Install]
+WantedBy=multi-user.target

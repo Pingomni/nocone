@@ -128,8 +128,8 @@ func TestAgainstVictoriaLogs(t *testing.T) {
 		s    Search
 		want int
 	}{
-		"text in any case, never the other tenant's": {Search{Query: "failed PASSWORD for root", MaxSeverity: 7}, 1},
-		"the program's name":                         {Search{Query: "SSHD", MaxSeverity: 7}, 2},
+		"text in any case, never the other tenant's":  {Search{Query: "failed PASSWORD for root", MaxSeverity: 7}, 1},
+		"the program's name":                          {Search{Query: "SSHD", MaxSeverity: 7}, 2},
 		"characters that mean something in a pattern": {Search{Query: `(50%) | a.b`, MaxSeverity: 7}, 1},
 		"a dot is a dot":                              {Search{Query: `aXb`, MaxSeverity: 7}, 0},
 		"a quote":                                     {Search{Query: `username="root"]`, MaxSeverity: 7}, 1},
@@ -170,5 +170,30 @@ func TestAgainstVictoriaLogs(t *testing.T) {
 	}
 	if e := first[0]; e.DeviceID != sw || e.App != "mib2d" || e.Severity != 3 || e.Facility != 3 || !e.At.Equal(base.Add(2*time.Second)) || e.Text != entries[2].Text {
 		t.Fatalf("a message came back changed: %+v", e)
+	}
+
+	// Deleting a tenant removes its messages and leaves everyone else's. Needs -delete.enable.
+	if err := c.DeleteTenant(ctx, mine); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteTenant(ctx, `x"} OR {tenant="`+other); err == nil {
+		t.Fatal("a tenant that isn't an ID was accepted for deleting")
+	}
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		n, err := c.Count(ctx, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d messages of a deleted tenant are still there", n)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if n, err := c.Count(ctx, Search{TenantID: other, MaxSeverity: 7, From: base.Add(-time.Hour)}); err != nil || n != 1 {
+		t.Fatalf("the other tenant has %d messages after the delete: %v", n, err)
 	}
 }

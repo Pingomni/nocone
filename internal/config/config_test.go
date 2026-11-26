@@ -47,6 +47,42 @@ func TestConfigFile(t *testing.T) {
 	}
 }
 
+func TestLogStoreIsTheBundledOneUnlessToldOtherwise(t *testing.T) {
+	base(t)
+	bundled := BundledLogStore
+	t.Cleanup(func() { BundledLogStore = bundled })
+	load := func(setting string) string {
+		t.Helper()
+		t.Setenv("NOCONE_LOGS_URL", setting)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.LogsURL
+	}
+	// A container or a build from source has no bundled store, and keeps syslog in PostgreSQL.
+	BundledLogStore = filepath.Join(t.TempDir(), "missing")
+	if got := load(""); got != "" {
+		t.Fatalf("without a bundled store: %q", got)
+	}
+	if got := load("http://logs.example:9428/"); got != "http://logs.example:9428" {
+		t.Fatalf("a named store: %q", got)
+	}
+	// A package brings one, and it is used without any setting.
+	BundledLogStore = write(t, "")
+	if got := load(""); got != BundledLogsURL {
+		t.Fatalf("with a bundled store: %q", got)
+	}
+	if got := load("http://logs.example:9428"); got != "http://logs.example:9428" {
+		t.Fatalf("a named store beside a bundled one: %q", got)
+	}
+	for _, off := range []string{"off", "OFF", " postgres "} {
+		if got := load(off); got != "" {
+			t.Fatalf("%q should keep syslog in PostgreSQL, got %q", off, got)
+		}
+	}
+}
+
 func TestConfigFileRefusesMistakes(t *testing.T) {
 	for name, content := range map[string]string{
 		"misspelt":            "lisen: 127.0.0.1:1\n",

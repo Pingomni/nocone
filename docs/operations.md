@@ -125,17 +125,18 @@ Each router's route count (IP-FORWARD-MIB) and default route are read every two 
 
 ## Where syslog is kept
 
-By default syslog is in PostgreSQL, one table a day, which suits up to a few million messages a day. Each message takes about 350 bytes there with its indexes.
+NOCOne's packages carry a log store, VictoriaLogs (Apache 2.0, shipped unchanged; its license is in `/usr/share/doc/nocone/third-party/`). It runs as the `nocone-logs` service, which `nocone.service` starts, listens on this machine only (127.0.0.1:9430) and keeps its data in `/var/lib/nocone-logs`. Nothing has to be installed or switched on.
 
-For more than that, set `NOCONE_LOGS_URL` to a VictoriaLogs (free, Apache 2.0; `install.sh --log-store` installs one beside NOCOne and sets this). Then:
-
-- Every message goes to the log store, which keeps logs compressed. The Logs pages, a device's log and the syslog filter preview read from it.
+- Every syslog message goes to the log store, which keeps logs compressed. The Logs pages, a device's log and the syslog filter preview read from it.
 - PostgreSQL keeps only the messages something reads there: the ones loop, routing, sign-in and hardware detection look for, and the ones a syslog alert rule matches. Rules and detection work as before.
-- How long messages are kept on disk is the log store's own `-retentionPeriod` (the installer's `--log-days`, 90 by default), one setting for the whole installation. A tenant's "days to keep" then limits what that tenant sees, and can't keep more than the store does.
-- A deleted device's messages stay in the store until they age out, shown under "Removed device". Deleting a tenant hides its messages at once; the disk space returns when they age out.
-- While the store can't be reached, up to 200,000 messages wait in memory and are stored when it answers; past that the oldest are lost and counted as dropped under Settings, System. The outage shows on System health. Detection and alert rules keep working throughout.
-- Messages that were in PostgreSQL before the switch aren't copied. They no longer show in searches, and are removed as they age out.
-- Back it up by copying `/var/lib/nocone-logs` with the service stopped, or from a filesystem snapshot. `scripts/backup.sh` doesn't include it.
+- The first time a server starts with the log store, the messages already in PostgreSQL are copied to it, once, in the background. Until that finishes, searches miss the older ones.
+- The store keeps 90 days. To change that, put `NOCONE_LOGS_RETENTION=180d` in `/etc/nocone/logs.env` and restart `nocone-logs` (`install.sh --log-days N` does both). It is one setting for the whole installation: a tenant's "days to keep" limits what that tenant sees, and can't keep more than the store does.
+- Deleting a tenant deletes its messages from the store. A deleted device's messages stay until they age out, shown under "Removed device".
+- While the store can't be reached, up to 200,000 messages wait in memory and are stored when it answers; past that the oldest are lost and counted as dropped under Settings, System. The outage shows on System health, and the Logs pages give an error. Detection and alert rules keep working throughout. Look at `systemctl status nocone-logs`.
+- It stops taking messages when less than 1 GB of disk is free, rather than fill the disk.
+- Back it up by copying `/var/lib/nocone-logs` with `nocone-logs` stopped, or from a filesystem snapshot. `scripts/backup.sh` doesn't include it.
+
+To use another VictoriaLogs instead, set `NOCONE_LOGS_URL` to it. To keep syslog in PostgreSQL as before 1.4, set `NOCONE_LOGS_URL=off` (and `systemctl disable --now nocone-logs` if you don't want it running); that suits up to a few million messages a day, at about 350 bytes a message. A container image has no bundled store, and keeps syslog in PostgreSQL unless `NOCONE_LOGS_URL` names one.
 
 ## Syslog checks
 

@@ -221,6 +221,30 @@ func (c *Client) Count(ctx context.Context, s Search) (int, error) {
 	return total, err
 }
 
+// DeleteTenant removes every message of a tenant. The store does it in the background, so this
+// returns once it has accepted the task.
+func (c *Client) DeleteTenant(ctx context.Context, tenantID string) error {
+	if !identifier.MatchString(tenantID) {
+		return errors.New("delete logs without a tenant")
+	}
+	form := url.Values{"filter": {`{tenant="` + tenantID + `"}`}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/delete/run_task", strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete logs: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		detail, _ := io.ReadAll(io.LimitReader(res.Body, 500))
+		return fmt.Errorf("delete logs: the log store answered %d: %s", res.StatusCode, bytes.TrimSpace(detail))
+	}
+	return nil
+}
+
 // Ping reports whether the store is there.
 func (c *Client) Ping(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/health", nil)

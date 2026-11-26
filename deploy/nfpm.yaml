@@ -21,6 +21,16 @@ contents:
     dst: /lib/systemd/system/nocone-update.path
   - src: deploy/systemd/nocone-update.service
     dst: /lib/systemd/system/nocone-update.service
+  # The log store: run scripts/fetch-logstore.sh first, which puts it here.
+  - src: dist/third-party/victoria-logs-1.54.0/victoria-logs
+    dst: /usr/lib/nocone/victoria-logs
+    file_info: {mode: 0755}
+  - src: deploy/systemd/nocone-logs.service
+    dst: /lib/systemd/system/nocone-logs.service
+  - src: deploy/third-party/VictoriaLogs-LICENSE
+    dst: /usr/share/doc/nocone/third-party/VictoriaLogs-LICENSE
+  - src: deploy/third-party/README.md
+    dst: /usr/share/doc/nocone/third-party/README.md
   - src: deploy/nocone.env.example
     dst: /etc/nocone/nocone.env.example
 scripts:
