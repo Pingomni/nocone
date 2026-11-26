@@ -310,6 +310,7 @@ select.btn{appearance:auto}
 .device-tabs button[aria-current]{color:var(--ink);font-weight:580;border-color:var(--accent)}
 .device-layout{display:grid;grid-template-columns:minmax(290px,340px) minmax(0,1fr) minmax(300px,370px);gap:14px;align-items:start}
 .device-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.device-logs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;align-items:start;margin-top:14px}
 .panel{padding:14px 16px;background:var(--surface);border:1px solid var(--ring);border-radius:12px;min-width:0}
 .panel-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;font-size:14px;font-weight:620}
 .panel-title .sev{font-size:12px;font-weight:500}
@@ -575,7 +576,7 @@ select.btn{appearance:auto}
 .port-graph-empty{display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted)}
 .port-map{height:560px;max-height:70vh}
 .overview-syslog{list-style:none;margin:0;padding:0;font-size:12px}
-.overview-syslog li{padding:3px 0;overflow-wrap:anywhere}
+.overview-syslog li{padding:3px 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 
 .collection-settings fieldset{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px;padding:0;border:0}
 .collection-settings legend{padding:0 0 4px;font-size:12px;font-weight:600;color:var(--ink2)}

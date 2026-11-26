@@ -122,7 +122,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
   const problems = useQuery({ queryKey: ['problems', 'device', id], queryFn: () => api.get<Problem[]>(`${base}/problems`), refetchInterval: 30_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`${base}/events`), refetchInterval: 15_000 })
-  const syslog = useQuery({ queryKey: ['device-syslog', id], queryFn: () => api.get<{ items: { id: number; app: string; message: string; at: string }[] }>(`/logs/syslog?device=${id}&limit=6`), refetchInterval: 60_000 })
+  const syslog = useQuery({ queryKey: ['device-syslog', id], queryFn: () => api.get<{ items: { id: number; app: string; message: string; at: string }[] }>(`/logs/syslog?device=${id}&limit=12`), refetchInterval: 60_000 })
   const entities = useQuery({ queryKey: ['device-entities', id], queryFn: () => api.get<Entity[]>(`${base}/entities`), refetchInterval: 60_000 })
   const traffic = useQuery({ queryKey: ['device-traffic', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=traffic&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
   const cpu = useQuery({ queryKey: ['device-cpu', id, range], queryFn: () => api.get<RangeResult>(`${base}/metrics?kind=cpu&range=${range}`), refetchInterval: 30_000, placeholderData: prev => prev })
@@ -254,6 +254,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
       {remove.isError && <div className="notice" role="alert">{remove.error.message}</div>}
 
       {active === 'overview' && (
+        <>
         <div className="device-layout">
           <div className="device-col">
             <Facts d={d} />
@@ -271,23 +272,27 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
               <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
               <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
             </section>
-            {!!syslog.data?.items.length && (
-              <section className="panel">
-                <h2 className="panel-title">Syslog<button type="button" className="btn small" onClick={() => openTab('logs', 'syslog')}>All</button></h2>
-                <ul className="overview-syslog">
-                  {syslog.data.items.map(line => <li key={line.id}><time className="dim nw" title={new Date(line.at).toLocaleString()}>{ago(line.at)}</time> {line.app && <b>{line.app}</b>} {line.message}</li>)}
-                </ul>
-              </section>
-            )}
-            <section className="panel">
-              <h2 className="panel-title">Events<button type="button" className="btn small" onClick={() => openTab('logs')}>All events</button></h2>
-              <EventLog events={events.data ?? []} limit={12} />
-            </section>
           </div>
           <div className="device-col">
             {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
           </div>
         </div>
+        {/* The logs get the page's whole width: their lines are long, and a busy device has many. */}
+        <div className="device-logs">
+          {!!syslog.data?.items.length && (
+            <section className="panel">
+              <h2 className="panel-title">Syslog<button type="button" className="btn small" onClick={() => openTab('logs', 'syslog')}>All</button></h2>
+              <ul className="overview-syslog">
+                {syslog.data.items.map(line => <li key={line.id} title={line.message}><time className="dim nw" title={new Date(line.at).toLocaleString()}>{ago(line.at)}</time> {line.app && <b>{line.app}</b>} {line.message}</li>)}
+              </ul>
+            </section>
+          )}
+          <section className="panel">
+            <h2 className="panel-title">Events<button type="button" className="btn small" onClick={() => openTab('logs')}>All events</button></h2>
+            <EventLog events={events.data ?? []} limit={12} />
+          </section>
+        </div>
+        </>
       )}
 
       {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} pingOnly={d.snmp_version === 'none'} />}
