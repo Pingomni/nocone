@@ -22,10 +22,12 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
   const [site, setSite] = useState(existing?.collector_site ?? '')
   const sites = useQuery({ queryKey: ['collector-sites'], queryFn: () => api.get<string[]>('/collector-sites') })
   const candidates = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: !!existing })
-  const [version, setVersion] = useState<'1' | '2c' | '3' | 'none'>(existing?.snmp_version === 'none' ? 'none' : existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
+  // How it's monitored: polled over SNMP, sending SNMP traps only (and pinged), or pinged only.
+  const [mode, setMode] = useState<'snmp' | 'traps' | 'ping'>(existing?.snmp_version === 'none' ? 'ping' : 'snmp')
+  const [snmpVersion, setSnmpVersion] = useState<'1' | '2c' | '3'>(existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
+  const [trapVersion, setTrapVersion] = useState<'2c' | '3'>('2c')
+  const version = mode === 'snmp' ? snmpVersion : 'none'
   const [community, setCommunity] = useState('')
-  // A ping-only device can still send traps, checked against a community or an SNMPv3 user.
-  const [trapAuth, setTrapAuth] = useState<'' | 'community' | 'v3'>('')
   const [username, setUsername] = useState('')
   const [authProto, setAuthProto] = useState('SHA256')
   const [authPass, setAuthPass] = useState('')
@@ -67,9 +69,11 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
         force,
         collector_site: site,
         parent_id: existing ? parent || null : undefined,
-        snmp: !replaceCreds ? undefined : version === 'none'
-          ? trapAuth === 'community' ? { version, community } : trapAuth === 'v3' ? { version, ...v3 } : { version }
-          : version !== '3' ? { version, community } : { version, ...v3 },
+        // A device that only sends traps is pinged, and its traps are checked against these.
+        snmp: !replaceCreds ? undefined
+          : mode === 'ping' ? { version }
+          : mode === 'traps' ? (trapVersion === '3' ? { version, ...v3 } : { version, community })
+          : snmpVersion === '3' ? { version, ...v3 } : { version, community },
       }
       return existing ? api.patch<Device>(`/devices/${existing.id}`, body) : api.post<Device>('/devices', body)
     },
@@ -129,30 +133,38 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
         )}
         {replaceCreds && (
           <>
-            <label className="field">Monitor with
-              <select className="input" value={version} onChange={e => setVersion(e.target.value as '1' | '2c' | '3' | 'none')}>
-                <option value="2c">SNMP v2c</option>
-                <option value="1">SNMP v1</option>
-                <option value="3">SNMP v3</option>
-                <option value="none">Ping only, for equipment without SNMP</option>
-              </select>
-            </label>
-            {version === 'none' ? (
+            <fieldset className="field monitor-mode">
+              <legend>Monitor with</legend>
+              <div className="segmented" role="radiogroup" aria-label="Monitor with">
+                {([['snmp', 'SNMP'], ['traps', 'SNMP traps'], ['ping', 'Ping only']] as const).map(([value, label]) => (
+                  <label key={value} className={mode === value ? 'on' : ''}><input type="radio" name="monitor-mode" value={value} checked={mode === value} onChange={() => setMode(value)} />{label}</label>
+                ))}
+              </div>
+              <span className="hint">{mode === 'snmp' ? 'Polled for ports, traffic, health and everything else it reports.' : mode === 'traps' ? 'For equipment that only sends alerts, such as storage arrays. It\'s pinged for up or down, and the traps it sends are kept.' : 'Up or down, availability and latency, for equipment without SNMP.'}</span>
+            </fieldset>
+            {mode === 'snmp' && (
               <>
-                <p className="dim" style={{ margin: 0 }}>You'll get up or down, availability and latency, but no ports or health data.</p>
-                <label className="field">Accept SNMP traps from it <span className="hint">For equipment that only sends traps, such as storage arrays. Use what the device's trap destination is set to send with.</span>
-                  <select className="input" value={trapAuth} onChange={e => setTrapAuth(e.target.value as '' | 'community' | 'v3')}>
-                    <option value="">No</option>
-                    <option value="community">Yes, SNMP v1 or v2c with a community</option>
-                    <option value="v3">Yes, SNMP v3 with a user</option>
+                <label className="field">SNMP version
+                  <select className="input" value={snmpVersion} onChange={e => setSnmpVersion(e.target.value as '1' | '2c' | '3')}>
+                    <option value="2c">v2c</option>
+                    <option value="1">v1</option>
+                    <option value="3">v3</option>
                   </select>
                 </label>
-                {trapAuth === 'community' && <label className="field">Trap community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>}
-                {trapAuth === 'v3' && v3Fields}
+                {snmpVersion === '3' ? v3Fields : <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>}
               </>
-            ) : version !== '3' ? (
-              <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>
-            ) : v3Fields}
+            )}
+            {mode === 'traps' && (
+              <>
+                <label className="field">Traps are sent with <span className="hint">Use what the device's trap destination is set to.</span>
+                  <select className="input" value={trapVersion} onChange={e => setTrapVersion(e.target.value as '2c' | '3')}>
+                    <option value="2c">SNMP v1 or v2c, with a community</option>
+                    <option value="3">SNMP v3, with a user</option>
+                  </select>
+                </label>
+                {trapVersion === '3' ? v3Fields : <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>}
+              </>
+            )}
           </>
         )}
       {children}
