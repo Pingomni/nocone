@@ -1,0 +1,145 @@
+# Written from Dell's published DATA-DOMAIN-MIB. Not yet checked against real hardware.
+id: datadomain
+name: Dell PowerProtect Data Domain
+vendor: Dell
+type: storage
+extends: generic
+provenance: [DATA-DOMAIN-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.19746]
+entities:
+  - id: dd-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.19746.1.5.1.1.1 # systemStatsTable
+    name: CPU
+    value: 2
+    unit: "%"
+    interval: 60
+  - id: dd-filesystem
+    kind: storage
+    table: 1.3.6.1.4.1.19746.1.3.2.1.1 # fileSystemSpaceTable
+    name: "{3|index}"
+    value: 7
+    unit: "%"
+    interval: 300
+    attrs:
+      size_gib: {col: 4}
+      used_gib: {col: 5}
+      available_gib: {col: 6}
+      cleanable_gib: {col: 8}
+      tier: {col: 9}
+  - id: dd-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.19746.1.1.2.1.1.1 # temperatureSensorTable
+    name: "{4|index}"
+    value: 5
+    unit: "°C"
+    interval: 60
+    state: 6
+    states:
+      "0": {text: Failed, level: critical}
+      "1": {text: OK, level: ok}
+      "3": {text: Overheating, level: warning}
+      "4": {text: Overheating, level: critical}
+    exclude:
+      6: ["2"] # not found
+  - id: dd-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.19746.1.1.3.1.1.1 # fanPropertiesTable
+    name: "{4|index}"
+    interval: 60
+    state: 6
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Failed, level: critical}
+    exclude:
+      6: ["0"] # not found
+    attrs:
+      level: {col: 5, format: map, map: {"1": Low, "2": Medium, "3": High}}
+  - id: dd-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.19746.1.1.1.1.1.1 # powerModuleTable
+    name: "{3|index}"
+    interval: 60
+    state: 4
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Faulty, level: critical}
+      "4": {text: No AC power, level: critical}
+      "99": {text: Unknown, level: warning}
+    exclude:
+      4: ["0"] # absent
+  - id: dd-nvram-battery
+    kind: power
+    table: 1.3.6.1.4.1.19746.1.2.3.1.1 # nvramBatteryTable
+    name: "NVRAM battery {index}"
+    value: 4
+    unit: "%"
+    interval: 300
+    state: 3
+    states:
+      "0": {text: OK, level: ok}
+      "1": {text: Disabled, level: warning}
+      "2": {text: Discharged, level: critical}
+      "3": {text: Disabled, level: warning}
+  - id: dd-disk
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.19746.1.6.1.1.1 # diskPropertiesTable
+    name: "Disk {index}"
+    interval: 300
+    state: 8
+    states: &disk
+      "1": {text: In use, level: ok}
+      "2": {text: Unknown, level: warning}
+      "4": {text: Failed, level: critical}
+      "5": {text: Spare, level: ok}
+      "6": {text: Available, level: ok}
+      "8": {text: Rebuilding, level: warning}
+      "9": {text: Copying, level: warning}
+      "10": {text: System, level: ok}
+    exclude:
+      8: ["3"] # absent
+    attrs:
+      model: {col: 4}
+      firmware: {col: 5}
+      serial: {col: 6}
+      capacity: {col: 7}
+      pack: {col: 9}
+  - id: dd-disk-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.19746.1.6.3.1.1 # diskReliabilityTable
+    name: "Disk {index}"
+    value: 4
+    unit: "°C"
+    interval: 300
+    exclude:
+      14: ["3"]
+      4: ["0"]
+    attrs:
+      reallocated_sectors: {col: 13}
+      read_failures: {col: 6}
+      write_failures: {col: 7}
+  - id: dd-replication
+    kind: status
+    subtype: replication
+    table: 1.3.6.1.4.1.19746.1.8.1.1.1 # replicationInfoTable
+    name: "{7} to {8}"
+    interval: 300
+    state: 4
+    states:
+      "1": {text: Connected, level: ok}
+      "2": {text: Disconnected, level: critical}
+      "3": {text: Migrating, level: warning}
+      "4": {text: Suspended, level: warning}
+      "5": {text: Never connected, level: critical}
+      "6": {text: Idle, level: ok}
+    attrs:
+      state: {col: 3, format: map, map: {"1": Initialising, "2": Normal, "3": Recovering, "4": Uninitialised}}
+      bytes_remaining: {col: 11}
+      synced_as_of: {col: 14}

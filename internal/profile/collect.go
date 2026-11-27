@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,6 +205,14 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 		v := numeric(value)*orOne(s.Scale) + s.Offset
 		e.Value = &v
 		e.Counter = s.Rate
+		if oid, hasTotal := s.Scalar["total"]; hasTotal {
+			total := numeric(res[oid]) * orOne(s.Scale)
+			if total <= 0 {
+				return nil, nil // nothing to measure against, as on a model without a disk
+			}
+			v = v / total * 100
+			e.Attrs["total"] = strconv.FormatFloat(total, 'f', 0, 64)
+		}
 	}
 	if hasState && state.Exists() {
 		applyState(&e, s, state)
@@ -234,6 +243,11 @@ func allowed(s Spec, cell func(int) snmp.Var) bool {
 			if matches(pattern, rawText(cell(col))) {
 				return false
 			}
+		}
+	}
+	for col, patterns := range s.RequireMatch {
+		if !slices.ContainsFunc(patterns, func(p string) bool { return matches(p, rawText(cell(col))) }) {
+			return false
 		}
 	}
 	return true

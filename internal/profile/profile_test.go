@@ -629,3 +629,64 @@ func TestReadyNASTemperatureAndStates(t *testing.T) {
 		t.Fatalf("got %+v", states)
 	}
 }
+
+// FortiGate names its hardware sensors but gives no type, so each reading is sorted by its name.
+func TestFortiGateSensorsAreSortedByName(t *testing.T) {
+	const table = "1.3.6.1.4.1.12356.101.4.3.2.1"
+	var vars []snmp.Var
+	for i, row := range [][3]string{{"CPU ON-DIE Temp", "52", "0"}, {"FAN1", "4650", "0"}, {"+12V", "12.1", "0"}, {"VCC 1.05V", "1.04", "1"}, {"PS1 Status", "0", "1"}, {"TD1", "38", "0"}} {
+		n := strconv.Itoa(i + 1)
+		vars = append(vars, strVar(table+".2."+n, row[0]), strVar(table+".3."+n, row[1]), intVar(table+".4."+n, map[string]int{"0": 0, "1": 1}[row[2]]))
+	}
+	w := fakeWalker{tables: map[string][]snmp.Var{table: vars}}
+	for id, want := range map[string][]string{
+		"fortigate-temperature":  {"CPU ON-DIE Temp ok", "TD1 ok"},
+		"fortigate-fan":          {"FAN1 ok"},
+		"fortigate-voltage":      {"+12V ok", "VCC 1.05V critical"},
+		"fortigate-power-supply": {"PS1 Status critical"},
+	} {
+		got, err := Run(w, specOf(t, "fortinet", id), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range got {
+			names = append(names, e.Name+" "+e.State)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("%s: got %v, want %v", id, names, want)
+		}
+	}
+}
+
+// A single value can be shown as a share of another, and a model with nothing to measure against
+// gives nothing rather than a division by zero.
+func TestScalarAgainstTotal(t *testing.T) {
+	spec := specOf(t, "fortinet", "fortigate-disk")
+	got, err := Run(fakeWalker{gets: map[string]snmp.Var{
+		"1.3.6.1.4.1.12356.101.4.1.6.0": intVar("1.3.6.1.4.1.12356.101.4.1.6.0", 25),
+		"1.3.6.1.4.1.12356.101.4.1.7.0": intVar("1.3.6.1.4.1.12356.101.4.1.7.0", 100),
+	}}, spec, nil)
+	if err != nil || len(got) != 1 || *got[0].Value != 25 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	got, err = Run(fakeWalker{gets: map[string]snmp.Var{
+		"1.3.6.1.4.1.12356.101.4.1.6.0": intVar("1.3.6.1.4.1.12356.101.4.1.6.0", 0),
+		"1.3.6.1.4.1.12356.101.4.1.7.0": intVar("1.3.6.1.4.1.12356.101.4.1.7.0", 0),
+	}}, spec, nil)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("a model without a disk gave %+v, %v", got, err)
+	}
+	if p := lib(t).Identify("1.3.6.1.4.1.19746.3.1.42", ""); p.ID != "datadomain" {
+		t.Fatalf("a Data Domain matched %s", p.ID)
+	}
+}
+
+func lib(t *testing.T) *Library {
+	t.Helper()
+	l, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}

@@ -158,6 +158,7 @@ export const PROFILE_LOGOS: Record<string, string> = {
   "cisco-fmc": "cisco",
   "cisco-nxos": "cisco",
   "citrix-adc": "citrix",
+  "datadomain": "dell",
   "dell": "dell",
   "f5": "f5",
   "fortinet": "fortinet",

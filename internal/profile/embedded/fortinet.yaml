@@ -4,7 +4,7 @@ name: Fortinet FortiOS
 vendor: Fortinet
 type: firewall
 extends: generic
-provenance: [FORTINET-FORTIGATE-MIB]
+provenance: [FORTINET-FORTIGATE-MIB, FORTINET-CORE-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.12356]
 entities:
@@ -40,3 +40,133 @@ entities:
       in_bytes: {col: 18}
       out_bytes: {col: 19}
       vdom: {col: 21}
+  - id: fortigate-disk
+    kind: storage
+    name: Disk
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.12356.101.4.1.6.0 # fgSysDiskUsage, MB
+      total: 1.3.6.1.4.1.12356.101.4.1.7.0 # fgSysDiskCapacity, MB; 0 on models without a disk
+  - id: fortigate-session-rate
+    kind: sessions
+    name: New sessions per second
+    unit: "/s"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.12356.101.4.1.11.0} # fgSysSesRate1
+  # fgHwSensorTable lists every sensor in one table, named but without a type or unit, so each
+  # spec picks its own by name. A sensor past its alarm threshold says so in column 4.
+  - id: fortigate-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.12356.101.4.3.2.1
+    name: "{2}"
+    value: 3
+    unit: "°C"
+    interval: 60
+    state: 4
+    states: &alarm
+      "0": {text: Normal, level: ok}
+      "1": {text: Alarm, level: critical}
+    require_match:
+      2: ["(?i)temp", "(?i)^(DTS|TD|TS|TR)\\s*\\d", "(?i)ON-DIE"]
+  - id: fortigate-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.12356.101.4.3.2.1
+    name: "{2}"
+    value: 3
+    unit: rpm
+    interval: 60
+    state: 4
+    states: *alarm
+    require_match:
+      2: ["(?i)fan"]
+    exclude_match:
+      2: ["(?i)temp", "(?i)status"]
+  - id: fortigate-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.12356.101.4.3.2.1
+    name: "{2}"
+    value: 3
+    unit: V
+    interval: 60
+    state: 4
+    states: *alarm
+    require_match:
+      2: ["(?i)^\\+?\\d+(\\.\\d+)?V\\b", "(?i)\\bV(CC|DD|BAT|TT|IN|CORE)", "(?i)volt", "\\d(\\.\\d+)?V$"]
+    exclude_match:
+      2: ["(?i)temp", "(?i)fan"]
+  - id: fortigate-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.12356.101.4.3.2.1
+    name: "{2}"
+    interval: 60
+    state: 4
+    states: *alarm
+    require_match:
+      2: ["(?i)^PS\\s*\\d.*(status|alarm)", "(?i)power supply"]
+  - id: fortigate-ha-mode
+    kind: status
+    subtype: ha
+    name: HA mode
+    interval: 300
+    scalar: {state: 1.3.6.1.4.1.12356.101.13.1.1.0} # fgHaSystemMode
+    states:
+      "1": {text: Standalone, level: ok}
+      "2": {text: Active-active, level: ok}
+      "3": {text: Active-passive, level: ok}
+  - id: fortigate-ha-member
+    kind: status
+    subtype: ha member
+    table: 1.3.6.1.4.1.12356.101.13.2.1.1 # fgHaStatsTable
+    name: "{11|2}"
+    interval: 60
+    state: 12
+    states:
+      "0": {text: Not synchronised, level: warning}
+      "1": {text: Synchronised, level: ok}
+    attrs:
+      serial: {col: 2}
+      cpu_percent: {col: 3}
+      memory_percent: {col: 4}
+      sessions: {col: 6}
+  - id: fortigate-sdwan-health
+    kind: sla
+    table: 1.3.6.1.4.1.12356.101.4.9.2.1 # fgVWLHealthCheckLinkTable
+    name: "{2} via {14}"
+    value: 5
+    unit: ms
+    interval: 60
+    state: 4
+    states: &alive
+      "0": {text: Alive, level: ok}
+      "1": {text: Dead, level: critical}
+    attrs:
+      jitter_ms: {col: 6}
+      packet_loss: {col: 9}
+      vdom: {col: 10}
+  - id: fortigate-link-monitor
+    kind: sla
+    table: 1.3.6.1.4.1.12356.101.4.8.2.1 # fgLinkMonitorTable
+    name: "{2}"
+    value: 4
+    unit: ms
+    interval: 60
+    state: 3
+    states: *alive
+    attrs:
+      jitter_ms: {col: 5}
+      packet_loss: {col: 8}
+      server: {col: 14}
+  - id: fortigate-ssl-vpn-users
+    kind: sessions
+    table: 1.3.6.1.4.1.12356.101.12.2.3.1 # fgVpnSslStatsTable, one row per VDOM
+    name: "SSL-VPN users {index}"
+    value: 2
+    unit: users
+    interval: 60
+    require:
+      1: ["2"] # SSL-VPN enabled in this VDOM

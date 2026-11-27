@@ -51,7 +51,8 @@ type Spec struct {
 	Table    string `yaml:"table"`    // the OID to walk; rows are <table>.<column>.<index>
 	Interval int    `yaml:"interval"` // seconds between collections; 0 means every 5 minutes
 
-	// Scalar reads a single row from these OIDs rather than walking a table.
+	// Scalar reads a single row from these OIDs rather than walking a table: "value", "state", and
+	// "total", which shows the value as a percentage of it.
 	Scalar map[string]string `yaml:"scalar"`
 	// Extend reads the lines a Net-SNMP "extend" command of this name printed. Only the
 	// nocone-service-states format is understood, giving systemd services.
@@ -77,6 +78,9 @@ type Spec struct {
 	Exclude     map[int][]string    `yaml:"exclude"`      // skip rows where a column holds one of these
 	// ExcludeMatch skips rows where a column matches one of these regular expressions.
 	ExcludeMatch map[int][]string `yaml:"exclude_match"`
+	// RequireMatch keeps only rows where a column matches one of these regular expressions, for
+	// tables that mix kinds of reading and only name them.
+	RequireMatch map[int][]string `yaml:"require_match"`
 	Join         []Join           `yaml:"join"` // pull columns from a table sharing the index
 	// NameAttr names each row after one of its attributes, for columns needing a format.
 	NameAttr string `yaml:"name_attr"`
@@ -367,6 +371,13 @@ func (l *Library) Lint() []error {
 				for _, pattern := range patterns {
 					if _, err := regexp.Compile(pattern); err != nil {
 						report("%s: exclude_match %q: %v", where, pattern, err)
+					}
+				}
+			}
+			for _, patterns := range s.RequireMatch {
+				for _, pattern := range patterns {
+					if _, err := regexp.Compile(pattern); err != nil {
+						report("%s: require_match %q: %v", where, pattern, err)
 					}
 				}
 			}
