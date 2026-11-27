@@ -273,6 +273,23 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
               <MiniGraph title="Latency" data={latency.data} fmt={ms} src={`${base}/metrics?kind=latency`} />
               {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} src={`${base}/metrics?kind=ping_loss`} />}
             </div>
+            {/* The logs stay in the main column, so the side column's details sit beside them. */}
+              <section className="panel">
+                <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
+                <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
+              </section>
+              {!!syslog.data?.items.length && (
+                <section className="panel">
+                  <h2 className="panel-title">Syslog<button type="button" className="btn small" onClick={() => openTab('logs', 'syslog')}>All</button></h2>
+                  <ul className="overview-syslog">
+                    {syslog.data.items.map(line => <li key={line.id} title={line.message}><time className="dim nw" title={new Date(line.at).toLocaleString()}>{ago(line.at)}</time> {line.app && <b>{line.app}</b>} {line.message}</li>)}
+                  </ul>
+                </section>
+              )}
+              <section className="panel">
+                <h2 className="panel-title">Events<button type="button" className="btn small" onClick={() => openTab('logs')}>All events</button></h2>
+                <EventLog events={events.data ?? []} limit={12} />
+              </section>
           </div>
           <div className="device-side">
             {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
@@ -280,26 +297,6 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             <DeviceFields deviceId={id} values={d.custom ?? {}} canWrite={canWrite} isAdmin={isAdmin} />
             <DeviceNotes deviceId={id} canWrite={canWrite} />
           </div>
-        </div>
-        {/* The logs get the page's whole width: their lines are long, and a busy device has many.
-            In the middle column they ran far below the columns beside it. */}
-        <div className="device-logs">
-          <section className="panel wide">
-            <h2 className="panel-title">Alert log<button type="button" className="btn small" onClick={() => openTab('alerts')}>All alerts</button></h2>
-            <AlertLog active={openAlerts} resolved={resolved.data ?? []} limit={8} />
-          </section>
-          {!!syslog.data?.items.length && (
-            <section className="panel">
-              <h2 className="panel-title">Syslog<button type="button" className="btn small" onClick={() => openTab('logs', 'syslog')}>All</button></h2>
-              <ul className="overview-syslog">
-                {syslog.data.items.map(line => <li key={line.id} title={line.message}><time className="dim nw" title={new Date(line.at).toLocaleString()}>{ago(line.at)}</time> {line.app && <b>{line.app}</b>} {line.message}</li>)}
-              </ul>
-            </section>
-          )}
-          <section className="panel">
-            <h2 className="panel-title">Events<button type="button" className="btn small" onClick={() => openTab('logs')}>All events</button></h2>
-            <EventLog events={events.data ?? []} limit={12} />
-          </section>
         </div>
         </>
       )}
