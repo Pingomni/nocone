@@ -37,6 +37,7 @@ entities:
     name: "{3}"
     value: 6
     percent: 5
+    unit_col: 4 # sizes are counted in blocks of hrStorageAllocationUnits bytes
     unit: "%"
     interval: 60
     require:
@@ -51,6 +52,7 @@ entities:
     name: "{3}"
     value: 6
     percent: 5
+    unit_col: 4 # sizes are counted in blocks of hrStorageAllocationUnits bytes
     unit: "%"
     require:
       2: ["1.3.6.1.2.1.25.2.1.4", "1.3.6.1.2.1.25.2.1.10"]

@@ -260,14 +260,17 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             <Facts d={d} />
             <DeviceFields deviceId={id} values={d.custom ?? {}} canWrite={canWrite} isAdmin={isAdmin} />
             <DeviceNotes deviceId={id} canWrite={canWrite} />
-            {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
-            {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}
-            <MiniGraph title="Latency" data={latency.data} fmt={ms} src={`${base}/metrics?kind=latency`} />
-            {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} src={`${base}/metrics?kind=ping_loss`} />}
           </div>
           <div className="device-col">
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
             {portList.length > 0 && <PortsPanel deviceId={id} ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
+            {/* Beside the ports rather than under the device's facts, so the columns end near each other. */}
+            <div className="device-graphs">
+              {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
+              {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}
+              <MiniGraph title="Latency" data={latency.data} fmt={ms} src={`${base}/metrics?kind=latency`} />
+              {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} src={`${base}/metrics?kind=ping_loss`} />}
+            </div>
           </div>
           <div className="device-col">
             {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}

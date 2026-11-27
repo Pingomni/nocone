@@ -310,8 +310,10 @@ select.btn{appearance:auto}
 .device-tabs button[aria-current]{color:var(--ink);font-weight:580;border-color:var(--accent)}
 .device-layout{display:grid;grid-template-columns:minmax(290px,340px) minmax(0,1fr) minmax(300px,370px);gap:14px;align-items:start}
 .device-col{display:flex;flex-direction:column;gap:14px;min-width:0}
-.device-logs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;align-items:start;margin-top:14px}
-.device-logs>.wide{grid-column:1 / -1}
+.device-graphs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px;align-items:start}
+.device-logs{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-top:14px}
+.device-logs>*{flex:1 1 420px;min-width:0}
+.device-logs>.wide{flex-basis:100%}
 .panel{padding:14px 16px;background:var(--surface);border:1px solid var(--ring);border-radius:12px;min-width:0}
 .panel-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;font-size:14px;font-weight:620}
 .panel-title .sev{font-size:12px;font-weight:500}

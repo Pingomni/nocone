@@ -154,14 +154,35 @@ function PortSensors({ deviceId, sensors, ports, graphs, sparks, onOpenHealth }:
   )
 }
 
-function UseRow({ deviceId, entity }: { deviceId: string; entity: Entity }) {
+const STORAGE_ROWS = 5
+const SMALL_DISK = 64 * 1024 * 1024
+
+/** The storage worth showing at a glance: mounts of the same disk merged into one row, small system
+ * file systems left out unless they're filling up, and the fullest few first. */
+function storageSummary(storage: Entity[]): { shown: { entity: Entity; also: string[] }[]; total: number } {
+  const disks = new Map<string, { entity: Entity; also: string[] }>()
+  for (const e of storage) {
+    const size = Number(e.attrs?.total) || 0
+    // Bind mounts of one file system report the same size and use, so they're one disk.
+    const key = size > 0 ? `${size}|${(e.value ?? 0).toFixed(2)}` : e.id
+    const disk = disks.get(key)
+    if (!disk) disks.set(key, { entity: e, also: [] })
+    else if (e.name.length < disk.entity.name.length) { disk.also.push(disk.entity.name); disk.entity = e } else disk.also.push(e.name)
+  }
+  const all = [...disks.values()]
+  const worth = all.filter(({ entity }) => (entity.value ?? 0) >= 75 || !(Number(entity.attrs?.total) > 0 && Number(entity.attrs?.total) < SMALL_DISK))
+  const shown = (worth.length ? worth : all).sort((a, b) => (b.entity.value ?? 0) - (a.entity.value ?? 0)).slice(0, STORAGE_ROWS)
+  return { shown, total: storage.length }
+}
+
+function UseRow({ deviceId, entity, also = [] }: { deviceId: string; entity: Entity; also?: string[] }) {
   const graph = useGraph(deviceId, entity.id, true)
   const percent = Math.max(0, Math.min(100, entity.value ?? 0))
   const tone = percent >= 90 ? 'critical' : percent >= 75 ? 'warning' : 'good'
   const total = Number(entity.attrs?.total)
   return (
     <Link className="health-use" to={readingHistoryPath(deviceId, entity)} title={`${entity.name}: open its history`}>
-      <span className="health-use-head"><span className="health-name">{entity.name}</span><span className="health-figure">{format(percent, '%')}{total > 0 && <small> of {sizeOf(total)}</small>}</span></span>
+      <span className="health-use-head"><span className="health-name" title={also.length ? `Also mounted at ${also.join(', ')}` : undefined}>{entity.name}{also.length > 0 && <small className="dim"> +{also.length}</small>}</span><span className="health-figure">{format(percent, '%')}{total > 0 && <small> of {sizeOf(total)}</small>}</span></span>
       <span className="health-use-body">
         <span className="use-bar" role="img" aria-label={`${Math.round(percent)}% used`}><i className={tone} style={{ width: `${percent}%` }} /></span>
         <Sparkline data={graph.data} label={`${entity.name}, last 24 hours`} />
@@ -217,7 +238,15 @@ export function HealthPanel({ deviceId, entities, ports = [], cpu, onOpenHealth 
         </div>
       )}
       {memory.length > 0 && <div className="health-group"><h3>Memory</h3>{memory.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} />)}</div>}
-      {storage.length > 0 && <div className="health-group"><h3>Storage</h3>{storage.map(e => <UseRow key={e.id} deviceId={deviceId} entity={e} />)}</div>}
+      {storage.length > 0 && (() => {
+        const { shown, total } = storageSummary(storage)
+        return (
+          <div className="health-group">
+            <h3>Storage <span className="dim">{total}</span>{shown.length < total && <button type="button" className="health-toggle" onClick={onOpenHealth}>All {total}</button>}</h3>
+            {shown.map(({ entity, also }) => <UseRow key={entity.id} deviceId={deviceId} entity={entity} also={also} />)}
+          </div>
+        )
+      })()}
       {others.length > 0 && <div className="health-group"><h3>Status</h3>{others.map(e => <Row key={e.id} deviceId={deviceId} entity={e} graph={undefined} spark={false} onOpen={onOpenHealth} />)}</div>}
       {onPorts.length > 0 && <PortSensors deviceId={deviceId} sensors={onPorts} ports={ports} graphs={graphs} sparks={sparks} onOpenHealth={onOpenHealth} />}
       {groups.map(({ label: name, items }) => (
