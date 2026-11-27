@@ -292,8 +292,8 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
               </section>
           </div>
           <div className="device-side">
-            {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
             <Facts d={d} />
+            {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
             <DeviceFields deviceId={id} values={d.custom ?? {}} canWrite={canWrite} isAdmin={isAdmin} />
             <DeviceNotes deviceId={id} canWrite={canWrite} />
           </div>
