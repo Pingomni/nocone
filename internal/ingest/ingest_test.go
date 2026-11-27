@@ -756,3 +756,34 @@ func TestPruneSyslogFollowsEachTenant(t *testing.T) {
 		t.Fatalf("5 days kept %d", got)
 	}
 }
+
+// Equipment that only sends traps, such as a storage array, is added as ping only with a trap
+// community, and its traps are accepted with that community alone.
+func TestPingOnlyDeviceWithATrapCommunity(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := device.NewStore(f.pool, f.box).Add(ctx, f.user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: snmp.VersionNone, Community: "array-traps"}}); err != nil {
+		t.Fatal(err)
+	}
+	traps := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	packet := func(community string) *gosnmp.SnmpPacket {
+		return &gosnmp.SnmpPacket{Version: gosnmp.Version2c, Community: community, Variables: []gosnmp.SnmpPDU{
+			{Name: "." + snmpTrapOID, Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.4.1.2.6.190.1"},
+		}}
+	}
+	for _, community := range []string{"wrong", "array-traps"} {
+		if err := traps.Handle(ctx, packet(community), "127.0.0.1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ListTraps(ctx, f.pool, f.user.TenantID, 10)
+	if err != nil || len(got) != 1 || got[0].TrapOID != "1.3.6.1.4.1.2.6.190.1" {
+		t.Fatalf("traps %+v %v", got, err)
+	}
+	if TrapName(got[0].TrapOID) != "tsveETrap" {
+		t.Fatalf("named %q", TrapName(got[0].TrapOID))
+	}
+}

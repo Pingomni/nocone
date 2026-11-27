@@ -690,3 +690,21 @@ func lib(t *testing.T) *Library {
 	}
 	return l
 }
+
+// A tape library is found by its library MIB answering, whichever maker's ID it reports.
+func TestTapeLibraryRefinesDellAndUnknown(t *testing.T) {
+	l := lib(t)
+	answers := func(oid string) bool { return oid == "1.3.6.1.4.1.14851.3.1.3.1.0" }
+	for _, oid := range []string{"1.3.6.1.4.1.674.10893.2.102", "1.3.6.1.4.1.99999.1", "1.3.6.1.4.1.8072.3.2.10"} {
+		p := l.Identify(oid, "")
+		if !l.HasRefinements(p) {
+			t.Fatalf("%s (%s) can't be refined", oid, p.ID)
+		}
+		if got := l.Refine(p, "", answers).ID; got != "tape-library" {
+			t.Errorf("%s: got %s", oid, got)
+		}
+	}
+	if got := l.Refine(l.Identify("1.3.6.1.4.1.674.10893.2.102", ""), "", nil).ID; got != "dell" {
+		t.Errorf("a Dell switch became %s", got)
+	}
+}

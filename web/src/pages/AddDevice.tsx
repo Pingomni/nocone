@@ -42,7 +42,7 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
         force,
         collector_site: site,
         parent_id: existing ? parent || null : undefined,
-        snmp: !replaceCreds ? undefined : version === 'none' ? { version } : version !== '3'
+        snmp: !replaceCreds ? undefined : version === 'none' ? (community ? { version, community } : { version }) : version !== '3'
           ? { version, community }
           : { version, username, auth_proto: authProto, auth_pass: authPass, priv_proto: privProto, priv_pass: privProto ? privPass : '' },
       }
@@ -113,7 +113,12 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
               </select>
             </label>
             {version === 'none' ? (
-              <p className="dim" style={{ margin: 0 }}>You'll get up or down, availability and latency, but no ports or health data.</p>
+              <>
+                <p className="dim" style={{ margin: 0 }}>You'll get up or down, availability and latency, but no ports or health data.</p>
+                <label className="field">Trap community <span className="hint">Optional. For equipment that only sends SNMP traps, such as storage arrays: traps are accepted when they carry this community.</span>
+                  <input className="input" type="password" autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} />
+                </label>
+              </>
             ) : version !== '3' ? (
               <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>
             ) : (

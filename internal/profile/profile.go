@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,14 @@ type Match struct {
 	// Probe narrows down the profile this one extends too: it applies when this OID answers, as
 	// a vendor's own MIB does on a NAS that otherwise reports itself as plain Linux.
 	Probe string `yaml:"probe"`
+	// Refines lists more profiles this one can narrow down besides the one it extends, for
+	// equipment such as tape libraries sold under several makers' IDs.
+	Refines []string `yaml:"refines"`
+}
+
+// refines says whether child can narrow down p.
+func (child *Profile) refines(p *Profile) bool {
+	return child.Extends == p.ID || slices.Contains(child.Match.Refines, p.ID)
 }
 
 // Spec collects one kind of entity from one SNMP table.
@@ -281,7 +290,7 @@ func (l *Library) Identify(sysObjectID, sysDescr string) *Profile {
 // the model is worth reading.
 func (l *Library) HasRefinements(p *Profile) bool {
 	for _, child := range l.All() {
-		if (child.chassis != nil || child.Match.Probe != "") && child.Extends == p.ID {
+		if (child.chassis != nil || child.Match.Probe != "") && child.refines(p) {
 			return true
 		}
 	}
@@ -292,7 +301,7 @@ func (l *Library) HasRefinements(p *Profile) bool {
 // answers, or p itself. answers is only asked about probes.
 func (l *Library) Refine(p *Profile, chassisModel string, answers func(oid string) bool) *Profile {
 	for _, child := range l.All() {
-		if child.Extends != p.ID {
+		if child == p || !child.refines(p) {
 			continue
 		}
 		if child.chassis != nil && chassisModel != "" && child.chassis.MatchString(chassisModel) {
@@ -309,7 +318,7 @@ func (l *Library) Refine(p *Profile, chassisModel string, answers func(oid strin
 func (l *Library) Probes(p *Profile) []string {
 	var out []string
 	for _, child := range l.All() {
-		if child.Extends == p.ID && child.Match.Probe != "" {
+		if child != p && child.refines(p) && child.Match.Probe != "" {
 			out = append(out, child.Match.Probe)
 		}
 	}

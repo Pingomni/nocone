@@ -244,9 +244,17 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	chosen := c.lib.Identify(data.SysObjectID, data.SysDescr)
 	if c.lib.HasRefinements(chosen) {
 		seen := c.identityOf(client, deviceID, c.lib.Probes(chosen))
+		identified := chosen
 		chosen = c.lib.Refine(chosen, seen.model, func(oid string) bool { return seen.answers[oid] })
+		if chosen.Vendor == "" {
+			// A profile for a kind of equipment rather than a maker keeps the maker the ID named.
+			result.Vendor = identified.Vendor
+		}
 	}
-	result.ProfileID, result.Vendor, result.Type = chosen.ID, chosen.Vendor, chosen.Type
+	result.ProfileID, result.Type = chosen.ID, chosen.Type
+	if chosen.Vendor != "" {
+		result.Vendor = chosen.Vendor
+	}
 	portNames := make(map[int]string, len(data.Ports))
 	for _, port := range data.Ports {
 		portNames[port.Index] = port.Name
