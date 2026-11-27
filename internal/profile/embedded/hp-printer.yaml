@@ -1,0 +1,11 @@
+# Identifies HP printers by HP's enterprise number.
+# HP's network printers report HP's JetDirect sub-tree; other HP equipment keeps the hp-aruba profile. Toner and other supplies, page counts,
+# the printer's current alerts and its covers come from the standard Printer-MIB, read by generic.
+id: hp-printer
+name: HP printer
+vendor: HP
+type: printer
+extends: generic
+provenance: ["HP enterprise number; the standard Printer-MIB (RFC 3805) provides the data"]
+match:
+  sys_object_id: [1.3.6.1.4.1.11.2.3.9]

@@ -293,19 +293,24 @@ func (l *Library) Identify(sysObjectID, sysDescr string) *Profile {
 // the model is worth reading.
 func (l *Library) HasRefinements(p *Profile) bool {
 	for _, child := range l.All() {
-		if (child.chassis != nil || child.Match.Probe != "") && child.refines(p) {
+		if (child.chassis != nil || child.Match.Probe != "" || child.descr != nil) && child.refines(p) {
 			return true
 		}
 	}
 	return false
 }
 
-// Refine returns the first child of p, by ID, whose chassis model matches or whose probe OID
-// answers, or p itself. answers is only asked about probes.
-func (l *Library) Refine(p *Profile, chassisModel string, answers func(oid string) bool) *Profile {
+// Refine returns the first child of p, by ID, whose system description, chassis model or probe OID
+// matches, or p itself. answers is only asked about probes.
+func (l *Library) Refine(p *Profile, sysDescr, chassisModel string, answers func(oid string) bool) *Profile {
 	for _, child := range l.All() {
 		if child == p || !child.refines(p) {
 			continue
+		}
+		// A child without vendor IDs of its own narrows its parent down by the system description,
+		// as Cisco's firewall software does under Cisco's IDs.
+		if child.descr != nil && len(child.Match.SysObjectID) == 0 && sysDescr != "" && child.descr.MatchString(sysDescr) {
+			return child
 		}
 		if child.chassis != nil && chassisModel != "" && child.chassis.MatchString(chassisModel) {
 			return child

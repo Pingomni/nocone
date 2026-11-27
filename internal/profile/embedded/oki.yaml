@@ -1,0 +1,10 @@
+# Identifies OKI printers by OKI's enterprise number. Toner and other supplies, page counts,
+# the printer's current alerts and its covers come from the standard Printer-MIB, read by generic.
+id: oki
+name: OKI printer
+vendor: OKI
+type: printer
+extends: generic
+provenance: ["OKI enterprise number; the standard Printer-MIB (RFC 3805) provides the data"]
+match:
+  sys_object_id: [1.3.6.1.4.1.2001]

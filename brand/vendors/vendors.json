@@ -3,13 +3,16 @@
   "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos", "cisco-fmc", "ciscosb"]},
   "citrix": {"title": "Citrix", "hex": "452170", "profiles": ["citrix-adc"]},
   "dell": {"title": "Dell", "hex": "007DB8", "profiles": ["dell", "datadomain", "isilon", "equallogic"], "guidelines": true},
+  "epson": {"title": "Epson", "hex": "003399", "profiles": ["epson"]},
   "ericsson": {"title": "Ericsson", "hex": "0082F0", "profiles": ["ericsson"], "guidelines": true},
   "f5": {"title": "F5", "hex": "E4002B", "profiles": ["f5"]},
   "fortinet": {"title": "Fortinet", "hex": "EE3124", "profiles": ["fortinet"]},
   "freebsd": {"title": "FreeBSD", "hex": "AB2B28", "profiles": ["freebsd"]},
+  "hp": {"title": "HP", "hex": "0096D6", "profiles": ["hp-printer"], "guidelines": true},
   "hpe": {"title": "Hewlett Packard Enterprise", "hex": "01A982", "profiles": ["hpe-ilo"], "guidelines": true},
   "huawei": {"title": "Huawei", "hex": "FF0000", "profiles": ["huawei"], "guidelines": true},
   "junipernetworks": {"title": "Juniper Networks", "hex": "84B135", "profiles": ["juniper"], "guidelines": true},
+  "kyocera": {"title": "Kyocera", "hex": "DF0522", "profiles": ["kyocera"]},
   "linux": {"title": "Linux", "hex": "FCC624", "profiles": ["linux"]},
   "mikrotik": {"title": "MikroTik", "hex": "293239", "profiles": ["mikrotik"]},
   "netapp": {"title": "NetApp", "hex": "0067C5", "profiles": ["netapp"], "guidelines": true},
@@ -22,7 +25,9 @@
   "sonicwall": {"title": "SonicWall", "hex": "FF791A", "profiles": ["sonicwall"]},
   "supermicro": {"title": "Supermicro", "hex": "151F6D", "profiles": ["supermicro"]},
   "synology": {"title": "Synology", "hex": "B5B5B6", "profiles": ["synology"], "guidelines": true},
+  "toshiba": {"title": "Toshiba", "hex": "FF0000", "profiles": ["toshiba-tec"]},
   "tplink": {"title": "TP-Link", "hex": "4ACBD6", "profiles": ["tplink"]},
   "ubiquiti": {"title": "Ubiquiti", "hex": "0559C9", "profiles": ["ubiquiti"]},
-  "vmware": {"title": "VMware", "hex": "607078", "profiles": ["vmware"]}
+  "vmware": {"title": "VMware", "hex": "607078", "profiles": ["vmware"]},
+  "zebratechnologies": {"title": "Zebra Technologies", "hex": "000000", "profiles": ["zebra"]}
 }

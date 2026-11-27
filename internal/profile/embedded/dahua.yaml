@@ -1,0 +1,40 @@
+# Written from Dahua's published DAHUA-SNMP-MIB. Not yet checked against real hardware. Dahua
+# cameras and recorders run Linux, so one that reports Net-SNMP's ID is found by its own MIB answering.
+id: dahua
+name: Dahua camera or recorder
+vendor: Dahua
+type: camera
+extends: linux
+provenance: [DAHUA-SNMP-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.1004849]
+  probe: 1.3.6.1.4.1.1004849.2.1.1.1.0 # softwareRevision
+entities:
+  - id: dahua-status
+    kind: status
+    subtype: camera
+    name: Device
+    interval: 120
+    scalar:
+      state: 1.3.6.1.4.1.1004849.2.1.2.8.0 # deviceStatus
+      model: 1.3.6.1.4.1.1004849.2.1.2.6.0 # deviceType
+      serial: 1.3.6.1.4.1.1004849.2.1.2.4.0 # serialNumber
+      software: 1.3.6.1.4.1.1004849.2.1.1.1.0 # softwareRevision
+      video_channels: 1.3.6.1.4.1.1004849.2.1.2.1.0 # videoChannel
+    states:
+      "0": {text: Bad, level: critical}
+      "1": {text: Good, level: ok}
+  - id: dahua-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.1004849.2.1.3.0} # cpuUsage
+  # The disk state is text whose values the MIB doesn't list, so it's shown as reported.
+  - id: dahua-disk
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.1004849.2.4.1.1 # physicalVolumeInfoTable
+    name: "{4|index}"
+    interval: 300
+    state: 5 # physicalVolumeStatus

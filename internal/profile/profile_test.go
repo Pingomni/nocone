@@ -574,12 +574,16 @@ func TestChassisModelRefinesLinux(t *testing.T) {
 		t.Fatalf("got %s", linux.ID)
 	}
 	for model, want := range map[string]string{"FS-VMW-SW-K9": "cisco-fmc", "FMC1600-K9": "cisco-fmc", "FS-KVM-SW-K9": "cisco-fmc", "": "linux", "PowerEdge R640": "linux"} {
-		if got := lib.Refine(linux, model, nil).ID; got != want {
+		if got := lib.Refine(linux, "", model, nil).ID; got != want {
 			t.Errorf("%q: got %s, want %s", model, got, want)
 		}
 	}
-	if lib.HasRefinements(lib.Identify("1.3.6.1.4.1.9.1.1", "")) {
-		t.Error("cisco has no refinements")
+	cisco := lib.Identify("1.3.6.1.4.1.9.1.2663", "Cisco Firepower Threat Defense, Version 7.4.1")
+	if got := lib.Refine(cisco, "Cisco Firepower Threat Defense, Version 7.4.1", "", nil).ID; got != "cisco-ftd" {
+		t.Errorf("an FTD became %s", got)
+	}
+	if got := lib.Refine(cisco, "Cisco IOS Software, C2960X Software", "", nil).ID; got != "cisco" {
+		t.Errorf("a Catalyst became %s", got)
 	}
 }
 
@@ -600,7 +604,7 @@ func TestProbeRefinesLinux(t *testing.T) {
 		"netgear-readynas": {"1.3.6.1.4.1.4526.22.1.0"},
 		"linux":            nil,
 	} {
-		if got := lib.Refine(linux, "", answering(oids...)).ID; got != want {
+		if got := lib.Refine(linux, "", "", answering(oids...)).ID; got != want {
 			t.Errorf("%v: got %s, want %s", oids, got, want)
 		}
 	}
@@ -700,11 +704,11 @@ func TestTapeLibraryRefinesDellAndUnknown(t *testing.T) {
 		if !l.HasRefinements(p) {
 			t.Fatalf("%s (%s) can't be refined", oid, p.ID)
 		}
-		if got := l.Refine(p, "", answers).ID; got != "tape-library" {
+		if got := l.Refine(p, "", "", answers).ID; got != "tape-library" {
 			t.Errorf("%s: got %s", oid, got)
 		}
 	}
-	if got := l.Refine(l.Identify("1.3.6.1.4.1.674.10893.2.102", ""), "", nil).ID; got != "dell" {
+	if got := l.Refine(l.Identify("1.3.6.1.4.1.674.10893.2.102", ""), "", "", nil).ID; got != "dell" {
 		t.Errorf("a Dell switch became %s", got)
 	}
 }
@@ -738,5 +742,26 @@ func TestFreeAndTotalAndMilliwatts(t *testing.T) {
 	got, err = Run(fakeWalker{tables: map[string][]snmp.Var{"1.5": {intVar("1.5.2.1", 500), intVar("1.5.2.2", 0)}}}, optic, nil)
 	if err != nil || len(got) != 2 || math.Abs(*got[0].Value-(-3.0103)) > 0.01 || got[1].Value != nil {
 		t.Fatalf("optics %+v %v", got, err)
+	}
+}
+
+// A firewall without failover shows no failover rows; a pair shows both units. Only connections in
+// use are counted, not the peak.
+func TestFTDFailoverAndConnections(t *testing.T) {
+	const hw, conn = "1.3.6.1.4.1.9.9.147.1.2.1.1.1", "1.3.6.1.4.1.9.9.147.1.2.2.2.1"
+	w := fakeWalker{tables: map[string][]snmp.Var{
+		hw: {
+			strVar(hw+".2.6", "Failover LAN Interface"), intVar(hw+".3.6", 3), strVar(hw+".4.6", "Failover Off"),
+			strVar(hw+".2.7", "Primary unit (this device)"), intVar(hw+".3.7", 9), strVar(hw+".4.7", "Active unit"),
+		},
+		conn: {intVar(conn+".5.40.6", 1234), intVar(conn+".5.40.7", 9999)},
+	}}
+	failover, err := Run(w, specOf(t, "cisco-ftd", "ftd-failover"), nil)
+	if err != nil || len(failover) != 1 || failover[0].StateText != "Active" {
+		t.Fatalf("failover %+v %v", failover, err)
+	}
+	inUse, err := Run(w, specOf(t, "cisco-ftd", "ftd-connections"), nil)
+	if err != nil || len(inUse) != 1 || *inUse[0].Value != 1234 {
+		t.Fatalf("connections %+v %v", inUse, err)
 	}
 }

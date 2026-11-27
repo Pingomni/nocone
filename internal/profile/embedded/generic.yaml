@@ -533,6 +533,57 @@ entities:
     unit: "%"
     interval: 900
 
+  # Printers, from the standard Printer-MIB and HOST-RESOURCES-MIB, whatever the maker.
+  - id: printer-status
+    kind: status
+    subtype: printer
+    table: 1.3.6.1.2.1.25.3.5.1 # hrPrinterTable
+    name: "Printer {index}"
+    interval: 120
+    state: 1 # hrPrinterStatus
+    states:
+      "1": {text: Other, level: ok}
+      "2": {text: Unknown, level: warning}
+      "3": {text: Idle, level: ok}
+      "4": {text: Printing, level: ok}
+      "5": {text: Warming up, level: ok}
+  - id: printer-pages
+    kind: sensor
+    subtype: pages
+    table: 1.3.6.1.2.1.43.10.2.1 # prtMarkerTable
+    name: "Pages printed {index}"
+    value: 4 # prtMarkerLifeCount
+    unit: pages
+    interval: 900
+    require:
+      3: ["7", "8"] # counted in impressions or sheets
+  - id: printer-alert
+    kind: status
+    subtype: printer alert
+    table: 1.3.6.1.2.1.43.18.1.1 # prtAlertTable: the printer's current alerts, gone once cleared
+    name: "{8|index}"
+    interval: 120
+    state: 2 # prtAlertSeverityLevel
+    states:
+      "1": {text: Notice, level: ok}
+      "3": {text: Critical, level: critical}
+      "4": {text: Warning, level: warning}
+      "5": {text: Warning, level: warning}
+  - id: printer-cover
+    kind: status
+    subtype: printer cover
+    table: 1.3.6.1.2.1.43.6.1.1 # prtCoverTable
+    name: "{2|index}"
+    interval: 300
+    state: 3 # prtCoverStatus
+    states:
+      "1": {text: Other, level: ok}
+      "2": {text: Unknown, level: ok}
+      "3": {text: Open, level: warning}
+      "4": {text: Closed, level: ok}
+      "5": {text: Interlock open, level: warning}
+      "6": {text: Interlock closed, level: ok}
+
   - id: port-duplex
     kind: port_duplex
     table: 1.3.6.1.2.1.10.7.2.1

@@ -245,7 +245,7 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	if c.lib.HasRefinements(chosen) {
 		seen := c.identityOf(client, deviceID, c.lib.Probes(chosen))
 		identified := chosen
-		chosen = c.lib.Refine(chosen, seen.model, func(oid string) bool { return seen.answers[oid] })
+		chosen = c.lib.Refine(chosen, data.SysDescr, seen.model, func(oid string) bool { return seen.answers[oid] })
 		if chosen.Vendor == "" {
 			// A profile for a kind of equipment rather than a maker keeps the maker the ID named.
 			result.Vendor = identified.Vendor

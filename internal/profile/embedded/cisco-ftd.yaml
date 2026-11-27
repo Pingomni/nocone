@@ -1,0 +1,57 @@
+# Cisco Secure Firewall Threat Defense (formerly Firepower Threat Defense), and the ASA it grew from.
+# It answers under Cisco's IDs, so it's told apart from other Cisco equipment by its system
+# description, and keeps everything the Cisco profile reads (CPU, memory, VPN tunnels, sessions).
+# Written from Cisco's published CISCO-FIREWALL-MIB. Not yet checked against real hardware.
+id: cisco-ftd
+name: Cisco Secure Firewall Threat Defense
+vendor: Cisco
+type: firewall
+extends: cisco
+provenance: [CISCO-FIREWALL-MIB]
+match:
+  sys_descr: "(?i)(Firepower|Secure Firewall) Threat Defense|Adaptive Security Appliance"
+entities:
+  - id: ftd-connections
+    kind: sessions
+    table: 1.3.6.1.4.1.9.9.147.1.2.2.2.1 # cfwConnectionStatTable, indexed by service and type
+    name: Connections in use
+    value: 5 # cfwConnectionStatValue
+    unit: connections
+    interval: 60
+    exclude_index:
+      2: ["1", "2", "3", "4", "5", "7"] # only currentInUse
+  - id: ftd-connections-peak
+    kind: sessions
+    table: 1.3.6.1.4.1.9.9.147.1.2.2.2.1
+    name: Connections at peak
+    value: 5
+    unit: connections
+    interval: 300
+    exclude_index:
+      2: ["1", "2", "3", "4", "5", "6"] # only high
+  # The failover pair: one row for the primary unit and one for the secondary. A unit with failover
+  # switched off says so in the detail, and isn't shown, so a standalone firewall raises nothing.
+  - id: ftd-failover
+    kind: status
+    subtype: failover
+    table: 1.3.6.1.4.1.9.9.147.1.2.1.1.1 # cfwHardwareStatusTable
+    name: "{2|index}"
+    interval: 60
+    state: 3 # cfwHardwareStatusValue
+    states:
+      "1": {text: Other, level: ok}
+      "2": {text: Up, level: ok}
+      "3": {text: Down, level: critical}
+      "4": {text: Error, level: critical}
+      "5": {text: Over temperature, level: critical}
+      "6": {text: Busy, level: warning}
+      "7": {text: No media, level: warning}
+      "8": {text: Backup, level: ok}
+      "9": {text: Active, level: ok}
+      "10": {text: Standby, level: ok}
+    exclude_index:
+      1: ["1", "2", "3", "4", "5", "8"] # only the primary and secondary units
+    exclude_match:
+      4: ["(?i)failover off", "(?i)not configured"]
+    attrs:
+      detail: {col: 4}
