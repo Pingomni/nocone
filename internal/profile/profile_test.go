@@ -708,3 +708,20 @@ func TestTapeLibraryRefinesDellAndUnknown(t *testing.T) {
 		t.Errorf("a Dell switch became %s", got)
 	}
 }
+
+// A single reading can carry details, such as when a UPS battery was last replaced.
+func TestScalarDetails(t *testing.T) {
+	spec := specOf(t, "apc", "apc-battery-replace")
+	got, err := Run(fakeWalker{gets: map[string]snmp.Var{
+		"1.3.6.1.4.1.318.1.1.1.2.2.4.0": intVar("1.3.6.1.4.1.318.1.1.1.2.2.4.0", 1),
+		"1.3.6.1.4.1.318.1.1.1.2.1.3.0": strVar("1.3.6.1.4.1.318.1.1.1.2.1.3.0", "01/07/2021"),
+	}}, spec, nil)
+	if err != nil || len(got) != 1 || got[0].State != "ok" || got[0].Attrs["last_replaced"] != "01/07/2021" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	runtime := specOf(t, "apc", "apc-runtime")
+	got, err = Run(fakeWalker{gets: map[string]snmp.Var{"1.3.6.1.4.1.318.1.1.1.2.2.3.0": {OID: "1.3.6.1.4.1.318.1.1.1.2.2.3.0", Type: gosnmp.TimeTicks, Value: uint32(24000)}}}, runtime, nil)
+	if err != nil || len(got) != 1 || math.Abs(*got[0].Value-4) > 0.01 {
+		t.Fatalf("4 minutes of runtime read as %+v, %v", got, err)
+	}
+}

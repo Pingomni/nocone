@@ -217,6 +217,17 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	if hasState && state.Exists() {
 		applyState(&e, s, state)
 	}
+	// Any other key is kept as an attribute, such as the date a battery was last replaced.
+	for key, oid := range s.Scalar {
+		if key == "value" || key == "state" || key == "total" {
+			continue
+		}
+		if v, ok := res[oid]; ok && v.Exists() {
+			if text := strings.TrimSpace(rawText(v)); text != "" {
+				e.Attrs[key] = text
+			}
+		}
+	}
 	return []Entity{e}, nil
 }
 

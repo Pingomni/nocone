@@ -61,7 +61,7 @@ type Spec struct {
 	Interval int    `yaml:"interval"` // seconds between collections; 0 means every 5 minutes
 
 	// Scalar reads a single row from these OIDs rather than walking a table: "value", "state", and
-	// "total", which shows the value as a percentage of it.
+	// "total", which shows the value as a percentage of it. Any other key becomes an attribute.
 	Scalar map[string]string `yaml:"scalar"`
 	// Extend reads the lines a Net-SNMP "extend" command of this name printed. Only the
 	// nocone-service-states format is understood, giving systemd services.

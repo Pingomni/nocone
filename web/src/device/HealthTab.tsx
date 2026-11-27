@@ -12,16 +12,27 @@ const MAX_LINES = 5
 const MAX_ROWS = 12
 const percent = (v: number) => `${Math.round(v)}%`
 
+// What a status item says besides its state, such as a disk's model or when a battery was last
+// replaced. Its type is already shown by the group it's in.
+function details(e: Entity) {
+  return Object.entries(e.attrs ?? {})
+    .filter(([key, value]) => key !== 'type' && value)
+    .map(([key, value]) => `${key.charAt(0).toUpperCase()}${key.slice(1).replaceAll('_', ' ')} ${value}`)
+    .join(', ')
+}
+
 function StatusTable({ items }: { items: Entity[] }) {
+  const withDetails = items.some(e => details(e))
   return (
     <div className="tbl">
       <table>
-        <thead><tr><th>Name</th><th>State</th></tr></thead>
+        <thead><tr><th>Name</th><th>State</th>{withDetails && <th>Details</th>}</tr></thead>
         <tbody>
           {items.map(e => (
             <tr key={e.id}>
               <td>{e.name}</td>
               <td><Status kind={e.state === 'ok' ? 'good' : e.state === 'warning' ? 'warning' : e.state === 'critical' ? 'critical' : 'off'}>{e.state_text || e.state}</Status></td>
+              {withDetails && <td className="dim">{details(e)}</td>}
             </tr>
           ))}
         </tbody>

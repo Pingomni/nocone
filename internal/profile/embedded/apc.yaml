@@ -1,4 +1,6 @@
-# Written from APC's published PowerNet MIB. Not yet checked against real hardware.
+# Written from APC's published PowerNet-MIB. Battery charge and load are checked against a Smart-UPS
+# behind a Web/SNMP Management Card; the rest isn't yet. The "high precision" objects give tenths,
+# which cards with older firmware may not have.
 id: apc
 name: APC UPS
 vendor: APC
@@ -13,10 +15,203 @@ entities:
     name: Battery charge
     unit: "%"
     interval: 120
-    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.2.1.0}
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.2.1.0} # upsAdvBatteryCapacity
   - id: apc-load
     kind: power
     name: Output load
     unit: "%"
     interval: 120
-    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.2.3.0}
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.2.3.0} # upsAdvOutputLoad
+  - id: apc-runtime
+    kind: sensor
+    subtype: runtime
+    name: Runtime left
+    unit: min
+    scale: 0.000166666667 # TimeTicks are hundredths of a second
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.2.3.0} # upsAdvBatteryRunTimeRemaining
+  - id: apc-time-on-battery
+    kind: sensor
+    subtype: runtime
+    name: Time on battery
+    unit: min
+    scale: 0.000166666667
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.1.2.0} # upsBasicBatteryTimeOnBattery
+  - id: apc-battery-temperature
+    kind: sensor
+    subtype: temperature
+    name: Battery
+    unit: "°C"
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.3.2.0} # upsHighPrecBatteryTemperature
+  - id: apc-battery-voltage
+    kind: sensor
+    subtype: voltage
+    name: Battery
+    unit: V
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.3.4.0} # upsHighPrecBatteryActualVoltage
+  - id: apc-input-voltage
+    kind: sensor
+    subtype: voltage
+    name: Input
+    unit: V
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.3.3.1.0} # upsHighPrecInputLineVoltage
+  - id: apc-input-frequency
+    kind: sensor
+    subtype: frequency
+    name: Input
+    unit: Hz
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.3.3.4.0} # upsHighPrecInputFrequency
+  - id: apc-output-voltage
+    kind: sensor
+    subtype: voltage
+    name: Output
+    unit: V
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.3.1.0} # upsHighPrecOutputVoltage
+  - id: apc-output-frequency
+    kind: sensor
+    subtype: frequency
+    name: Output
+    unit: Hz
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.3.2.0} # upsHighPrecOutputFrequency
+  - id: apc-output-current
+    kind: sensor
+    subtype: current
+    name: Output
+    unit: A
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.3.4.0} # upsHighPrecOutputCurrent
+  - id: apc-output-status
+    kind: status
+    subtype: ups
+    name: Output
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.318.1.1.1.4.1.1.0 # upsBasicOutputStatus
+      model: 1.3.6.1.4.1.318.1.1.1.1.1.1.0 # upsBasicIdentModel
+      serial: 1.3.6.1.4.1.318.1.1.1.1.2.3.0 # upsAdvIdentSerialNumber
+      firmware: 1.3.6.1.4.1.318.1.1.1.1.2.1.0 # upsAdvIdentFirmwareRevision
+      manufactured: 1.3.6.1.4.1.318.1.1.1.1.2.2.0 # upsAdvIdentDateOfManufacture
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: On line, level: ok}
+      "3": {text: On battery, level: critical}
+      "4": {text: Boosting low input, level: warning}
+      "5": {text: Timed sleep, level: warning}
+      "6": {text: Software bypass, level: warning}
+      "7": {text: "Off", level: critical}
+      "8": {text: Rebooting, level: warning}
+      "9": {text: Switched bypass, level: warning}
+      "10": {text: Bypass after hardware failure, level: critical}
+      "11": {text: Sleeping until power returns, level: critical}
+      "12": {text: Trimming high input, level: warning}
+      "13": {text: Eco mode, level: ok}
+      "14": {text: Hot standby, level: ok}
+      "15": {text: Battery test, level: ok}
+  - id: apc-battery-status
+    kind: status
+    subtype: battery
+    name: Battery
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.318.1.1.1.2.1.1.0 # upsBasicBatteryStatus
+      battery_packs: 1.3.6.1.4.1.318.1.1.1.2.2.5.0 # upsAdvBatteryNumOfBattPacks
+      failed_packs: 1.3.6.1.4.1.318.1.1.1.2.2.6.0 # upsAdvBatteryNumOfBadBattPacks
+      nominal_voltage: 1.3.6.1.4.1.318.1.1.1.2.2.7.0 # upsAdvBatteryNominalVoltage
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Normal, level: ok}
+      "3": {text: Low, level: critical}
+      "4": {text: Faulty, level: critical}
+  - id: apc-battery-replace
+    kind: status
+    subtype: battery
+    name: Battery replacement
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.318.1.1.1.2.2.4.0 # upsAdvBatteryReplaceIndicator
+      last_replaced: 1.3.6.1.4.1.318.1.1.1.2.1.3.0 # upsBasicBatteryLastReplaceDate
+    states:
+      "1": {text: Not needed, level: ok}
+      "2": {text: Replace the battery, level: warning}
+  - id: apc-self-test
+    kind: status
+    subtype: self-test
+    name: Self-test
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.318.1.1.1.7.2.3.0 # upsAdvTestDiagnosticsResults
+      last_test: 1.3.6.1.4.1.318.1.1.1.7.2.4.0 # upsAdvTestLastDiagnosticsDate
+    states:
+      "1": {text: Passed, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Invalid test, level: warning}
+      "4": {text: In progress, level: ok}
+  - id: apc-last-transfer
+    kind: status
+    subtype: ups
+    name: Last switch to battery
+    interval: 300
+    scalar: {state: 1.3.6.1.4.1.318.1.1.1.3.2.5.0} # upsAdvInputLineFailCause
+    # Why it last ran on battery. It's history, not a fault, so none of these raise an alert.
+    states:
+      "1": {text: Never, level: ok}
+      "2": {text: High input voltage, level: ok}
+      "3": {text: Brownout, level: ok}
+      "4": {text: Blackout, level: ok}
+      "5": {text: Small momentary sag, level: ok}
+      "6": {text: Deep momentary sag, level: ok}
+      "7": {text: Small momentary spike, level: ok}
+      "8": {text: Large momentary spike, level: ok}
+      "9": {text: Self-test, level: ok}
+      "10": {text: Fast voltage change, level: ok}
+  # The temperature and humidity probe a management card can carry (Integrated Environmental Monitor).
+  - id: apc-probe-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.318.1.1.10.2.3.2.1 # iemStatusProbesTable
+    name: "{2|index}"
+    value: 4
+    unit: "°C"
+    interval: 120
+    require:
+      3: ["2"] # connected
+      5: ["1"] # reading in Celsius
+  - id: apc-probe-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.318.1.1.10.2.3.2.1
+    name: "{2|index}"
+    value: 4
+    scale: 0.5555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    require:
+      3: ["2"]
+      5: ["2"] # reading in Fahrenheit
+  - id: apc-probe-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.318.1.1.10.2.3.2.1
+    name: "{2|index}"
+    value: 6
+    unit: "%"
+    interval: 120
+    require:
+      3: ["2"]
+    exclude:
+      6: ["0", "-1"] # a probe without a humidity sensor
