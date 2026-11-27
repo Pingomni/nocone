@@ -1,39 +1,105 @@
-import { UPlotChart } from '../charts/UPlotChart'
 import { bits, count } from '../lib/format'
 import { isPhysical } from '../lib/ports'
-import type { Port, RangeResult } from '../lib/types'
+import type { Port } from '../lib/types'
 
-const MAX_CHIPS = 48
-const use = (p: Port) => (p.speed_bps > 0 ? Math.max(p.in_bps, p.out_bps) / p.speed_bps : 0)
+const MAX_LOGICAL = 24
 
-function stateOf(p: Port) {
+type State = 'up' | 'down' | 'empty' | 'off'
+
+// A port that's switched on with nothing plugged in is only a fault when someone described it:
+// an unused port on a 48-port switch isn't news. The same rule raises "Described port down".
+function stateOf(p: Port): State {
   if (!p.admin_up) return 'off'
-  return p.oper_up ? 'up' : 'down'
+  if (p.oper_up) return 'up'
+  return p.alias.trim() ? 'down' : 'empty'
 }
 
-// The counts come with words as well as color, so that they read the same for everyone.
-export function PortsPanel({ deviceId, ports, traffic, onOpenPorts, onSelect }: { deviceId: string; ports: Port[]; traffic: RangeResult | undefined; onOpenPorts: () => void; onSelect: (id: string) => void }) {
-  const up = ports.filter(p => p.admin_up && p.oper_up).length
-  const down = ports.filter(p => p.admin_up && !p.oper_up).length
-  const off = ports.filter(p => !p.admin_up).length
-  // Hardware first, then down ports, because they're what someone opens this page to find, then the busiest.
-  const rank = (p: Port) => (stateOf(p) === 'down' ? 0 : stateOf(p) === 'up' ? 1 : 2)
-  const hardware = (p: Port) => (isPhysical(p) ? 0 : 1)
-  const chips = [...ports].sort((a, b) => hardware(a) - hardware(b) || rank(a) - rank(b) || use(b) - use(a) || a.if_index - b.if_index)
+const WORDS: Record<State, string> = { up: 'Up', down: 'Down', empty: 'Nothing connected', off: 'Disabled' }
+
+const use = (p: Port) => (p.speed_bps > 0 ? Math.min(1, Math.max(p.in_bps, p.out_bps) / p.speed_bps) : 0)
+
+function speed(bps: number) {
+  if (!bps) return ''
+  return bps >= 1e9 ? `${bps / 1e9} Gb/s` : `${bps / 1e6} Mb/s`
+}
+
+function describe(p: Port) {
+  const s = stateOf(p)
+  const lines = [p.name || `#${p.if_index}`, p.alias, [WORDS[s], speed(p.speed_bps)].filter(Boolean).join(', ')]
+  if (s === 'up') lines.push(`In ${bits(p.in_bps)}, out ${bits(p.out_bps)}`)
+  return lines.filter(Boolean).join('\n')
+}
+
+/** The ports of one slot or module, in the order the faceplate prints them. */
+interface Group { key: string; ports: { port: Port; number: string }[] }
+
+// Ports are grouped by their name without the last number, so ethernet1/1/1 to ethernet1/1/54 are
+// one row of jacks, and numbered by that last number.
+function groups(ports: Port[]): Group[] {
+  const byKey = new Map<string, Group>()
+  for (const port of ports) {
+    const m = /^(.*?)(\d+)$/.exec(port.name || '')
+    const key = m ? m[1] : ''
+    const number = m ? m[2] : String(port.if_index)
+    const group = byKey.get(key) ?? { key, ports: [] }
+    group.ports.push({ port, number })
+    byKey.set(key, group)
+  }
+  const all = [...byKey.values()]
+  for (const g of all) g.ports.sort((a, b) => Number(a.number) - Number(b.number) || a.port.if_index - b.port.if_index)
+  return all.sort((a, b) => a.ports[0].port.if_index - b.ports[0].port.if_index)
+}
+
+function Jack({ port, number, onSelect }: { port: Port; number: string; onSelect: (id: string) => void }) {
+  const s = stateOf(port)
+  const level = s === 'up' ? use(port) : 0
   return (
-    <section className="panel">
+    <button type="button" className={`jack is-${s}`} title={describe(port)} aria-label={describe(port).replace(/\n/g, ', ')} onClick={() => onSelect(port.id)}>
+      <b className="led">{s === 'up' && <i style={{ height: `${Math.max(14, level * 100)}%` }} />}</b>
+      <span>{number}</span>
+    </button>
+  )
+}
+
+// The device's front panel: every physical port as a jack, odd numbers on top and even below as
+// most switches print them, lit by state and filled by how busy it is. Logical ports follow.
+export function PortsPanel({ ports, onOpenPorts, onSelect }: { ports: Port[]; onOpenPorts: () => void; onSelect: (id: string) => void }) {
+  const physical = ports.filter(isPhysical)
+  const logical = ports.filter(p => !isPhysical(p))
+  const tally = (s: State) => ports.filter(p => stateOf(p) === s).length
+  const counts = (['up', 'down', 'empty', 'off'] as State[]).map(s => ({ s, n: tally(s) })).filter(c => c.n > 0 || c.s === 'down')
+  const slots = groups(physical)
+  return (
+    <section className="panel faceplate-panel">
       <h2 className="panel-title">Ports<button type="button" className="btn small" onClick={onOpenPorts}>All {count(ports.length)} ports</button></h2>
-      <div className="chart small"><UPlotChart data={traffic} colors={['--series-1', '--series-2']} fmt={bits} area label="Device traffic" compact history={{ src: `/devices/${deviceId}/metrics?kind=traffic`, area: true }} /></div>
-      <dl className="port-counts">
-        <div><dt>Total</dt><dd>{count(ports.length)}</dd></div>
-        <div className="up"><dt>Up</dt><dd>{count(up)}</dd></div>
-        <div className="down"><dt>Down</dt><dd>{count(down)}</dd></div>
-        <div className="off"><dt>Disabled</dt><dd>{count(off)}</dd></div>
-      </dl>
-      <div className="port-chips">
-        {chips.slice(0, MAX_CHIPS).map(p => <button type="button" key={p.id} className={`port-chip ${stateOf(p)}`} title={p.alias || undefined} onClick={() => onSelect(p.id)}>{p.name || `#${p.if_index}`}</button>)}
-        {chips.length > MAX_CHIPS && <button type="button" className="port-chip more" onClick={onOpenPorts}>{count(chips.length - MAX_CHIPS)} more</button>}
-      </div>
+      <ul className="port-tally">
+        {counts.map(({ s, n }) => <li key={s} className={`tally-${s}`}><b>{count(n)}</b> {WORDS[s].toLowerCase()}</li>)}
+      </ul>
+      {slots.length > 0 && (
+        <div className="faceplate">
+          {slots.map(g => (
+            <div className="slot" key={g.key} aria-label={g.key ? `Ports ${g.key}…` : 'Ports'} role="group">
+              {g.key && <span className="slot-name">{g.key.replace(/[/.:-]$/, '')}</span>}
+              <div className="jacks" style={{ gridTemplateColumns: `repeat(${Math.ceil(g.ports.length / 2)}, var(--jack))` }}>
+                {g.ports.map(({ port, number }, i) => (
+                  <div key={port.id} className={i % 2 === 0 ? 'jack-top' : 'jack-bottom'}><Jack port={port} number={number} onSelect={onSelect} /></div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {logical.length > 0 && (
+        <div className="logical-ports">
+          <h3>{physical.length ? 'Logical ports' : 'Interfaces'} <span className="dim">{count(logical.length)}</span></h3>
+          <div className="port-chips">
+            {[...logical].sort((a, b) => a.if_index - b.if_index).slice(0, MAX_LOGICAL).map(p => (
+              <button type="button" key={p.id} className={`port-chip ${stateOf(p) === 'empty' ? 'idle' : stateOf(p)}`} title={describe(p)} onClick={() => onSelect(p.id)}>{p.name || `#${p.if_index}`}</button>
+            ))}
+            {logical.length > MAX_LOGICAL && <button type="button" className="port-chip more" onClick={onOpenPorts}>{count(logical.length - MAX_LOGICAL)} more</button>}
+          </div>
+        </div>
+      )}
     </section>
   )
 }

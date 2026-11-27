@@ -255,16 +255,18 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
 
       {active === 'overview' && (
         <>
+        {/* Two columns: what's happening on the device on the left, what it is and how its parts are
+            on the right. Three columns never ended level, since health can be short or very long. */}
         <div className="device-layout">
-          <div className="device-col">
-            <Facts d={d} />
-            <DeviceFields deviceId={id} values={d.custom ?? {}} canWrite={canWrite} isAdmin={isAdmin} />
-            <DeviceNotes deviceId={id} canWrite={canWrite} />
-          </div>
-          <div className="device-col">
+          <div className="device-main">
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
-            {portList.length > 0 && <PortsPanel deviceId={id} ports={portList} traffic={traffic.data} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
-            {/* Beside the ports rather than under the device's facts, so the columns end near each other. */}
+            {portList.length > 0 && <PortsPanel ports={portList} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
+            {portList.length > 0 && (
+              <section className="panel">
+                <h2 className="panel-title">Traffic</h2>
+                <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label="Device traffic" compact history={{ src: `${base}/metrics?kind=traffic`, area: true }} /></div>
+              </section>
+            )}
             <div className="device-graphs">
               {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
               {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}
@@ -272,8 +274,11 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
               {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} src={`${base}/metrics?kind=ping_loss`} />}
             </div>
           </div>
-          <div className="device-col">
+          <div className="device-side">
             {d.snmp_version !== 'none' && <HealthPanel deviceId={id} entities={entityList} ports={portList} cpu={cpu.data} onOpenHealth={() => openTab('health')} />}
+            <Facts d={d} />
+            <DeviceFields deviceId={id} values={d.custom ?? {}} canWrite={canWrite} isAdmin={isAdmin} />
+            <DeviceNotes deviceId={id} canWrite={canWrite} />
           </div>
         </div>
         {/* The logs get the page's whole width: their lines are long, and a busy device has many.

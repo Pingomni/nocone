@@ -308,8 +308,8 @@ select.btn{appearance:auto}
 .device-tabs button{padding:9px 13px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--ink2);font:inherit;white-space:nowrap;cursor:pointer}
 .device-tabs button:hover{color:var(--ink)}
 .device-tabs button[aria-current]{color:var(--ink);font-weight:580;border-color:var(--accent)}
-.device-layout{display:grid;grid-template-columns:minmax(290px,340px) minmax(0,1fr) minmax(300px,370px);gap:14px;align-items:start}
-.device-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.device-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,390px);gap:14px;align-items:start}
+.device-main,.device-side{display:flex;flex-direction:column;gap:14px;min-width:0}
 .device-graphs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px;align-items:start}
 .device-logs{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-top:14px}
 .device-logs>*{flex:1 1 420px;min-width:0}
@@ -332,6 +332,35 @@ select.btn{appearance:auto}
 .port-counts .up dd{color:var(--up)}
 .port-counts .down dd{color:var(--danger)}
 .port-counts .off dd{color:var(--ink2)}
+.port-tally{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px;padding:0;list-style:none;font-size:13px;color:var(--ink2)}
+.port-tally li{display:flex;align-items:center;gap:6px}
+.port-tally b{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
+.port-tally li::before{content:"";width:9px;height:9px;border-radius:2px;flex:none}
+.port-tally .tally-up::before{background:var(--up)}
+.port-tally .tally-down::before{background:var(--critical)}
+.port-tally .tally-down b{color:var(--danger)}
+.port-tally .tally-empty::before{border:1.5px solid var(--base)}
+.port-tally .tally-off::before{border:1.5px dashed var(--base)}
+/* The front panel: a recessed strip, as the faceplate sits behind the rack rails. */
+.faceplate{--jack:24px;display:flex;flex-wrap:wrap;gap:16px 28px;padding:12px 14px;border-radius:10px;background:var(--page);box-shadow:inset 0 0 0 1px var(--grid);overflow-x:auto}
+.slot{display:flex;flex-direction:column;gap:6px;min-width:0}
+.slot-name{font-size:11px;color:var(--muted)}
+.jacks{display:grid;grid-template-rows:auto auto;grid-auto-flow:column;column-gap:3px;row-gap:3px}
+.jacks>.jack-top{grid-row:1}.jacks>.jack-bottom{grid-row:2}
+.jack{display:flex;flex-direction:column;align-items:center;gap:2px;width:var(--jack);padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:9.5px;line-height:1;font-variant-numeric:tabular-nums;cursor:pointer}
+.jacks>.jack-top .jack{flex-direction:column-reverse}
+.jack .led{position:relative;display:block;width:var(--jack);flex:none;height:18px;border-radius:3px;overflow:hidden;box-sizing:border-box}
+.jack.is-up .led{background:color-mix(in srgb,var(--up) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--up) 60%,transparent)}
+.jack.is-up .led i{position:absolute;inset:auto 0 0;background:var(--up)}
+.jack.is-down .led{background:var(--critical)}
+.jack.is-down{color:var(--danger);font-weight:650}
+.jack.is-empty .led{box-shadow:inset 0 0 0 1.5px var(--base)}
+.jack.is-off .led{border:1.5px dashed var(--base)}
+.jack:hover .led{outline:2px solid var(--accent);outline-offset:1px}
+.jack:focus-visible{outline:none}.jack:focus-visible .led{outline:2px solid var(--accent);outline-offset:2px}
+.logical-ports{margin-top:14px}
+.logical-ports h3{margin:0 0 8px;font-size:13px;font-weight:600}
+.port-chip.idle{color:var(--ink2)}
 .port-chips{display:flex;flex-wrap:wrap;gap:4px}
 .port-chip{padding:2px 7px;border:1px solid var(--grid);border-radius:5px;background:transparent;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
 .port-chip:hover{background:var(--raise)}
@@ -372,14 +401,11 @@ select.btn{appearance:auto}
 .use-bar i.critical{background:var(--critical)}
 .sparkline{width:88px;height:24px;overflow:hidden}
 .sparkline .u-wrap,.sparkline canvas{display:block}
-@media (max-width:1180px){
-  .device-layout{grid-template-columns:minmax(280px,330px) minmax(0,1fr)}
-  .device-layout>.device-col:nth-child(3){grid-column:2;grid-row:2}
-  .device-layout>.device-col:first-child{grid-row:1 / span 2}
+@media (max-width:1000px){
+  .device-layout{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:600px){
-  .device-layout{grid-template-columns:minmax(0,1fr)}
-  .device-layout>.device-col{grid-column:auto!important;grid-row:auto!important}
+  .faceplate{--jack:20px;padding:10px}
   .log li{grid-template-columns:64px minmax(0,1fr)}
   .log li .sev{grid-column:2}
 }
@@ -1340,14 +1366,11 @@ a.combo-text{color:inherit;text-decoration:none}
 
 /* An open foldable or small tablet: the device page keeps two columns, a little narrower. */
 @media (min-width:601px) and (max-width:860px){
-  .device-layout{grid-template-columns:minmax(250px,300px) minmax(0,1fr)}
   .device-summary{flex-wrap:wrap}
 }
 /* A dual-screen device spanning both screens: keep content off the hinge. */
 @media (horizontal-viewport-segments:2){
   .device-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 16px)}
-  .device-layout>.device-col:first-child{grid-row:1 / span 2}
-  .device-layout>.device-col:nth-child(3){grid-column:2;grid-row:2}
 }
 
 /* Custom OIDs */
