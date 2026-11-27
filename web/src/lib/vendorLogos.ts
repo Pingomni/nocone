@@ -148,6 +148,7 @@ export const VENDOR_LOGOS: Record<string, VendorLogoData> = {
 export const PROFILE_LOGOS: Record<string, string> = {
   "brocade": "brocade",
   "cisco": "cisco",
+  "cisco-fmc": "cisco",
   "cisco-nxos": "cisco",
   "citrix-adc": "citrix",
   "dell": "dell",

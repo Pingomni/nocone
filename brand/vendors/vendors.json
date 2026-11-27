@@ -1,6 +1,6 @@
 {
   "brocade": {"title": "Brocade", "hex": "ED1F24", "profiles": ["brocade"], "guidelines": true},
-  "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos"]},
+  "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos", "cisco-fmc"]},
   "citrix": {"title": "Citrix", "hex": "452170", "profiles": ["citrix-adc"]},
   "dell": {"title": "Dell", "hex": "007DB8", "profiles": ["dell"], "guidelines": true},
   "f5": {"title": "F5", "hex": "E4002B", "profiles": ["f5"]},

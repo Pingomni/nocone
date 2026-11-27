@@ -562,3 +562,23 @@ func TestFabricOSSensorsAreSplitByType(t *testing.T) {
 		t.Fatalf("an iLO 5 matched %v", p)
 	}
 }
+
+// A Firewall Management Center answers as any Linux host does; its chassis model tells it apart.
+func TestChassisModelRefinesLinux(t *testing.T) {
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux := lib.Identify("1.3.6.1.4.1.8072.3.2.10", "Linux fmc 5.15.155-yocto-standard")
+	if linux.ID != "linux" || !lib.HasRefinements(linux) {
+		t.Fatalf("got %s", linux.ID)
+	}
+	for model, want := range map[string]string{"FS-VMW-SW-K9": "cisco-fmc", "FMC1600-K9": "cisco-fmc", "FS-KVM-SW-K9": "cisco-fmc", "": "linux", "PowerEdge R640": "linux"} {
+		if got := lib.Refine(linux, model).ID; got != want {
+			t.Errorf("%q: got %s, want %s", model, got, want)
+		}
+	}
+	if lib.HasRefinements(lib.Identify("1.3.6.1.4.1.9.1.1", "")) {
+		t.Error("cisco has no refinements")
+	}
+}

@@ -25,14 +25,19 @@ type Profile struct {
 	Match      Match    `yaml:"match"`
 	Entities   []Spec   `yaml:"entities"`
 
-	descr *regexp.Regexp
+	descr   *regexp.Regexp
+	chassis *regexp.Regexp
 }
 
 // Match decides whether a profile applies. The longest matching sysObjectID prefix wins,
 // then sysDescr. A profile with neither only applies through inheritance.
+//
+// ChassisModel narrows down the profile this one extends: an appliance built on Linux answers as
+// any Linux host does, and only the model its chassis reports in the ENTITY-MIB says what it is.
 type Match struct {
-	SysObjectID []string `yaml:"sys_object_id"`
-	SysDescr    string   `yaml:"sys_descr"`
+	SysObjectID  []string `yaml:"sys_object_id"`
+	SysDescr     string   `yaml:"sys_descr"`
+	ChassisModel string   `yaml:"chassis_model"`
 }
 
 // Spec collects one kind of entity from one SNMP table.
@@ -192,6 +197,13 @@ func (l *Library) resolve(p *Profile, seen map[string]bool) error {
 		}
 		p.descr = re
 	}
+	if p.Match.ChassisModel != "" {
+		re, err := regexp.Compile(p.Match.ChassisModel)
+		if err != nil {
+			return fmt.Errorf("profile %s: chassis_model: %w", p.ID, err)
+		}
+		p.chassis = re
+	}
 	return nil
 }
 
@@ -255,6 +267,30 @@ func (l *Library) Identify(sysObjectID, sysDescr string) *Profile {
 		}
 	}
 	return l.byID["generic"]
+}
+
+// HasRefinements says whether a profile has children told apart by their chassis model, so that
+// the model is worth reading.
+func (l *Library) HasRefinements(p *Profile) bool {
+	for _, child := range l.All() {
+		if child.chassis != nil && child.Extends == p.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// Refine returns the child of p whose chassis model matches, or p itself.
+func (l *Library) Refine(p *Profile, chassisModel string) *Profile {
+	if chassisModel == "" {
+		return p
+	}
+	for _, child := range l.All() {
+		if child.chassis != nil && child.Extends == p.ID && child.chassis.MatchString(chassisModel) {
+			return child
+		}
+	}
+	return p
 }
 
 var oidPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+$`)

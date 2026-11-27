@@ -1,0 +1,11 @@
+# Cisco Secure Firewall Management Center (formerly Firepower and FireSIGHT). It runs Linux and
+# answers SNMP as Net-SNMP does, so it's told apart by the model its chassis reports: FS-VMW-SW-K9
+# and FS-KVM-SW-K9 for the virtual editions, FMC1600-K9 and the like for appliances.
+id: cisco-fmc
+name: Cisco Secure Firewall Management Center
+vendor: Cisco
+type: server
+extends: linux
+provenance: ["Cisco product IDs reported in ENTITY-MIB entPhysicalModelName; standard MIBs provide the data"]
+match:
+  chassis_model: "^(FS-[A-Z0-9]+-SW-K9|FS\\d+-K9|FMC\\d*[A-Z]*-K9|FMCv)"

@@ -115,6 +115,9 @@ entities:
     table: 1.3.6.1.2.1.47.1.1.1.1
     name: "{7|2|index}"
     interval: 3600
+    exclude:
+      # Some Linux appliances list dozens of rows with nothing in them but class 0, which isn't a class.
+      5: ["0"]
     attrs:
       description: {col: 2}
       class:
