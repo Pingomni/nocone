@@ -30,7 +30,7 @@
 
 | File | Use |
 |---|---|
-| `nocone-icon.svg`, `.png` | Product header, favicon, app icon: the Pulse mark on a teal tile |
+| `nocone-icon.svg`, `.png` | The Pulse mark on a teal tile, for places that need a filled square. The app itself (header, sign-in, browser tab, installed-app icon) uses the bare mark with no tile, at the owner's request on 2026-11-27 |
 | `nocone-logo-light-bg.svg`, `.png` | Website and documents on light backgrounds |
 | `nocone-logo-dark-bg.svg`, `.png` | Dark backgrounds |
 | `nocone-mark.svg` | Menus; follows the visitor's light or dark setting |
