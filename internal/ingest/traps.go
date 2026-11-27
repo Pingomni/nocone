@@ -9,6 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"net"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,9 @@ type Traps struct {
 	box      *secret.Box
 	resolver *Resolver
 	replay   replayGuard
+
+	refusedMu sync.Mutex
+	refused   map[string]*RefusedTrap
 }
 
 // NewTraps creates a trap receiver.
@@ -70,10 +74,12 @@ func (t *Traps) Serve(ctx context.Context, addr string) error {
 		source := udp.IP.String()
 		ref, known := t.resolver.lookup(ctx, source)
 		if !known {
+			t.refuse(source, RefusedUnknown)
 			continue // nothing is decoded, let alone checked, for an unknown sender
 		}
 		packet, err := params.forDevice(ctx, ref).UnmarshalTrap(buf[:n], false)
 		if err != nil {
+			t.refuse(source, RefusedUnreadable)
 			continue
 		}
 		stored, err := t.handle(ctx, packet, source)
@@ -116,7 +122,7 @@ func (p *trapParams) forDevice(ctx context.Context, ref deviceRef) *gosnmp.GoSNM
 	// Each packet is decoded by its own version; Version3 here is what allows v3 checks at all.
 	g := &gosnmp.GoSNMP{Version: gosnmp.Version3, SecurityModel: gosnmp.UserSecurityModel}
 	table := gosnmp.NewSnmpV3SecurityParametersTable(gosnmp.NewLogger(log.New(io.Discard, "", 0)))
-	if creds, err := p.t.deviceCreds(ctx, ref); err == nil && creds.Version == "3" && creds.Username != "" {
+	if creds, err := p.t.deviceCreds(ctx, ref); err == nil && creds.TrapUser() {
 		usm, _ := creds.USM()
 		_ = table.Add(creds.Username, usm)
 	}
@@ -153,6 +159,7 @@ func (t *Traps) Handle(ctx context.Context, packet *gosnmp.SnmpPacket, sourceIP 
 func (t *Traps) handle(ctx context.Context, packet *gosnmp.SnmpPacket, sourceIP string) (bool, error) {
 	ref, ok := t.resolver.lookup(ctx, sourceIP)
 	if !ok {
+		t.refuse(sourceIP, RefusedUnknown)
 		return false, nil
 	}
 	allowed, err := t.senderAllowed(ctx, ref, packet)
@@ -160,6 +167,11 @@ func (t *Traps) handle(ctx context.Context, packet *gosnmp.SnmpPacket, sourceIP 
 		return false, err
 	}
 	if !allowed {
+		if packet.Version == gosnmp.Version3 {
+			t.refuse(sourceIP, RefusedUser)
+		} else {
+			t.refuse(sourceIP, RefusedCommunity)
+		}
 		return false, nil
 	}
 	if packet.Version == gosnmp.Version3 {
@@ -168,6 +180,7 @@ func (t *Traps) handle(ctx context.Context, packet *gosnmp.SnmpPacket, sourceIP 
 			return false, err
 		}
 		if !fresh {
+			t.refuse(sourceIP, RefusedReplay)
 			return false, nil
 		}
 	}
@@ -214,7 +227,7 @@ func (t *Traps) senderAllowed(ctx context.Context, ref deviceRef, packet *gosnmp
 	}
 	if packet.Version == gosnmp.Version3 {
 		usm, ok := packet.SecurityParameters.(*gosnmp.UsmSecurityParameters)
-		return ok && packet.MsgFlags&gosnmp.AuthNoPriv != 0 && creds.Version == "3" && creds.Username != "" &&
+		return ok && packet.MsgFlags&gosnmp.AuthNoPriv != 0 && creds.TrapUser() &&
 			usm.UserName == creds.Username && same(usm.AuthenticationPassphrase, creds.AuthPass), nil
 	}
 	return creds.Community != "" && same(creds.Community, packet.Community), nil
@@ -332,4 +345,62 @@ func (g *replayGuard) warn(ctx context.Context, pool *pgxpool.Pool, ref deviceRe
 	if err != nil {
 		slog.Warn("record refused trap", "device", ref.deviceID, "error", err)
 	}
+}
+
+// Why a trap was refused, in words for whoever is setting a device up.
+const (
+	RefusedUnknown    = "Not a device here. Add it with the address its traps come from."
+	RefusedUnreadable = "Couldn't be read. An SNMPv3 trap whose user or passwords differ from the device's settings here."
+	RefusedCommunity  = "The community differs from the device's settings here."
+	RefusedUser       = "SNMPv3 user or passwords differ from the device's settings here, or it has none set."
+	RefusedReplay     = "An SNMPv3 trap seen before, or with an old time."
+)
+
+// RefusedTrap is an address whose traps were turned away, and the last reason.
+type RefusedTrap struct {
+	Address  string    `json:"address"`
+	Reason   string    `json:"reason"`
+	Traps    int64     `json:"traps"`
+	LastSeen time.Time `json:"last_seen"`
+}
+
+const maxRefusedTraps = 20
+
+// refuse remembers why traps from an address were turned away, so that someone setting a device up
+// can see it. The list has a limit, because anyone can send from any address.
+func (t *Traps) refuse(address, reason string) {
+	t.refusedMu.Lock()
+	defer t.refusedMu.Unlock()
+	if t.refused == nil {
+		t.refused = map[string]*RefusedTrap{}
+	}
+	entry := t.refused[address]
+	if entry == nil {
+		if len(t.refused) >= maxRefusedTraps {
+			var oldest string
+			for key, e := range t.refused {
+				if oldest == "" || e.LastSeen.Before(t.refused[oldest].LastSeen) {
+					oldest = key
+				}
+			}
+			delete(t.refused, oldest)
+		}
+		entry = &RefusedTrap{Address: address}
+		t.refused[address] = entry
+	}
+	entry.Reason = reason
+	entry.Traps++
+	entry.LastSeen = time.Now()
+}
+
+// Refused lists the addresses whose traps were turned away since this server started, newest first.
+func (t *Traps) Refused() []RefusedTrap {
+	t.refusedMu.Lock()
+	defer t.refusedMu.Unlock()
+	out := make([]RefusedTrap, 0, len(t.refused))
+	for _, e := range t.refused {
+		out = append(out, *e)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].LastSeen.After(out[b].LastSeen) })
+	return out
 }

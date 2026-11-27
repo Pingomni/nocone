@@ -140,6 +140,8 @@ type ListenerStatus struct {
 	Filtered int64           `json:"filtered"`
 	Dropped  int64           `json:"dropped"`
 	Ignored  []IgnoredSource `json:"ignored"`
+	// TrapsRefused lists addresses whose traps were turned away since this server started.
+	TrapsRefused []RefusedTrap `json:"traps_refused"`
 }
 
 type running struct {
@@ -176,6 +178,8 @@ type Extras struct {
 	TLSVersion func(ctx context.Context) string
 	Traps      func(ctx context.Context, addr string) error
 	Flows      func(ctx context.Context, addr string) error
+	// TrapsRefused lists the senders whose traps were turned away, and why.
+	TrapsRefused func() []RefusedTrap
 	// Fixed says which ones the config file sets, as an address.
 	FixedTLS, FixedTraps, FixedFlows string
 }
@@ -334,6 +338,12 @@ func (m *Manager) Status() ListenerStatus {
 		Filtered: m.syslog.Filtered.Load(),
 		Dropped:  m.syslog.Dropped.Load(),
 		Ignored:  m.syslog.ignoredSources(),
+		TrapsRefused: func() []RefusedTrap {
+			if m.extra.TrapsRefused == nil {
+				return []RefusedTrap{}
+			}
+			return m.extra.TrapsRefused()
+		}(),
 	}
 }
 

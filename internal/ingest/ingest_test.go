@@ -787,3 +787,67 @@ func TestPingOnlyDeviceWithATrapCommunity(t *testing.T) {
 		t.Fatalf("named %q", TrapName(got[0].TrapOID))
 	}
 }
+
+// A ping-only device can be given an SNMPv3 user for its traps, as storage arrays send them, and a
+// trap with the wrong password is listed as turned away, with the reason.
+func TestPingOnlyDeviceWithAnSNMPv3TrapUser(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := f.pool.Exec(ctx, `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	creds := snmp.Credentials{Version: snmp.VersionNone, Username: "arraysnmp", AuthProto: "MD5", AuthPass: "auth-secret-1", PrivProto: "AES", PrivPass: "priv-secret-1"}
+	if _, err := device.NewStore(f.pool, f.box).Add(ctx, f.user, "", device.NewDevice{Host: "127.0.0.1", Port: 161, PollInterval: 60, SNMP: creds}); err != nil {
+		t.Fatal(err)
+	}
+	port := freeUDPPort(t)
+	traps := NewTraps(f.pool, f.box, NewResolver(f.pool))
+	go func() {
+		if err := traps.Serve(ctx, fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	send := func(c snmp.Credentials, marker string) {
+		t.Helper()
+		c.Version = "3"
+		usm, flags := c.USM()
+		usm.AuthoritativeEngineID = "\x80\x00\x1f\x88\x04array-test"
+		usm.AuthoritativeEngineBoots = 1
+		usm.AuthoritativeEngineTime = 100
+		client := &gosnmp.GoSNMP{Target: "127.0.0.1", Port: uint16(port), Version: gosnmp.Version3, SecurityModel: gosnmp.UserSecurityModel, MsgFlags: flags, SecurityParameters: usm, Timeout: time.Second, Retries: 0}
+		if err := client.Connect(); err != nil {
+			t.Fatal(err)
+		}
+		defer client.Conn.Close()
+		if _, err := client.SendTrap(gosnmp.SnmpTrap{Variables: []gosnmp.SnmpPDU{
+			{Name: ".1.3.6.1.2.1.1.3.0", Type: gosnmp.TimeTicks, Value: uint32(5)},
+			{Name: "." + snmpTrapOID, Type: gosnmp.ObjectIdentifier, Value: ".1.3.6.1.4.1.2.6.190.2"},
+			{Name: ".1.3.6.1.2.1.1.5.0", Type: gosnmp.OctetString, Value: []byte(marker)},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrong := creds
+	wrong.AuthPass = "not-the-password"
+	send(wrong, "wrong password")
+	send(creds, "the real one")
+	var got []TrapEntry
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		var err error
+		if got, err = ListTraps(ctx, f.pool, f.user.TenantID, 10); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) > 0 {
+			break
+		}
+	}
+	if len(got) != 1 || got[0].Vars["1.3.6.1.2.1.1.5.0"] != "the real one" || got[0].TrapName != "tsveWTrap" {
+		t.Fatalf("stored %+v", got)
+	}
+	refused := traps.Refused()
+	if len(refused) != 1 || refused[0].Address != "127.0.0.1" || refused[0].Traps != 1 || refused[0].Reason == "" {
+		t.Fatalf("refused %+v", refused)
+	}
+}

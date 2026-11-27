@@ -24,6 +24,8 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
   const candidates = useQuery({ queryKey: ['devices'], queryFn: () => api.get<Device[]>('/devices'), enabled: !!existing })
   const [version, setVersion] = useState<'1' | '2c' | '3' | 'none'>(existing?.snmp_version === 'none' ? 'none' : existing?.snmp_version === '3' ? '3' : existing?.snmp_version === '1' ? '1' : '2c')
   const [community, setCommunity] = useState('')
+  // A ping-only device can still send traps, checked against a community or an SNMPv3 user.
+  const [trapAuth, setTrapAuth] = useState<'' | 'community' | 'v3'>('')
   const [username, setUsername] = useState('')
   const [authProto, setAuthProto] = useState('SHA256')
   const [authPass, setAuthPass] = useState('')
@@ -31,6 +33,29 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
   const [privPass, setPrivPass] = useState('')
   const [error, setError] = useState('')
   const [canForce, setCanForce] = useState(false)
+
+  const v3 = { username, auth_proto: authProto, auth_pass: authPass, priv_proto: privProto, priv_pass: privProto ? privPass : '' }
+  const v3Fields = (
+    <>
+      <label className="field">Username<input className="input" required autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} /></label>
+      <div className="row even">
+        <label className="field">Authentication
+          <select className="input" value={authProto} onChange={e => setAuthProto(e.target.value)}>
+            <option>SHA256</option><option>SHA512</option><option>SHA</option><option>MD5</option>
+          </select>
+        </label>
+        <label className="field">Authentication password<input className="input" type="password" required minLength={8} autoComplete="new-password" value={authPass} onChange={e => setAuthPass(e.target.value)} /></label>
+      </div>
+      <div className="row even">
+        <label className="field">Privacy
+          <select className="input" value={privProto} onChange={e => setPrivProto(e.target.value)}>
+            <option>AES</option><option>AES256</option><option value="">None</option>
+          </select>
+        </label>
+        {privProto && <label className="field">Privacy password<input className="input" type="password" required minLength={8} autoComplete="new-password" value={privPass} onChange={e => setPrivPass(e.target.value)} /></label>}
+      </div>
+    </>
+  )
 
   const save = useMutation({
     mutationFn: (force: boolean) => {
@@ -42,9 +67,9 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
         force,
         collector_site: site,
         parent_id: existing ? parent || null : undefined,
-        snmp: !replaceCreds ? undefined : version === 'none' ? (community ? { version, community } : { version }) : version !== '3'
-          ? { version, community }
-          : { version, username, auth_proto: authProto, auth_pass: authPass, priv_proto: privProto, priv_pass: privProto ? privPass : '' },
+        snmp: !replaceCreds ? undefined : version === 'none'
+          ? trapAuth === 'community' ? { version, community } : trapAuth === 'v3' ? { version, ...v3 } : { version }
+          : version !== '3' ? { version, community } : { version, ...v3 },
       }
       return existing ? api.patch<Device>(`/devices/${existing.id}`, body) : api.post<Device>('/devices', body)
     },
@@ -115,33 +140,19 @@ function DeviceForm({ existing, children }: { existing?: Device; children?: Reac
             {version === 'none' ? (
               <>
                 <p className="dim" style={{ margin: 0 }}>You'll get up or down, availability and latency, but no ports or health data.</p>
-                <label className="field">Trap community <span className="hint">Optional. For equipment that only sends SNMP traps, such as storage arrays: traps are accepted when they carry this community.</span>
-                  <input className="input" type="password" autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} />
+                <label className="field">Accept SNMP traps from it <span className="hint">For equipment that only sends traps, such as storage arrays. Use what the device's trap destination is set to send with.</span>
+                  <select className="input" value={trapAuth} onChange={e => setTrapAuth(e.target.value as '' | 'community' | 'v3')}>
+                    <option value="">No</option>
+                    <option value="community">Yes, SNMP v1 or v2c with a community</option>
+                    <option value="v3">Yes, SNMP v3 with a user</option>
+                  </select>
                 </label>
+                {trapAuth === 'community' && <label className="field">Trap community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>}
+                {trapAuth === 'v3' && v3Fields}
               </>
             ) : version !== '3' ? (
               <label className="field">Community<input className="input" type="password" required autoComplete="off" value={community} onChange={e => setCommunity(e.target.value)} /></label>
-            ) : (
-              <>
-                <label className="field">Username<input className="input" required autoComplete="off" spellCheck={false} value={username} onChange={e => setUsername(e.target.value)} /></label>
-                <div className="row even">
-                  <label className="field">Authentication
-                    <select className="input" value={authProto} onChange={e => setAuthProto(e.target.value)}>
-                      <option>SHA256</option><option>SHA512</option><option>SHA</option><option>MD5</option>
-                    </select>
-                  </label>
-                  <label className="field">Authentication password<input className="input" type="password" required minLength={8} autoComplete="new-password" value={authPass} onChange={e => setAuthPass(e.target.value)} /></label>
-                </div>
-                <div className="row even">
-                  <label className="field">Privacy
-                    <select className="input" value={privProto} onChange={e => setPrivProto(e.target.value)}>
-                      <option>AES</option><option>AES256</option><option value="">None</option>
-                    </select>
-                  </label>
-                  {privProto && <label className="field">Privacy password<input className="input" type="password" required minLength={8} autoComplete="new-password" value={privPass} onChange={e => setPrivPass(e.target.value)} /></label>}
-                </div>
-              </>
-            )}
+            ) : v3Fields}
           </>
         )}
       {children}

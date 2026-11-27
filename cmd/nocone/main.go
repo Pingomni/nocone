@@ -521,7 +521,7 @@ func startIngest(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, box
 			}
 			return version
 		},
-		Traps: traps.Serve, Flows: collector.Serve,
+		Traps: traps.Serve, Flows: collector.Serve, TrapsRefused: traps.Refused,
 		FixedTLS: cfg.SyslogTLS, FixedTraps: cfg.TrapListen, FixedFlows: cfg.FlowListen,
 	})
 	if cfg.FlowListen != "" {

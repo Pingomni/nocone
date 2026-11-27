@@ -5,6 +5,7 @@ import { Card, Status } from '../components/ui'
 import { api } from '../lib/api'
 import type { ListenerState, ListenerValues, ServiceView, SystemConfig } from '../lib/types'
 import { brandName } from '../lib/brand'
+import { ago, count } from '../lib/format'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'That didn\'t work.')
 
@@ -300,6 +301,15 @@ export function SystemServices() {
           <div className="config-rows">{svcRow('Configuration backup with Oxidized', 'oxidized')}</div>
         </Card>
       </div>
+      {!!c.status?.traps_refused?.length && (
+        <Card title="Traps turned away" note="Since this server started">
+          <p className="dim" style={{ marginTop: 0 }}>These addresses sent SNMP traps that weren't kept. A device's traps must come from the address it was added with, and carry the community or SNMPv3 user set on it.</p>
+          <div className="tbl"><table>
+            <thead><tr><th>From</th><th>Why</th><th className="num">Traps</th><th>Last</th></tr></thead>
+            <tbody>{c.status.traps_refused.map(r => <tr key={r.address}><td className="mono">{r.address}</td><td>{r.reason}</td><td className="num">{count(r.traps)}</td><td className="nw">{ago(r.last_seen)}</td></tr>)}</tbody>
+          </table></div>
+        </Card>
+      )}
       {open && (
         <section className="card config-panel">
           <h2 className="panel-title">{FORMS[open]}</h2>

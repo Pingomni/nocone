@@ -39,6 +39,10 @@ const VersionNone = "none"
 func (c Credentials) Validate() error {
 	switch c.Version {
 	case VersionNone:
+		// A ping-only device may still send traps, checked against a community or a v3 user.
+		if c.Username != "" {
+			return Credentials{Version: "3", Username: c.Username, AuthProto: c.AuthProto, AuthPass: c.AuthPass, PrivProto: c.PrivProto, PrivPass: c.PrivPass}.Validate()
+		}
 	case "1", "2c":
 		if c.Community == "" {
 			return errors.New("community is required for SNMP v" + c.Version)
@@ -163,6 +167,12 @@ func Dial(ctx context.Context, host string, port int, creds Credentials, opts Op
 		return nil, fmt.Errorf("open connection: %w", err)
 	}
 	return &Client{g: g, useBulk: creds.Version != "1" && !opts.NoBulk}, nil
+}
+
+// TrapUser says whether SNMPv3 traps from the device are checked against these credentials'
+// user: a v3 device's own, or one given to a ping-only device for its traps.
+func (c Credentials) TrapUser() bool {
+	return c.Username != "" && (c.Version == "3" || c.Version == VersionNone)
 }
 
 // USM returns SNMPv3 security settings for these credentials.

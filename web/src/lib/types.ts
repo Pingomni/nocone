@@ -299,7 +299,7 @@ export interface ServiceView {
 export interface SystemConfig {
   listeners: ListenerValues
   receives_here: boolean
-  status?: { udp: ListenerState; tcp: ListenerState; tls: ListenerState; traps: ListenerState; flows: ListenerState }
+  status?: { udp: ListenerState; tcp: ListenerState; tls: ListenerState; traps: ListenerState; flows: ListenerState; traps_refused?: { address: string; reason: string; traps: number; last_seen: string }[] }
   services: Record<string, ServiceView>
 }
 
