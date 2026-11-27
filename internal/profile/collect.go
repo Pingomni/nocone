@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -410,6 +411,8 @@ func attrText(a Attr, parts []string, cell func(int) snmp.Var, portNames map[int
 	var text string
 	var raw []byte
 	switch {
+	case a.IndexAddress:
+		return indexAddress(parts)
 	case a.IndexTail > 0 && len(parts) >= a.IndexTail:
 		tail := parts[len(parts)-a.IndexTail:]
 		text = strings.Join(tail, ".")
@@ -460,16 +463,42 @@ func attrText(a Attr, parts []string, cell func(int) snmp.Var, portNames map[int
 	return text
 }
 
+// indexAddress turns <type>.<length>.<bytes> into an address: 1.4.10.0.0.1 is 10.0.0.1.
+func indexAddress(parts []string) string {
+	if len(parts) < 2 {
+		return ""
+	}
+	n, err := strconv.Atoi(parts[1])
+	if err != nil || len(parts) < 2+n {
+		return ""
+	}
+	raw := make([]byte, 0, n)
+	for _, p := range parts[2 : 2+n] {
+		b, err := strconv.Atoi(p)
+		if err != nil || b < 0 || b > 255 {
+			return ""
+		}
+		raw = append(raw, byte(b))
+	}
+	// An address with a zone carries four more bytes for it.
+	switch len(raw) {
+	case 8:
+		raw = raw[:4]
+	case 20:
+		raw = raw[:16]
+	}
+	if len(raw) != 4 && len(raw) != 16 {
+		return ""
+	}
+	return formatIP(raw, "")
+}
+
 func formatIP(raw []byte, fallback string) string {
 	switch len(raw) {
 	case 4:
 		return fmt.Sprintf("%d.%d.%d.%d", raw[0], raw[1], raw[2], raw[3])
 	case 16:
-		groups := make([]string, 8)
-		for i := range groups {
-			groups[i] = fmt.Sprintf("%x", uint16(raw[i*2])<<8|uint16(raw[i*2+1]))
-		}
-		return strings.Join(groups, ":")
+		return netip.AddrFrom16([16]byte(raw)).String()
 	}
 	return fallback
 }

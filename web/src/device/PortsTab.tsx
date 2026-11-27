@@ -4,10 +4,9 @@ import { SensorHistory } from './PortSensors'
 import { EVENT_STATUS } from './ReadingLimits'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Sparkline } from '../charts/Sparkline'
 import { DataTable } from '../components/DataTable'
-import { PortHeatmap } from '../components/PortHeatmap'
 import { TopTalkers } from '../components/TopTalkers'
 import { api } from '../lib/api'
 import { ago, bits, count, speed } from '../lib/format'
@@ -174,7 +173,6 @@ function RemovedPorts({ deviceId, list, canWrite }: { deviceId: string; list: De
 }
 
 export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canWrite }: { deviceId: string; device: Device; ports: Port[]; entities: Entity[]; canWrite: boolean }) {
-  const navigate = useNavigate()
   const removed = useQuery({ queryKey: ['deleted-ports', deviceId], queryFn: () => api.get<DeletedPort[]>(`/devices/${deviceId}/ports/deleted`), refetchInterval: 60_000 })
   const byKind = (kind: string) => entities.filter(e => e.kind === kind)
   const addresses = byKind('ip_address')
@@ -234,7 +232,6 @@ export function PortsTab({ deviceId, device: deviceRecord, ports, entities, canW
       <Subnav label="Port sections" items={items} active={active} onOpen={open} />
       {isPorts && (
         <>
-          {active === 'basic' && <div className="grid" style={{ marginBottom: 14 }}><PortHeatmap ports={ports} onSelect={id => navigate(portPath(deviceId, id))} /></div>}
           <section className="panel">
             <div className="filter-bar">
               <div className="segmented" role="group" aria-label="Show ports">

@@ -97,12 +97,15 @@ type StateDef struct {
 
 // Attr is one extra field.
 type Attr struct {
-	Col       int               `yaml:"col"`        // column number
-	Index     int               `yaml:"index"`      // 1-based part of the row index, when the data is in the index
-	IndexTail int               `yaml:"index_tail"` // the last N index parts, for addresses in the index
-	Format    string            `yaml:"format"`     // "", "ip", "mac", "hex", "ticks" or "map"
-	Map       map[string]string `yaml:"map"`
-	PortName  bool              `yaml:"port_name"` // the value is an interface index; show its name
+	Col       int `yaml:"col"`        // column number
+	Index     int `yaml:"index"`      // 1-based part of the row index, when the data is in the index
+	IndexTail int `yaml:"index_tail"` // the last N index parts, for addresses in the index
+	// IndexAddress reads an address from an index laid out as <type>.<length>.<bytes>, as the
+	// IP-MIB's ipAddressTable is. A zone index after the bytes is left out.
+	IndexAddress bool              `yaml:"index_address"`
+	Format       string            `yaml:"format"` // "", "ip", "mac", "hex", "ticks" or "map"
+	Map          map[string]string `yaml:"map"`
+	PortName     bool              `yaml:"port_name"` // the value is an interface index; show its name
 }
 
 // Join adds columns from another table whose rows share an index. Its columns appear

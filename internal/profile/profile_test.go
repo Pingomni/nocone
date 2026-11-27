@@ -445,3 +445,44 @@ func keysOf(m map[string]Entity) []string {
 	sort.Strings(out)
 	return out
 }
+
+// The new IP-MIB table holds the address in its index: 1.4.10.4.100.1 is 10.4.100.1. Each row is
+// named after its address, broadcast rows are left out, and IPv6 is read too.
+func TestAddressesInTheIndexAreRead(t *testing.T) {
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec Spec
+	for _, s := range lib.byID["generic"].Entities {
+		if s.ID == "ip-address" {
+			spec = s
+		}
+	}
+	const table = "1.3.6.1.2.1.4.34.1"
+	row := func(index string, ifIndex, kind int) []snmp.Var {
+		return []snmp.Var{intVar(table+".3."+index, ifIndex), intVar(table+".4."+index, kind)}
+	}
+	var vars []snmp.Var
+	vars = append(vars, row("1.4.10.4.100.1", 5, 1)...)
+	vars = append(vars, row("1.4.10.4.100.255", 5, 3)...)
+	vars = append(vars, row("2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.1", 5, 1)...)
+	vars = append(vars, row("3.8.192.168.2.1.0.0.0.7", 6, 1)...)
+	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{table: vars}}, spec, map[int]string{5: "mgmt1/1/1", 6: "vlan120"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, e := range got {
+		names[e.Name] = e.Attrs["port"]
+	}
+	want := map[string]string{"10.4.100.1": "mgmt1/1/1", "2001:db8::1": "mgmt1/1/1", "192.168.2.1": "vlan120"}
+	if len(names) != len(want) {
+		t.Fatalf("got %v", names)
+	}
+	for name, port := range want {
+		if names[name] != port {
+			t.Fatalf("got %v, want %v", names, want)
+		}
+	}
+}

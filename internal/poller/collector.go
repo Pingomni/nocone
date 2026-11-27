@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -260,6 +261,10 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 				}
 			}
 		}
+		if spec.Kind == "ip_address" && err == nil {
+			rows = withoutListedIPv4(client, spec, rows)
+			nameUnknownInterfaces(client, rows)
+		}
 		// A reading someone added by hand says nothing about the model.
 		record := spec.Kind != "custom"
 		if record && result.Parts == nil {
@@ -276,6 +281,70 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 			result.Parts[spec.ID] = Part{Kind: spec.Kind, Rows: len(rows), At: specStarted.Unix()}
 		}
 		result.Specs = append(result.Specs, SpecResult{SpecID: spec.ID, Kind: spec.Kind, Rows: rows})
+	}
+}
+
+// The IP-MIB has two address tables: the old one lists IPv4 only, the new one both. A device that
+// fills both would show each IPv4 address twice, so the new table keeps what the old one lacks.
+func withoutListedIPv4(client profile.Walker, spec profile.Spec, rows []profile.Entity) []profile.Entity {
+	const ipAdEntAddr = "1.3.6.1.2.1.4.20.1.1"
+	if spec.Table != "1.3.6.1.2.1.4.34.1" {
+		return rows
+	}
+	listed, err := client.Walk(ipAdEntAddr)
+	if err != nil || len(listed) == 0 {
+		return rows
+	}
+	known := make(map[string]bool, len(listed))
+	for _, v := range listed {
+		known[strings.TrimPrefix(v.OID, ipAdEntAddr+".")] = true
+	}
+	return slices.DeleteFunc(rows, func(e profile.Entity) bool { return known[e.Attrs["address"]] })
+}
+
+// An address can sit on an interface the interface table leaves out, such as a loopback, so its
+// port is only a number. The interface's own name is asked for, and failing that it says so.
+func nameUnknownInterfaces(client profile.Walker, rows []profile.Entity) {
+	const ifName, ifDescr = "1.3.6.1.2.1.31.1.1.1.1.", "1.3.6.1.2.1.2.2.1.2."
+	var oids []string
+	seen := map[string]bool{}
+	for _, e := range rows {
+		if p := e.Attrs["port"]; p != "" && !seen[p] {
+			if _, err := strconv.Atoi(p); err == nil {
+				seen[p] = true
+				oids = append(oids, ifName+p, ifDescr+p)
+			}
+		}
+	}
+	if len(oids) == 0 {
+		return
+	}
+	got := map[string]snmp.Var{}
+	for chunk := range slices.Chunk(oids, 40) { // one request holds only so many
+		if part, err := client.Get(chunk...); err == nil {
+			maps.Copy(got, part)
+		}
+	}
+	names := map[string]string{}
+	for idx := range seen {
+		for _, prefix := range []string{ifDescr, ifName} { // ifName wins when both answer
+			if v, ok := got[prefix+idx]; ok && v.Exists() {
+				if text := strings.TrimSpace(v.String()); text != "" {
+					names[idx] = text
+				}
+			}
+		}
+	}
+	for i := range rows {
+		p := rows[i].Attrs["port"]
+		if !seen[p] {
+			continue
+		}
+		if name := names[p]; name != "" {
+			rows[i].Attrs["port"] = name
+		} else {
+			rows[i].Attrs["port"] = "Interface " + p
+		}
 	}
 }
 
