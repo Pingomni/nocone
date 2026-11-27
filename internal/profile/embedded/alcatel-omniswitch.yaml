@@ -1,0 +1,151 @@
+# Written from Alcatel-Lucent Enterprise's published ALCATEL-ENT1-CHASSIS-MIB, ALCATEL-ENT1-HEALTH-MIB,
+# ALCATEL-IND1-CHASSIS-MIB and ALCATEL-IND1-HEALTH-MIB. Not yet checked against real hardware.
+# AOS 8 answers in the ENT1 tree (6486.801), AOS 6 and 7 in the IND1 tree (6486.800); each device
+# answers only one of them. Chassis tables share the ENTITY-MIB index, so rows take their name from
+# entPhysicalName (joined as column 107).
+id: alcatel-omniswitch
+name: Alcatel-Lucent Enterprise OmniSwitch
+vendor: Alcatel-Lucent Enterprise
+type: network
+extends: generic
+provenance: [ALCATEL-ENT1-CHASSIS-MIB, ALCATEL-ENT1-HEALTH-MIB, ALCATEL-IND1-CHASSIS-MIB, ALCATEL-IND1-HEALTH-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.6486]
+entities:
+  # --- AOS 8 (ENT1) ---
+  - id: omniswitch-module
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.6486.801.1.1.1.1.1.1.1
+    name: "{107|4|index}"
+    interval: 120
+    state: 2
+    states: &oper
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Testing, level: warning}
+      "4": {text: Unknown, level: warning}
+      "5": {text: Secondary, level: ok}
+      "7": {text: Unpowered, level: warning}
+      "8": {text: Master, level: ok}
+      "9": {text: Idle, level: ok}
+      "10": {text: Power save, level: ok}
+    exclude: {2: ["6"]}
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      model: {col: 4}
+      part: {col: 5}
+  - id: omniswitch-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6486.801.1.1.1.1.1.2.1
+    name: "{107|index}"
+    value: 1
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: &temp
+      "1": {text: Unknown, level: warning}
+      "3": {text: Normal, level: ok}
+      "4": {text: Over threshold, level: warning}
+      "5": {text: Over danger threshold, level: critical}
+    exclude: {4: ["2"]}
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      threshold: {col: 2}
+      danger_threshold: {col: 3}
+  - id: omniswitch-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.6486.801.1.1.1.3.1.1.11.1
+    name: "Fan {index}"
+    value: 4
+    unit: rpm
+    interval: 120
+    state: 2
+    states: &fan
+      "0": {text: No status, level: ok}
+      "1": {text: Not running, level: critical}
+      "2": {text: Running, level: ok}
+  - id: omniswitch-psu-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.6486.801.1.1.1.1.1.1.1
+    name: "{36|107|index}"
+    value: 34
+    unit: W
+    interval: 300
+    require: {105: ["6"]}
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      wattage: {col: 39}
+  - id: omniswitch-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.6486.801.1.2.1.16.1.1.1.1.1
+    name: "CPU slot {index}"
+    value: 11
+    unit: "%"
+    interval: 60
+  - id: omniswitch-memory
+    kind: memory
+    table: 1.3.6.1.4.1.6486.801.1.2.1.16.1.1.1.1.1
+    name: "Memory slot {index}"
+    value: 8
+    unit: "%"
+    interval: 60
+  # --- AOS 6 and 7 (IND1) ---
+  - id: omniswitch-ind1-module
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.6486.800.1.1.1.1.1.1.1
+    name: "{107|5|index}"
+    interval: 120
+    state: 2
+    states: *oper
+    exclude: {2: ["6"]}
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      model: {col: 5}
+      part: {col: 7}
+  - id: omniswitch-ind1-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6486.800.1.1.1.3.1.1.3.1
+    name: "{107|index}"
+    value: 4
+    unit: "°C"
+    interval: 120
+    state: 6
+    states: *temp
+    exclude: {6: ["2"]}
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      threshold: {col: 7}
+      danger_threshold: {col: 8}
+  - id: omniswitch-ind1-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.6486.800.1.1.1.3.1.1.11.1
+    name: "Fan {index}"
+    interval: 120
+    state: 2
+    states: *fan
+  - id: omniswitch-ind1-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.6486.800.1.2.1.16.1.1.2.1.1
+    name: "CPU slot {index}"
+    value: 15
+    unit: "%"
+    interval: 60
+  - id: omniswitch-ind1-memory
+    kind: memory
+    table: 1.3.6.1.4.1.6486.800.1.2.1.16.1.1.2.1.1
+    name: "Memory slot {index}"
+    value: 11
+    unit: "%"
+    interval: 60

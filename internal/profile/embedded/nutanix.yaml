@@ -1,0 +1,100 @@
+# Written from Nutanix's published NUTANIX-MIB. Not yet checked against real hardware.
+# Polled through the cluster's Controller VMs; a CVM that reports itself as Linux is recognised
+# by its cluster name.
+id: nutanix
+name: Nutanix cluster
+vendor: Nutanix
+type: hypervisor
+extends: linux
+provenance: [NUTANIX-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.41263]
+  probe: 1.3.6.1.4.1.41263.501.0 # clusterName
+entities:
+  - id: nutanix-cluster-status
+    kind: status
+    name: Cluster
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.41263.503.0 # clusterStatus, text
+      cluster: 1.3.6.1.4.1.41263.501.0 # clusterName
+      version: 1.3.6.1.4.1.41263.502.0 # clusterVersion
+    states:
+      "started": {text: Started, level: ok}
+      "stopped": {text: Stopped, level: critical}
+  - id: nutanix-cluster-storage
+    kind: storage
+    name: Cluster storage
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.41263.505.0 # clusterUsedStorageCapacity
+      total: 1.3.6.1.4.1.41263.504.0 # clusterTotalStorageCapacity
+  # The MIB gives the Controller VM statuses as free text without listing the values, so they
+  # are shown as reported, without an alarm level.
+  - id: nutanix-cvm
+    kind: status
+    subtype: controller vm
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.41263.11.1 # controllerStatusTable
+    interval: 60
+    state: 3 # cstControllerVMStatus
+    attrs:
+      data_services: {col: 4}
+      metadata_services: {col: 5}
+  - id: nutanix-storage-pool
+    kind: storage
+    name: "{3|index}"
+    table: 1.3.6.1.4.1.41263.7.1 # storagePoolInformationTable
+    value: 5 # spitUsedCapacity
+    percent: 4 # spitTotalCapacity
+    unit: "%"
+    interval: 300
+    attrs:
+      iops: {col: 6}
+      latency_us: {col: 7}
+  - id: nutanix-container
+    kind: storage
+    name: "{3|index}"
+    table: 1.3.6.1.4.1.41263.8.1 # containerInformationTable
+    value: 5 # citUsedCapacity
+    percent: 4 # citTotalCapacity
+    unit: "%"
+    interval: 300
+    attrs:
+      iops: {col: 6}
+      latency_us: {col: 7}
+  - id: nutanix-disk
+    kind: status
+    subtype: disk
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.41263.3.1 # diskStatusTable
+    interval: 300
+    state: 13 # dstState
+    states:
+      "1": {text: Online, level: ok}
+      "2": {text: Offline, level: critical}
+    attrs:
+      serial: {col: 4}
+      cvm: {col: 3}
+      total_bytes: {col: 6}
+      free_bytes: {col: 7}
+  - id: nutanix-host-cpu
+    kind: processor
+    name: "{3|index}"
+    table: 1.3.6.1.4.1.41263.9.1 # hypervisorInformationTable
+    value: 6 # hypervisorCpuUsagePercent
+    unit: "%"
+    interval: 60
+    attrs:
+      cpus: {col: 5}
+      vms: {col: 4}
+  - id: nutanix-host-memory
+    kind: memory
+    name: "{3|index}"
+    table: 1.3.6.1.4.1.41263.9.1 # hypervisorInformationTable
+    value: 8 # hypervisorMemoryUsagePercent
+    unit: "%"
+    interval: 60
+    attrs:
+      memory_bytes: {col: 7}

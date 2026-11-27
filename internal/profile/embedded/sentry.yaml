@@ -1,0 +1,381 @@
+# Written from Server Technology's published Sentry4-MIB and Sentry3-MIB. Not yet checked against
+# real hardware. Sentry4 (PRO2, PRO1 and later firmware) and Sentry3 (CW, CX, Smart and Switched
+# towers) answer different trees, so a PDU fills only the entities of the MIB it speaks.
+# Sentry4 temperatures follow the global st4TempSensorScale; they are read as Celsius, the scale
+# set at the factory in most regions. Sentry3 gives the scale per row and both are handled.
+# A negative reading means "not available" in both MIBs, so those rows are skipped.
+id: sentry
+name: Server Technology Sentry PDU
+vendor: Server Technology
+type: power
+extends: generic
+provenance: [Sentry4-MIB, Sentry3-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.1718]
+entities:
+  # ---- Sentry4 ----
+  - id: sentry4-unit
+    kind: status
+    subtype: pdu
+    table: 1.3.6.1.4.1.1718.4.1.2.3.1 # st4UnitMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.2.2.1, from: 100} # st4UnitConfigEntry
+    name: "{103|102|index}" # st4UnitName, st4UnitID
+    interval: 60
+    state: 1 # st4UnitStatus
+    states: &st4status
+      "0": {text: Normal, level: ok}
+      "1": {text: Disabled, level: ok}
+      "2": {text: Purged, level: ok}
+      "5": {text: Reading, level: ok}
+      "6": {text: Settling, level: ok}
+      "7": {text: Not found, level: warning}
+      "8": {text: Lost, level: warning}
+      "9": {text: Read error, level: warning}
+      "10": {text: No communication, level: warning}
+      "11": {text: Power error, level: critical}
+      "12": {text: Breaker tripped, level: critical}
+      "13": {text: Fuse blown, level: critical}
+      "14": {text: Low alarm, level: critical}
+      "15": {text: Low warning, level: warning}
+      "16": {text: High warning, level: warning}
+      "17": {text: High alarm, level: critical}
+      "18": {text: Alarm, level: critical}
+      "19": {text: Under limit, level: warning}
+      "20": {text: Over limit, level: warning}
+      "21": {text: Memory failure, level: critical}
+      "22": {text: Profile error, level: warning}
+      "23": {text: Conflict, level: warning}
+    attrs:
+      serial: {col: 104} # st4UnitProductSN
+      model: {col: 105} # st4UnitModel
+  - id: sentry4-cord-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.1718.4.1.3.3.1 # st4InputCordMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.3.2.1, from: 100} # st4InputCordConfigEntry
+    name: "{103|102|index}" # st4InputCordName, st4InputCordID
+    value: 3 # st4InputCordActivePower, watts
+    unit: W
+    interval: 60
+    state: 2 # st4InputCordStatus
+    states: *st4status
+    exclude_match: {3: ["^-"]}
+  - id: sentry4-phase-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.1718.4.1.5.3.1 # st4PhaseMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.5.2.1, from: 100} # st4PhaseConfigEntry
+    name: "Phase {104|102|index}" # st4PhaseLabel, st4PhaseID
+    value: 6 # st4PhaseCurrent, hundredths of amps
+    scale: 0.01
+    unit: A
+    interval: 60
+    state: 2 # st4PhaseStatus
+    states: *st4status
+    exclude_match: {6: ["^-"]}
+  - id: sentry4-phase-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.1718.4.1.5.3.1
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.5.2.1, from: 100}
+    name: "Phase {104|102|index}"
+    value: 3 # st4PhaseVoltage, tenths of volts
+    scale: 0.1
+    unit: V
+    interval: 60
+    state: 4 # st4PhaseVoltageStatus
+    states: *st4status
+    exclude_match: {3: ["^-"]}
+  - id: sentry4-phase-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.1718.4.1.5.3.1
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.5.2.1, from: 100}
+    name: "Phase {104|102|index}"
+    value: 8 # st4PhaseActivePower, watts
+    unit: W
+    interval: 60
+    exclude_match: {8: ["^-"]}
+  - id: sentry4-breaker
+    kind: status
+    subtype: breaker
+    table: 1.3.6.1.4.1.1718.4.1.6.3.1 # st4OcpMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.6.2.1, from: 100} # st4OcpConfigEntry
+    name: "Breaker {104|102|index}" # st4OcpLabel, st4OcpID
+    interval: 60
+    state: 1 # st4OcpStatus
+    states: *st4status
+  - id: sentry4-branch-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.1718.4.1.7.3.1 # st4BranchMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.7.2.1, from: 100} # st4BranchConfigEntry
+    name: "Branch {104|102|index}" # st4BranchLabel, st4BranchID
+    value: 3 # st4BranchCurrent, hundredths of amps
+    scale: 0.01
+    unit: A
+    interval: 60
+    state: 4 # st4BranchCurrentStatus
+    states: *st4status
+    exclude_match: {3: ["^-"]}
+  - id: sentry4-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.1718.4.1.8.3.1 # st4OutletMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.8.2.1, from: 100} # st4OutletConfigEntry
+    name: "{103|102|index}" # st4OutletName, st4OutletID
+    value: 3 # st4OutletCurrent, hundredths of amps
+    scale: 0.01
+    unit: A
+    state: 4 # st4OutletCurrentStatus
+    states: *st4status
+    exclude_match: {3: ["^-"]}
+  - id: sentry4-outlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.1718.4.1.8.3.1
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.8.2.1, from: 100}
+    name: "{103|102|index}"
+    value: 7 # st4OutletActivePower, watts
+    unit: W
+    exclude_match: {7: ["^-"]}
+  - id: sentry4-outlet-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.1718.4.1.8.3.1
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.8.2.1, from: 100}
+    name: "{103|102|index}"
+    state: 1 # st4OutletState
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: "On", level: ok}
+      "2": {text: "Off", level: ok}
+  - id: sentry4-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1718.4.1.9.3.1 # st4TempSensorMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.9.2.1, from: 100} # st4TempSensorConfigEntry
+    name: "{103|102|index}" # st4TempSensorName, st4TempSensorID
+    value: 1 # st4TempSensorValue, tenths of a degree
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 2 # st4TempSensorStatus
+    states: *st4status
+    exclude_match: {1: ["^-"]}
+  - id: sentry4-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.1718.4.1.10.3.1 # st4HumidSensorMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.10.2.1, from: 100} # st4HumidSensorConfigEntry
+    name: "{103|102|index}"
+    value: 1 # st4HumidSensorValue, percent relative humidity
+    unit: "%"
+    interval: 120
+    state: 2 # st4HumidSensorStatus
+    states: *st4status
+    exclude_match: {1: ["^-"]}
+  - id: sentry4-water
+    kind: status
+    subtype: water
+    table: 1.3.6.1.4.1.1718.4.1.11.3.1 # st4WaterSensorMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.11.2.1, from: 100} # st4WaterSensorConfigEntry
+    name: "{103|102|index}"
+    interval: 60
+    state: 1 # st4WaterSensorStatus
+    states: *st4status
+  - id: sentry4-contact
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.1718.4.1.12.3.1 # st4CcSensorMonitorEntry
+    join:
+      - {table: 1.3.6.1.4.1.1718.4.1.12.2.1, from: 100} # st4CcSensorConfigEntry
+    name: "{103|102|index}"
+    interval: 60
+    state: 1 # st4CcSensorStatus
+    states: *st4status
+  # ---- Sentry3 ----
+  - id: sentry3-tower
+    kind: status
+    subtype: pdu
+    table: 1.3.6.1.4.1.1718.3.2.1.1 # towerEntry
+    name: "{3|2|index}" # towerName, towerID
+    interval: 60
+    state: 4 # towerStatus
+    states:
+      "0": {text: Normal, level: ok}
+      "1": {text: No communication, level: warning}
+      "2": {text: Fan failed, level: critical}
+      "3": {text: Over temperature, level: critical}
+      "4": {text: Memory failure, level: critical}
+      "5": {text: Out of balance, level: warning}
+    attrs:
+      serial: {col: 6} # towerProductSN
+      model: {col: 7} # towerModelNumber
+  - id: sentry3-infeed
+    kind: status
+    subtype: infeed
+    table: 1.3.6.1.4.1.1718.3.2.2.1 # infeedEntry
+    name: "{3|2|index}" # infeedName, infeedID
+    interval: 60
+    state: 5 # infeedStatus
+    states: &st3power
+      "0": {text: "Off", level: warning}
+      "1": {text: "On", level: ok}
+      "2": {text: "Off, waiting", level: ok}
+      "3": {text: "On, waiting", level: ok}
+      "4": {text: "Off, error", level: critical}
+      "5": {text: "On, error", level: critical}
+      "6": {text: No communication, level: warning}
+      "7": {text: Reading, level: ok}
+      "8": {text: "Off, fuse blown", level: critical}
+      "9": {text: "On, fuse blown", level: critical}
+  - id: sentry3-infeed-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.1718.3.2.2.1
+    name: "{3|2|index}"
+    value: 7 # infeedLoadValue, hundredths of amps
+    scale: 0.01
+    unit: A
+    interval: 60
+    state: 6 # infeedLoadStatus
+    states: &st3load
+      "0": {text: Normal, level: ok}
+      "1": {text: Not on, level: ok}
+      "2": {text: Reading, level: ok}
+      "3": {text: Load low, level: warning}
+      "4": {text: Load high, level: warning}
+      "5": {text: Overload, level: critical}
+      "6": {text: Read error, level: warning}
+      "7": {text: No communication, level: warning}
+    exclude_match: {7: ["^-"]}
+    attrs:
+      capacity_amps: {col: 10} # infeedCapacity
+  - id: sentry3-infeed-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.1718.3.2.2.1
+    name: "{3|2|index}"
+    value: 11 # infeedVoltage, tenths of volts
+    scale: 0.1
+    unit: V
+    interval: 60
+    exclude_match: {11: ["^-"]}
+  - id: sentry3-infeed-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.1718.3.2.2.1
+    name: "{3|2|index}"
+    value: 12 # infeedPower, watts
+    unit: W
+    interval: 60
+    exclude_match: {12: ["^-"]}
+  - id: sentry3-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.1718.3.2.3.1 # outletEntry
+    name: "{3|2|index}" # outletName, outletID
+    value: 7 # outletLoadValue, hundredths of amps
+    scale: 0.01
+    unit: A
+    state: 6 # outletLoadStatus
+    states: *st3load
+    exclude_match: {7: ["^-"]}
+  - id: sentry3-outlet-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.1718.3.2.3.1
+    name: "{3|2|index}"
+    state: 5 # outletStatus
+    states:
+      "0": {text: "Off", level: ok}
+      "1": {text: "On", level: ok}
+      "2": {text: "Off, waiting", level: ok}
+      "3": {text: "On, waiting", level: ok}
+      "4": {text: "Off, error", level: critical}
+      "5": {text: "On, error", level: critical}
+      "6": {text: No communication, level: warning}
+      "7": {text: Reading, level: ok}
+      "8": {text: "Off, fuse blown", level: critical}
+      "9": {text: "On, fuse blown", level: critical}
+  - id: sentry3-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1718.3.2.5.1 # tempHumidSensorEntry
+    name: "{3|2|index}" # tempHumidSensorName, tempHumidSensorID
+    value: 6 # tempHumidSensorTempValue, tenths of a degree
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 5 # tempHumidSensorTempStatus
+    states: &st3temp
+      "0": {text: Normal, level: ok}
+      "1": {text: Not found, level: warning}
+      "2": {text: Reading, level: ok}
+      "3": {text: Low, level: warning}
+      "4": {text: High, level: critical}
+      "5": {text: Read error, level: warning}
+      "6": {text: Lost, level: warning}
+      "7": {text: No communication, level: warning}
+    exclude: {4: ["1"], 13: ["1"]} # sensor not found; Fahrenheit rows are read below
+    exclude_match: {6: ["^-"]}
+  - id: sentry3-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1718.3.2.5.1
+    name: "{3|2|index}"
+    value: 6
+    scale: 0.0555555556 # tenths of °F to °C
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 5
+    states: *st3temp
+    require: {13: ["1"]} # tempHumidSensorTempScale fahrenheit
+    exclude: {4: ["1"]}
+    exclude_match: {6: ["^-"]}
+  - id: sentry3-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.1718.3.2.5.1
+    name: "{3|2|index}"
+    value: 10 # tempHumidSensorHumidValue
+    unit: "%"
+    interval: 120
+    state: 9 # tempHumidSensorHumidStatus
+    states:
+      "0": {text: Normal, level: ok}
+      "1": {text: Not found, level: warning}
+      "2": {text: Reading, level: ok}
+      "3": {text: Low, level: warning}
+      "4": {text: High, level: warning}
+      "5": {text: Read error, level: warning}
+      "6": {text: Lost, level: warning}
+      "7": {text: No communication, level: warning}
+    exclude: {4: ["1"]}
+    exclude_match: {10: ["^-"]}
+  - id: sentry3-contact
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.1718.3.2.6.1 # contactClosureEntry
+    name: "{3|2|index}" # contactClosureName, contactClosureID
+    interval: 60
+    state: 4 # contactClosureStatus
+    states:
+      "0": {text: Normal, level: ok}
+      "1": {text: Alarm, level: critical}
+      "2": {text: No communication, level: warning}

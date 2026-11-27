@@ -1,0 +1,73 @@
+# Written from Cradlepoint's published WIPIPE-MIB and CP-SYSTEM-MIB. Not yet checked against real hardware.
+id: cradlepoint
+name: Cradlepoint
+vendor: Cradlepoint
+type: network
+extends: generic
+provenance: [WIPIPE-MIB, CP-SYSTEM-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.20992]
+entities:
+  - id: cradlepoint-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.20992.4.2.0} # cpuUtilization
+  - id: cradlepoint-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.20992.4.6.0} # memoryUtilization
+  - id: cradlepoint-wan
+    kind: status
+    name: WAN
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.20992.4.13.0 # wanStatus
+      interface: 1.3.6.1.4.1.20992.4.15.0 # wanInterfaceName
+    states:
+      "1": {text: Plugged in, level: ok}
+      "2": {text: Unplugged, level: warning}
+      "3": {text: Connected, level: ok}
+      "4": {text: Disconnected, level: critical}
+      "5": {text: Standby, level: ok}
+  - id: cradlepoint-modem-signal
+    kind: wireless_link
+    subtype: cellular
+    table: 1.3.6.1.4.1.20992.1.2.2.1
+    name: "{2|index}"
+    value: 4 # mdmSignalStrength
+    unit: dBm
+    interval: 60
+    attrs:
+      port: {col: 3}
+      ecio: {col: 6}
+      cinr: {col: 12}
+      sinr: {col: 13}
+      rsrp_dbm: {col: 14}
+      rsrq: {col: 15}
+      band: {col: 17}
+      carrier: {col: 18}
+  # Modems that sit unused in a failover setup report notconfigured or userstopped.
+  - id: cradlepoint-modem-status
+    kind: status
+    table: 1.3.6.1.4.1.20992.1.2.2.1
+    name: "{2|index}"
+    interval: 60
+    state: 5
+    states:
+      "1": {text: Established, level: ok}
+      "2": {text: Establishing, level: warning}
+      "3": {text: Ready, level: ok}
+      "4": {text: Error, level: critical}
+      "5": {text: Disconnected, level: warning}
+      "6": {text: Disconnecting, level: warning}
+      "7": {text: Suspended, level: warning}
+      "8": {text: No SIM, level: warning}
+      "9": {text: Not configured, level: ok}
+      "10": {text: Stopped by user, level: ok}
+    attrs:
+      serial: {col: 7}
+      firmware: {col: 8}

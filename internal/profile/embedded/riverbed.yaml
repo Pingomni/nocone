@@ -1,0 +1,76 @@
+# Written from Riverbed's published STEELHEAD-MIB. Not yet checked against real hardware.
+id: riverbed
+name: Riverbed SteelHead
+vendor: Riverbed
+type: network
+extends: generic
+provenance: [STEELHEAD-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.17163]
+entities:
+  - id: steelhead-health
+    kind: status
+    name: System health
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.17163.1.1.2.7.0 # systemHealth
+      notes: 1.3.6.1.4.1.17163.1.1.2.10.0 # healthNotes
+    states:
+      "10000": {text: Healthy, level: ok}
+      "30000": {text: Degraded, level: warning}
+      "31000": {text: Admission control, level: warning}
+      "50000": {text: Critical, level: critical}
+  - id: steelhead-service
+    kind: status
+    name: Optimization service
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.17163.1.1.2.8.0} # optServiceStatus
+    states:
+      "0": {text: None, level: warning}
+      "1": {text: Unmanaged, level: warning}
+      "2": {text: Running, level: ok}
+      "3": {text: Stopping, level: warning}
+      "4": {text: Stopping, level: warning}
+      "5": {text: Stopping, level: warning}
+      "6": {text: Stopping, level: warning}
+      "7": {text: Pending, level: warning}
+      "8": {text: Stopped, level: critical}
+  - id: steelhead-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17163.1.1.2.9.0}
+  - id: steelhead-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17163.1.1.5.1.4.0} # cpuUtil1
+  - id: steelhead-optimized-connections
+    kind: sessions
+    name: Optimized connections
+    unit: connections
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.17163.1.1.5.2.1.0 # optimizedConnections
+      max: 1.3.6.1.4.1.17163.1.1.2.13.1.0 # shMaxConnections
+  - id: steelhead-passthrough-connections
+    kind: sessions
+    name: Pass-through connections
+    unit: connections
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17163.1.1.5.2.2.0}
+  - id: steelhead-half-open-connections
+    kind: sessions
+    name: Half-open connections
+    unit: connections
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17163.1.1.5.2.3.0}
+  - id: steelhead-asymmetric-routes
+    kind: sessions
+    name: Asymmetric routes
+    unit: routes
+    interval: 300
+    scalar: {value: 1.3.6.1.4.1.17163.1.1.2.14.0}

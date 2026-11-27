@@ -1,0 +1,41 @@
+# Written from Hikvision's published HIK-DEVICE-MIB. Not yet checked against real hardware.
+# Covers Hikvision cameras and recorders. The MIB has no health or sensor objects, only load and
+# disk use; a device that reports itself as Linux is recognised by its device type.
+id: hikvision
+name: Hikvision camera / NVR
+vendor: Hikvision
+type: network
+extends: linux
+provenance: [HIK-DEVICE-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.39165]
+  probe: 1.3.6.1.4.1.39165.1.1.0 # deviceType
+entities:
+  - id: hikvision-device
+    kind: inventory
+    name: Device
+    interval: 3600
+    scalar:
+      model: 1.3.6.1.4.1.39165.1.1.0 # deviceType
+      hardware: 1.3.6.1.4.1.39165.1.2.0 # hardwVersion
+      firmware: 1.3.6.1.4.1.39165.1.3.0 # softwVersion
+      device_id: 1.3.6.1.4.1.39165.1.5.0 # deviceID
+      manufacturer: 1.3.6.1.4.1.39165.1.6.0 # manufacturer
+      video_inputs: 1.3.6.1.4.1.39165.1.20.0 # videoInChanNum
+      # The MIB doesn't say what units memory size and use are given in, so they are kept as text.
+      memory_size: 1.3.6.1.4.1.39165.1.10.0 # memSize
+      memory_used: 1.3.6.1.4.1.39165.1.11.0 # memUsed
+  - id: hikvision-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.39165.1.7.0} # cpuPercent
+  - id: hikvision-disk
+    kind: storage
+    name: Disk
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.39165.1.9.0 # diskPercent
+      disk_size: 1.3.6.1.4.1.39165.1.8.0 # diskSize

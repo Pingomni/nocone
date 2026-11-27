@@ -1,9 +1,153 @@
-# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+# Written from HP's published HP-ICF-CHASSIS, STATISTICS-MIB, NETSWITCH-MIB, POWERSUPPLY-MIB, FAN-MIB
+# and HP-ICF-TRANSCEIVER-MIB. Not yet checked against real hardware.
+# Covers HP ProCurve and Aruba-OS (ArubaOS-Switch) switches.
 id: hp-aruba
-name: HPE Aruba
+name: HP ProCurve / ArubaOS-Switch
 vendor: HPE
 type: network
 extends: generic
-provenance: ["HP enterprise number; standard MIBs provide the data"]
+provenance: [HP-ICF-CHASSIS, STATISTICS-MIB, NETSWITCH-MIB, POWERSUPPLY-MIB, FAN-MIB, HP-ICF-TRANSCEIVER-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.11]
+entities:
+  - id: procurve-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.11.2.14.11.5.1.9.6.1.0} # hpSwitchCpuStat
+  # hpLocalMemTable: allocated bytes against the total, per slot or stack member
+  - id: procurve-memory
+    kind: memory
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1
+    name: "Memory {index}"
+    value: 7
+    percent: 5
+    unit: "%"
+    interval: 60
+  # hpicfSensorTable: fan, power supply and over-temperature sensors, named by the switch
+  - id: procurve-sensor
+    kind: status
+    table: 1.3.6.1.4.1.11.2.14.11.1.2.6.1
+    name: "{7|index}"
+    interval: 120
+    state: 4
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Bad, level: critical}
+      "3": {text: Warning, level: warning}
+      "4": {text: Good, level: ok}
+    exclude: {4: ["5"]}
+    attrs:
+      failures: {col: 6}
+  # hpSystemAirTempTable reports the reading as text; its over-temperature flag is kept
+  - id: procurve-over-temperature
+    kind: status
+    table: 1.3.6.1.4.1.11.2.14.11.1.2.8.1.1
+    name: "{2|index} temperature"
+    interval: 120
+    state: 6
+    states:
+      "1": {text: Over temperature, level: critical}
+      "2": {text: Normal, level: ok}
+    attrs:
+      current: {col: 3}
+      threshold: {col: 7}
+  # hpicfPsTable (newer Aruba-OS switches)
+  - id: procurve-psu
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.55.1.1.1
+    name: "Power supply {index}"
+    interval: 120
+    state: 2
+    states:
+      "2": {text: Not plugged in, level: warning}
+      "3": {text: Powered, level: ok}
+      "4": {text: Failed, level: critical}
+      "5": {text: Permanent failure, level: critical}
+      "6": {text: Max, level: ok}
+      "7": {text: Auxiliary failure, level: critical}
+      "8": {text: Not powered, level: warning}
+      "9": {text: Auxiliary not powered, level: warning}
+    exclude: {2: ["1"]}
+    attrs:
+      model: {col: 9}
+      max_watts: {col: 7}
+  - id: procurve-psu-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.55.1.1.1
+    name: "Power supply {index}"
+    value: 4
+    unit: "°C"
+    interval: 300
+    exclude: {2: ["1"]}
+  - id: procurve-psu-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.55.1.1.1
+    name: "Power supply {index}"
+    value: 6
+    unit: W
+    interval: 300
+    exclude: {2: ["1"]}
+  # hpicfFanTable (newer Aruba-OS switches)
+  - id: procurve-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.54.2.1.1
+    name: "Fan {index}"
+    interval: 120
+    state: 4
+    states:
+      "0": {text: Failed, level: critical}
+      "2": {text: "Off", level: warning}
+      "3": {text: Under speed, level: warning}
+      "4": {text: Over speed, level: warning}
+      "5": {text: OK, level: ok}
+      "6": {text: Max, level: ok}
+    exclude: {4: ["1"]}
+    attrs:
+      tray: {col: 2}
+  # hpicfXcvrInfoTable, indexed by ifIndex; only modules with digital optical monitoring
+  - id: procurve-optical-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1
+    name: "{port} Rx"
+    value: 15
+    scale: 0.001
+    unit: dBm
+    interval: 300
+    require: {9: ["1"]}
+    exclude: {15: ["-99999999"]}
+    attrs:
+      port: {index: 1, port_name: true}
+      model: {col: 3}
+      serial: {col: 4}
+  - id: procurve-optical-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1
+    name: "{port} Tx"
+    value: 14
+    scale: 0.001
+    unit: dBm
+    interval: 300
+    require: {9: ["1"]}
+    exclude: {14: ["-99999999"]}
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: procurve-optical-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1
+    name: "{port} transceiver"
+    value: 11
+    scale: 0.001
+    unit: "°C"
+    interval: 300
+    require: {9: ["1"]}
+    attrs:
+      port: {index: 1, port_name: true}

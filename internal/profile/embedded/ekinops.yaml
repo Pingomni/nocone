@@ -1,0 +1,99 @@
+# Written from Ekinops' published EKINOPS-MGNT2-MIB. Not yet checked against real hardware.
+# Covers the Ekinops 360 chassis through its management board: what sits in each slot and the
+# chassis alarms. Each alarm object reads off (1) when clear and on (2) when raised.
+id: ekinops
+name: Ekinops 360
+vendor: Ekinops
+type: network
+extends: generic
+provenance: [EKINOPS-MGNT2-MIB, EKINOPS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.20044]
+entities:
+  - id: ekinops-slot
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.20044.7.1.2.1.1 # mgnt2GigmBoardTable
+    name: "Slot {2} {3}"
+    interval: 120
+    state: 10
+    states:
+      "0": {text: Empty, level: ok}
+      "1": {text: Ready, level: ok}
+      "2": {text: Resetting, level: warning}
+      "3": {text: Loading, level: warning}
+      "4": {text: Passive, level: ok}
+      "5": {text: Unknown, level: warning}
+      "6": {text: Not ready, level: critical}
+    exclude: {10: ["0"]}
+    attrs:
+      function: {col: 9}
+  - id: ekinops-critical
+    kind: status
+    name: Critical alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.1.3.0} # mgnt2AlmCritVisual
+    states: &alarm
+      "1": {text: Clear, level: ok}
+      "2": {text: Raised, level: critical}
+  - id: ekinops-major
+    kind: status
+    name: Major alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.1.2.0} # mgnt2AlmUrgVisual
+    states: *alarm
+  - id: ekinops-minor
+    kind: status
+    name: Minor alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.1.1.0} # mgnt2AlmNurgVisual
+    states: &warn
+      "1": {text: Clear, level: ok}
+      "2": {text: Raised, level: warning}
+  - id: ekinops-management
+    kind: status
+    name: Management module
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.0.9.0} # mgnt2AlmAbsFailure
+    states: *alarm
+  - id: ekinops-fans
+    kind: status
+    subtype: fan
+    name: Fan module
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.0.10.0} # mgnt2AlmFansFailure
+    states: *alarm
+  - id: ekinops-power-a
+    kind: status
+    subtype: power supply
+    name: Power input A
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.0.11.0} # mgnt2AlmDef48a
+    states: *alarm
+  - id: ekinops-power-b
+    kind: status
+    subtype: power supply
+    name: Power input B
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.0.12.0} # mgnt2AlmDef48b
+    states: *alarm
+  - id: ekinops-fuse-a
+    kind: status
+    subtype: power supply
+    name: Fuse A
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.0.15.0} # mgnt2AlmMgntDefFuseA
+    states: *alarm
+  - id: ekinops-fuse-b
+    kind: status
+    subtype: power supply
+    name: Fuse B
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.0.16.0} # mgnt2AlmMgntDefFuseB
+    states: *alarm
+  - id: ekinops-cpu-temperature
+    kind: status
+    name: CPU temperature
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.20044.7.2.1.35.2.0} # mgnt2AlmCpuTempOverRange
+    states: *warn

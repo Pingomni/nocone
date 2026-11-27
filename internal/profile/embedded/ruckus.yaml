@@ -1,0 +1,141 @@
+# Written from Ruckus Wireless' published RUCKUS-SYSTEM-MIB, RUCKUS-ZD-SYSTEM-MIB, RUCKUS-ZD-WLAN-MIB,
+# RUCKUS-SZ-SYSTEM-MIB, RUCKUS-SZ-WLAN-MIB and RUCKUS-UNLEASHED-SYSTEM-MIB. Not yet checked against
+# real hardware. Standalone APs, ZoneDirector, SmartZone and Unleashed each answer only their own
+# objects.
+id: ruckus
+name: Ruckus Wireless
+vendor: Ruckus Wireless
+type: wireless
+extends: generic
+provenance: [RUCKUS-SYSTEM-MIB, RUCKUS-ZD-SYSTEM-MIB, RUCKUS-ZD-WLAN-MIB, RUCKUS-SZ-SYSTEM-MIB, RUCKUS-SZ-WLAN-MIB, RUCKUS-UNLEASHED-SYSTEM-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.25053]
+entities:
+  # --- Standalone access point (RUCKUS-SYSTEM-MIB) ---
+  - id: ruckus-ap-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25053.1.1.11.1.1.1.1.0}
+  - id: ruckus-ap-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25053.1.1.11.1.1.1.2.0}
+
+  # --- ZoneDirector (RUCKUS-ZD-SYSTEM-MIB, RUCKUS-ZD-WLAN-MIB) ---
+  - id: ruckus-zd-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25053.1.2.1.1.1.15.13.0}
+  - id: ruckus-zd-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25053.1.2.1.1.1.15.14.0}
+  - id: ruckus-zd-aps
+    kind: sessions
+    name: Access points
+    unit: APs
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.25053.1.2.1.1.1.15.1.0}
+  - id: ruckus-zd-clients
+    kind: sessions
+    name: Authorised clients
+    unit: clients
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.25053.1.2.1.1.1.15.2.0}
+  # Smart Redundancy: whether the peer controller is reachable. A controller without redundancy
+  # has no peer, so a lost peer is only a warning.
+  - id: ruckus-zd-redundancy
+    kind: status
+    subtype: ha
+    name: Redundancy peer
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.25053.1.2.1.1.1.1.31.0}
+    states:
+      "1": {text: Connected, level: ok}
+      "2": {text: Disconnected, level: warning}
+  # ruckusZDWLANAPTable: one row for each managed AP, keyed by its MAC address.
+  - id: ruckus-zd-ap
+    kind: wireless_ap
+    table: 1.3.6.1.4.1.25053.1.2.2.1.1.2.1.1
+    name: "{2|index}"
+    value: 15
+    unit: clients
+    interval: 120
+    state: 3
+    states:
+      "0": {text: Disconnected, level: critical}
+      "1": {text: Connected, level: ok}
+      "2": {text: Approval pending, level: warning}
+      "3": {text: Upgrading firmware, level: warning}
+      "4": {text: Provisioning, level: warning}
+    attrs:
+      mac: {col: 1, format: mac}
+      model: {col: 4}
+      serial: {col: 5}
+      ip: {col: 10, format: ip}
+      cpu: {col: 29}
+      memory: {col: 27}
+
+  # --- SmartZone (RUCKUS-SZ-SYSTEM-MIB, RUCKUS-SZ-WLAN-MIB) ---
+  - id: ruckus-sz-aps
+    kind: sessions
+    name: Access points
+    unit: APs
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.25053.1.4.1.1.1.15.1.0}
+  - id: ruckus-sz-clients
+    kind: sessions
+    name: Authorised clients
+    unit: clients
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.25053.1.4.1.1.1.15.2.0}
+  # ruckusSZAPTable: one row for each managed AP. Its connection status is text, so it's kept as
+  # an attribute.
+  - id: ruckus-sz-ap
+    kind: wireless_ap
+    table: 1.3.6.1.4.1.25053.1.4.2.1.1.2.2.1
+    name: "{5|index}"
+    value: 15
+    unit: clients
+    interval: 120
+    attrs:
+      connection: {col: 16}
+      registration: {col: 17}
+      model: {col: 8}
+      serial: {col: 9}
+      ip: {col: 10, format: ip}
+      group: {col: 2}
+
+  # --- Unleashed (RUCKUS-UNLEASHED-SYSTEM-MIB) ---
+  - id: ruckus-unleashed-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25053.1.15.1.1.1.15.13.0}
+  - id: ruckus-unleashed-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.25053.1.15.1.1.1.15.14.0}
+  - id: ruckus-unleashed-aps
+    kind: sessions
+    name: Access points
+    unit: APs
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.25053.1.15.1.1.1.15.1.0}
+  - id: ruckus-unleashed-clients
+    kind: sessions
+    name: Authorised clients
+    unit: clients
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.25053.1.15.1.1.1.15.2.0}

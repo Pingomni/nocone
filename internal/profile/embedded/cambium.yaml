@@ -1,0 +1,189 @@
+# Written from Cambium Networks' published CAMBIUM-PMP80211-MIB (ePMP), CAMBIUM-PTP670-MIB,
+# CAMBIUM-PTP650-MIB, WHISP-APS-MIB, WHISP-SM-MIB and WHISP-BOX-MIBV2-MIB (PMP 450 / Canopy).
+# Not yet checked against real hardware. Each product answers only its own objects.
+id: cambium
+name: Cambium Networks
+vendor: Cambium Networks
+type: wireless
+extends: generic
+provenance: [CAMBIUM-PMP80211-MIB, CAMBIUM-PTP670-MIB, CAMBIUM-PTP650-MIB, WHISP-APS-MIB, WHISP-SM-MIB, WHISP-BOX-MIBV2-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.17713, 1.3.6.1.4.1.161.19]
+entities:
+  # --- ePMP (CAMBIUM-PMP80211-MIB) ---
+  # sysCPUUsage counts in tenths of a percent, 0..1000.
+  - id: cambium-epmp-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.21.2.1.64.0}
+  - id: cambium-epmp-clients
+    kind: radio
+    name: Connected subscribers
+    unit: clients
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.21.1.2.10.0}
+  - id: cambium-epmp-sm-link
+    kind: wireless_link
+    name: Downlink
+    unit: dBm
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.17713.21.1.2.3.0
+      snr: 1.3.6.1.4.1.17713.21.1.2.18.0
+      frequency: 1.3.6.1.4.1.17713.21.1.2.1.0
+      tx_capacity: 1.3.6.1.4.1.17713.21.1.2.21.0
+      tx_quality: 1.3.6.1.4.1.17713.21.1.2.22.0
+  - id: cambium-epmp-sm-state
+    kind: status
+    name: Wireless connection
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.17713.21.1.2.16.0}
+    states:
+      "1": {text: Scanning, level: critical}
+      "2": {text: Connecting, level: warning}
+      "3": {text: Connected, level: ok}
+  - id: cambium-epmp-sync
+    kind: status
+    name: Sync source
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.17713.21.1.1.7.0}
+    states:
+      "1": {text: GPS sync up, level: ok}
+      "2": {text: GPS sync down, level: warning}
+      "3": {text: CMM4 sync, level: ok}
+      "4": {text: CMM3 sync, level: ok}
+      "5": {text: CMM5 sync, level: ok}
+  - id: cambium-epmp-dfs
+    kind: status
+    name: DFS
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.17713.21.1.1.6.0}
+    states:
+      "1": {text: Not applicable, level: ok}
+      "2": {text: Channel availability check, level: warning}
+      "3": {text: In service, level: ok}
+      "4": {text: Radar signal detected, level: warning}
+      "5": {text: In service on alternative channel, level: warning}
+      "6": {text: Not in service due to DFS, level: critical}
+
+  # --- PTP 670 (CAMBIUM-PTP670-MIB); powers and vector error are in tenths ---
+  - id: cambium-ptp670-link-status
+    kind: status
+    name: Wireless link
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.17713.11.20.5.0}
+    states: &ptplink
+      "0": {text: Up, level: ok}
+      "1": {text: Registering, level: warning}
+      "2": {text: Searching, level: critical}
+      "3": {text: Acquiring, level: warning}
+      "4": {text: Radar CAC, level: warning}
+      "5": {text: Initialising, level: warning}
+  - id: cambium-ptp670-rx-power
+    kind: wireless_link
+    name: Receive power
+    unit: dBm
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.11.12.2.0}
+  - id: cambium-ptp670-tx-power
+    kind: wireless_link
+    subtype: transmit
+    name: Transmit power
+    unit: dBm
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.11.12.4.0}
+  - id: cambium-ptp670-vector-error
+    kind: wireless_link
+    subtype: vector error
+    name: Vector error
+    unit: dB
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.11.12.3.0}
+  - id: cambium-ptp670-data-rate
+    kind: wireless_link
+    subtype: capacity
+    name: Receive data rate
+    unit: kbps
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.17713.11.20.1.0
+      tx_rate_kbps: 1.3.6.1.4.1.17713.11.20.2.0
+  - id: cambium-ptp670-temperature
+    kind: sensor
+    subtype: temperature
+    name: PCB temperature
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.17713.11.12.20.0}
+  - id: cambium-ptp670-tdd-sync
+    kind: status
+    name: TDD synchronisation
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.17713.11.13.13.0}
+    states:
+      "0": {text: OK, level: ok}
+      "1": {text: Synchronisation lost, level: critical}
+      "2": {text: Reference signal lost, level: warning}
+
+  # --- PTP 650 (CAMBIUM-PTP650-MIB) ---
+  - id: cambium-ptp650-link-status
+    kind: status
+    name: Wireless link
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.17713.7.20.5.0}
+    states: *ptplink
+  - id: cambium-ptp650-rx-power
+    kind: wireless_link
+    name: Receive power
+    unit: dBm
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.7.12.2.0}
+  - id: cambium-ptp650-vector-error
+    kind: wireless_link
+    subtype: vector error
+    name: Vector error
+    unit: dB
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.17713.7.12.3.0}
+  - id: cambium-ptp650-data-rate
+    kind: wireless_link
+    subtype: capacity
+    name: Receive data rate
+    unit: kbps
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.17713.7.20.1.0
+      tx_rate_kbps: 1.3.6.1.4.1.17713.7.20.2.0
+
+  # --- PMP 450 / Canopy (WHISP MIBs) ---
+  - id: cambium-pmp-registered
+    kind: radio
+    name: Registered subscribers
+    unit: clients
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.161.19.3.1.7.1.0}
+  - id: cambium-pmp-temperature
+    kind: sensor
+    subtype: temperature
+    name: Radio temperature
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.161.19.3.3.1.35.0}
+  # radioDbmInt: the subscriber module's received power, both paths combined on MIMO radios.
+  - id: cambium-pmp-sm-power
+    kind: wireless_link
+    name: Receive power
+    unit: dBm
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.161.19.3.2.2.21.0
+      snr_vertical: 1.3.6.1.4.1.161.19.3.2.2.95.0
+      snr_horizontal: 1.3.6.1.4.1.161.19.3.2.2.106.0

@@ -1,0 +1,140 @@
+# Written from Netgear's published NETGEAR-BOXSERVICES-PRIVATE-MIB, NG700-BOXSERVICES-PRIVATE-MIB
+# and NETGEAR-RADLAN-HWENVIROMENT. Not yet checked against real hardware.
+# ReadyNAS keeps its own, longer prefixes in the netgear-readynas profile.
+id: netgear
+name: Netgear managed switch
+vendor: Netgear
+type: network
+extends: generic
+provenance: [NETGEAR-BOXSERVICES-PRIVATE-MIB, NG700-BOXSERVICES-PRIVATE-MIB, NETGEAR-RADLAN-HWENVIROMENT]
+match:
+  sys_object_id: [1.3.6.1.4.1.4526]
+entities:
+  # Fully managed switches (boxServices under 4526.10.43).
+  - id: netgear-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.4526.10.43.1.6.1
+    name: "Fan {index}"
+    interval: 60
+    state: 3
+    states: &item
+      "1": {text: Not present, level: ok}
+      "2": {text: Operational, level: ok}
+      "3": {text: Failed, level: critical}
+      "4": {text: Powering, level: ok}
+      "5": {text: No power, level: critical}
+      "6": {text: Not powering, level: warning}
+      "7": {text: Incompatible, level: warning}
+    attrs:
+      speed: {col: 4}
+      duty_percent: {col: 5}
+  - id: netgear-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.4526.10.43.1.7.1
+    name: "Power supply {index}"
+    interval: 60
+    state: 3
+    states: *item
+  - id: netgear-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.4526.10.43.1.8.1
+    name: "Sensor {index}"
+    value: 5
+    unit: "°C"
+    interval: 60
+  - id: netgear-unit-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.4526.10.43.1.15.1
+    name: "Unit {index}"
+    value: 3
+    unit: "°C"
+    interval: 60
+    state: 2
+    states: &temp
+      "0": {text: Low, level: warning}
+      "1": {text: Normal, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Critical, level: critical}
+      "4": {text: Shutdown, level: critical}
+      "5": {text: Not present, level: ok}
+      "6": {text: Not operational, level: warning}
+  - id: netgear-optics-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.4526.10.43.1.16.1
+    name: "Port {index}"
+    value: 2
+    unit: "°C"
+  - id: netgear-optics-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.4526.10.43.1.16.1
+    name: "Port {index} Rx"
+    value: 6
+    unit: dBm
+  - id: netgear-optics-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.4526.10.43.1.16.1
+    name: "Port {index} Tx"
+    value: 5
+    unit: dBm
+  # The same box services on the NG700 platform (4526.11.43).
+  - id: netgear-ng700-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.4526.11.43.1.6.1
+    name: "Fan {index}"
+    interval: 60
+    state: 3
+    states: *item
+    attrs:
+      speed: {col: 4}
+  - id: netgear-ng700-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.4526.11.43.1.7.1
+    name: "Power supply {index}"
+    interval: 60
+    state: 3
+    states: *item
+  - id: netgear-ng700-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.4526.11.43.1.8.1
+    name: "Sensor {index}"
+    value: 5
+    unit: "°C"
+    interval: 60
+  # Smart switches built on the Radlan platform (4526.17.83).
+  - id: netgear-smart-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.4526.17.83.1.1.1
+    name: "{2|index}"
+    interval: 60
+    state: 3
+    states: &env
+      "1": {text: Normal, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Critical, level: critical}
+      "4": {text: Shutdown, level: critical}
+      "5": {text: Not present, level: ok}
+      "6": {text: Not functioning, level: critical}
+      "7": {text: Restore, level: warning}
+      "8": {text: Not available, level: ok}
+      "9": {text: Backing up, level: warning}
+  - id: netgear-smart-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.4526.17.83.1.2.1
+    name: "{2|index}"
+    interval: 60
+    state: 3
+    states: *env
+    attrs:
+      source: {col: 4, format: map, map: {"1": Unknown, "2": AC, "3": DC, "4": External, "5": Internal redundant}}

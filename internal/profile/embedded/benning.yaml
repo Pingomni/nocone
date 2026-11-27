@@ -1,0 +1,178 @@
+# Written from Benning's published DCMCU3000-MIB (MCU 3000 DC power controller). Not yet checked
+# against real hardware. The MIB's objects live under 1.3.6.1.4.1.27383.6, so both that arc and
+# Benning's own enterprise number are matched. Battery temperature is left out: the MIB says it may
+# be Celsius or Fahrenheit.
+id: benning
+name: Benning DC power system
+vendor: Benning
+type: power
+extends: generic
+provenance: [DCMCU3000-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.10297, 1.3.6.1.4.1.27383]
+entities:
+  - id: benning-busbar-voltage
+    kind: sensor
+    subtype: voltage
+    name: Busbar
+    unit: V
+    scale: 0.01 # FixedPointNumber: two decimal places
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.27383.6.1.2.1.0 # dcPowerSystemBusbarVoltage
+      model: 1.3.6.1.4.1.27383.6.1.1.2.0 # dcIdentModel
+      serial: 1.3.6.1.4.1.27383.6.1.1.3.0 # dcIdentSerialNumber
+      firmware: 1.3.6.1.4.1.27383.6.1.3.2.0 # dcControllerSoftwareVersion
+  - id: benning-rectifier-current
+    kind: sensor
+    subtype: current
+    name: Rectifiers total
+    unit: A
+    scale: 0.01
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.2.2.0} # dcPowerSystemTotalRectCurrent
+  - id: benning-battery-current
+    kind: sensor
+    subtype: current
+    name: Battery total
+    unit: A
+    scale: 0.01
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.2.3.0} # dcPowerSystemTotalBatteryCurrent
+  - id: benning-load-current
+    kind: sensor
+    subtype: current
+    name: Load total
+    unit: A
+    scale: 0.01
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.2.4.0} # dcPowerSystemTotalLoadCurrent
+  - id: benning-output-power
+    kind: sensor
+    subtype: power
+    name: Output
+    unit: W
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.2.5.0} # dcPowerSystemTotalOutputPower
+  - id: benning-output-load
+    kind: power
+    name: Output load
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.2.6.0} # dcPowerSystemRelativeOutputPower
+  - id: benning-temperature
+    kind: sensor
+    subtype: temperature
+    name: System ambient
+    unit: "°C"
+    scale: 0.01
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.2.9.0} # dcPowerSystemTemperature
+  - id: benning-battery-charge
+    kind: power
+    name: Battery charge
+    unit: "%"
+    interval: 120
+    scalar:
+      value: 1.3.6.1.4.1.27383.6.1.5.17.0 # dcBatteryStateOfCharge
+      state_of_health: 1.3.6.1.4.1.27383.6.1.5.18.0 # dcBatteryStateOfHealth, percent
+  - id: benning-runtime
+    kind: sensor
+    subtype: runtime
+    name: Battery time left
+    unit: min
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.27383.6.1.5.19.0} # dcBatteryRemainingTime
+  - id: benning-rectifier-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.27383.6.1.4.2.1 # dcRectifierEntry
+    name: "Rectifier {index}"
+    value: 7 # dcRectifierVoltage
+    scale: 0.01
+    unit: V
+    interval: 120
+    attrs:
+      serial: {col: 10}
+      firmware: {col: 2}
+  - id: benning-rectifier-output
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.27383.6.1.4.2.1
+    name: "Rectifier {index}"
+    value: 8 # dcRectifierCurrent
+    scale: 0.01
+    unit: A
+    state: 3 # dcRectifierStatus
+    states:
+      "1": {text: "Off", level: warning}
+      "2": {text: "On", level: ok}
+    interval: 120
+  - id: benning-rectifier-fault
+    kind: status
+    table: 1.3.6.1.4.1.27383.6.1.4.2.1
+    name: "Rectifier {index} module"
+    state: 4 # dcRectifierModuleFault
+    states: &fault
+      "1": {text: Fault, level: critical}
+      "2": {text: OK, level: ok}
+    interval: 120
+  - id: benning-rectifier-fan
+    kind: status
+    table: 1.3.6.1.4.1.27383.6.1.4.2.1
+    name: "Rectifier {index} fan"
+    state: 5 # dcRectifierFanFault
+    states: *fault
+    interval: 300
+  - id: benning-rectifier-mains
+    kind: status
+    table: 1.3.6.1.4.1.27383.6.1.4.2.1
+    name: "Rectifier {index} mains"
+    state: 6 # dcRectifierMainsFault
+    states: *fault
+    interval: 120
+  - id: benning-alarm-urgent
+    kind: status
+    name: Urgent alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.27383.6.1.11.4.4.0} # dcAlarmSummaryUrgentError
+    states: &summary
+      "1": {text: Not active, level: ok}
+      "2": {text: Active, level: critical}
+      "3": {text: Not present, level: ok}
+  - id: benning-alarm-non-urgent
+    kind: status
+    name: Non-urgent alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.27383.6.1.11.4.3.0} # dcAlarmSummaryNonUrgentError
+    states:
+      "1": {text: Not active, level: ok}
+      "2": {text: Active, level: warning}
+      "3": {text: Not present, level: ok}
+  - id: benning-alarm-discharge
+    kind: status
+    subtype: battery
+    name: Battery discharging
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.27383.6.1.11.4.5.0} # dcAlarmSummaryBattDischarge
+    states: *summary
+  - id: benning-alarm-battery
+    kind: status
+    subtype: battery
+    name: Battery fault
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.27383.6.1.11.4.10.0} # dcAlarmSummaryBatteryFault
+    states: *summary
+  - id: benning-battery-test
+    kind: status
+    subtype: self-test
+    name: Battery test
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.27383.6.1.7.5.0 # dcBatteryTestResult
+      last_test: 1.3.6.1.4.1.27383.6.1.7.6.0 # dcBatteryTestDate
+    states:
+      "1": {text: Passed, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Invalid, level: warning}
+      "4": {text: Configuration error, level: warning}

@@ -1,0 +1,48 @@
+# Written from Teltonika's published TELTONIKA-MIB. Not yet checked against real hardware.
+# The MIB doesn't give units for the modem's signal level or temperature, so the signal is kept as a
+# plain number and the temperature is left out.
+id: teltonika
+name: Teltonika RutOS
+vendor: Teltonika
+type: network
+extends: generic
+provenance: [TELTONIKA-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.48690]
+entities:
+  - id: teltonika-modem-signal
+    kind: wireless_link
+    subtype: cellular
+    table: 1.3.6.1.4.1.48690.2.2.1
+    name: "{2|index}"
+    value: 12 # mSignal
+    interval: 60
+    attrs:
+      operator: {col: 13}
+      connection_type: {col: 16}
+      sinr: {col: 19}
+      rsrp: {col: 20}
+      rsrq: {col: 21}
+      cell_id: {col: 18}
+      ip: {col: 24}
+  # mConnectionState and mSimState are free text, so they're shown as reported.
+  - id: teltonika-modem-connection
+    kind: status
+    table: 1.3.6.1.4.1.48690.2.2.1
+    name: "{2|index} connection"
+    interval: 60
+    state: 15
+    attrs:
+      sim_state: {col: 9}
+      pin_state: {col: 10}
+      network_state: {col: 11}
+  - id: teltonika-modem
+    kind: inventory
+    table: 1.3.6.1.4.1.48690.2.2.1
+    name: "{2|index}"
+    interval: 3600
+    attrs:
+      manufacturer: {col: 5}
+      model: {col: 4}
+      revision: {col: 6}
+      serial: {col: 7}

@@ -1,0 +1,44 @@
+# Written from LANCOM's published LCOS-MIB. Not yet checked against real hardware.
+# LCOS-MIB carries no descriptions, so units come from the object names (Percent, Degrees, Kbytes).
+# Memory is left out: the MIB gives total and free, and a used percentage can't be made from those.
+# The VPN connection state is left out because its published values can't be relied on.
+id: lancom
+name: LANCOM LCOS
+vendor: LANCOM
+type: network
+extends: generic
+provenance: [LCOS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.2356]
+entities:
+  - id: lancom-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2356.11.1.47.14.0} # lcsStatusHardwareInfoCpuLoad60sPercent
+  - id: lancom-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2356.11.1.47.20.0} # lcsStatusHardwareInfoTemperatureDegrees
+  - id: lancom-wan-connections
+    kind: sessions
+    name: Active WAN connections
+    unit: connections
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2356.11.1.11.3.0} # lcsStatusConfigWanActiveConnections
+  - id: lancom-vpn-connection
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.2356.11.1.26.17.1
+    name: "{1|index}"
+    interval: 120
+    attrs:
+      remote: {col: 3, format: ip}
+      remote_gateway: {col: 21}
+      link: {col: 2}
+      ike: {col: 22}
+      encryption: {col: 4}

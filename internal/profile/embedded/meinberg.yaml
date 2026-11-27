@@ -1,0 +1,158 @@
+# Written from Meinberg's published MBG-SNMP-LTNG-MIB (LANTIME firmware 6 and later). Not yet
+# checked against real hardware. LANTIME systems run Linux and often report Net-SNMP's ID, so the
+# probe recognises them by the firmware version this MIB carries.
+id: meinberg
+name: Meinberg LANTIME
+vendor: Meinberg
+type: server
+extends: linux
+provenance: [MBG-SNMP-LTNG-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.5597]
+  probe: 1.3.6.1.4.1.5597.30.0.0.2.0 # mbgLtNgFirmwareVersion
+entities:
+  - id: meinberg-ntp
+    kind: status
+    name: NTP synchronisation
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.5597.30.0.2.1.0 # mbgLtNgNtpCurrentState
+      stratum: 1.3.6.1.4.1.5597.30.0.2.2.0 # mbgLtNgNtpStratum
+      refclock: 1.3.6.1.4.1.5597.30.0.2.3.0 # mbgLtNgNtpRefclockName
+      offset_ms: 1.3.6.1.4.1.5597.30.0.2.4.0 # mbgLtNgNtpRefclockOffset, text in milliseconds
+    states:
+      "0": {text: Not available, level: warning}
+      "1": {text: Not synchronised, level: critical}
+      "2": {text: Synchronised, level: ok}
+  - id: meinberg-ntp-offset
+    kind: sla
+    name: NTP offset to reference clock
+    unit: ms
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.5597.30.0.2.4.0} # mbgLtNgNtpRefclockOffset
+  # mbgLtNgRefclockTable: one row per reference clock (GPS, long wave, IRIG, MRS inputs).
+  - id: meinberg-refclock
+    kind: status
+    table: 1.3.6.1.4.1.5597.30.0.1.2.1
+    name: "Reference clock {index}"
+    interval: 60
+    state: 4
+    states:
+      "0": {text: Not available, level: warning}
+      "1": {text: Synchronised, level: ok}
+      "2": {text: Not synchronised, level: critical}
+    attrs:
+      usage: {col: 3, format: map, map: {"0": not available, "1": secondary, "2": compare, "3": primary}}
+      detail:
+        col: 5
+        format: map
+        map:
+          "-1": no MRS reference
+          "0": not available
+          "1": GPS synchronised
+          "2": GPS tracking
+          "3": GPS antenna disconnected
+          "4": GPS warm boot
+          "5": GPS cold boot
+          "6": GPS antenna short circuit
+          "50": long wave never synchronised
+          "51": long wave not synchronised
+          "52": long wave synchronised
+          "100": time code not synchronised
+          "101": time code synchronised
+          "149": internal oscillator
+          "150": GPS
+          "151": 10 MHz input
+          "152": PPS input
+          "153": 10 MHz and PPS input
+          "154": IRIG
+          "155": NTP
+          "156": PTP
+          "157": PTP over E1
+          "158": fixed frequency input
+          "159": PPS and string
+          "160": variable frequency input
+          "162": DCF77 PZF
+          "163": long wave
+          "164": GLONASS and GPS
+          "165": HaveQuick
+          "166": external oscillator
+          "167": SyncE
+          "168": video input
+          "169": LTC
+          "170": oscillator
+      status_a: {col: 6}
+      max_status_a: {col: 7}
+      status_b: {col: 8}
+  # For a GPS receiver column 6 is the number of good satellites and column 7 those in view.
+  - id: meinberg-gps-satellites
+    kind: sessions
+    table: 1.3.6.1.4.1.5597.30.0.1.2.1
+    name: "Reference clock {index} good satellites"
+    value: 6
+    unit: satellites
+    interval: 120
+    require: {5: ["1", "2", "3", "4", "5", "6"]}
+    attrs:
+      in_view: {col: 7}
+  - id: meinberg-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.5597.30.0.5.0.2.1
+    name: "Power supply {index}"
+    interval: 60
+    state: 2
+    exclude: {2: ["0"]}
+    states:
+      "0": {text: Not available, level: ok}
+      "1": {text: Down, level: critical}
+      "2": {text: Up, level: ok}
+  - id: meinberg-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.5597.30.0.5.1.2.1
+    name: "Fan {index}"
+    interval: 60
+    state: 3
+    exclude: {3: ["0"]}
+    states:
+      "0": {text: Not available, level: ok}
+      "1": {text: OK, level: ok}
+      "2": {text: Error, level: critical}
+    attrs:
+      running: {col: 2, format: map, map: {"0": not available, "1": "off", "2": "on"}}
+  - id: meinberg-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.5597.30.0.5.2.1.0} # mbgLtNgSysTempCelsius
+  - id: meinberg-ptp-port
+    kind: status
+    table: 1.3.6.1.4.1.5597.30.0.3.2.1
+    name: "PTP port {index}"
+    interval: 120
+    state: 3
+    states:
+      "0": {text: Uninitialised, level: warning}
+      "1": {text: Initialising, level: warning}
+      "2": {text: Faulty, level: critical}
+      "3": {text: Disabled, level: ok}
+      "4": {text: Listening, level: ok}
+      "5": {text: Pre-master, level: ok}
+      "6": {text: Master, level: ok}
+      "7": {text: Passive, level: ok}
+      "8": {text: Uncalibrated, level: warning}
+      "9": {text: Slave, level: ok}
+    attrs:
+      offset_from_gm_ns: {col: 13}
+      path_delay_ns: {col: 14}
+      grandmaster: {col: 4}
+      clock_class: {col: 6}
+  - id: meinberg-ntp-clients
+    kind: sessions
+    name: NTP clients seen
+    unit: clients
+    interval: 300
+    scalar: {value: 1.3.6.1.4.1.5597.30.0.2.8.3.0} # mbgLtNgNtpCCNumberOfClients

@@ -1,0 +1,184 @@
+# Written from Ericsson's published RBN-CPU-METER-MIB, RBN-MEMORY-MIB and RBN-ENVMON-MIB (SmartEdge),
+# ERICSSON-ROUTER-CPU-METER-MIB and ERICSSON-ROUTER-ENVMON-MIB (Ericsson routers), and
+# XF-RADIOLINK-PTP-RADIO-MIB (MINI-LINK). Not yet checked against real hardware. Each product
+# answers only its own objects.
+id: ericsson
+name: Ericsson
+vendor: Ericsson
+type: network
+extends: generic
+provenance: [RBN-CPU-METER-MIB, RBN-MEMORY-MIB, RBN-ENVMON-MIB, ERICSSON-ROUTER-CPU-METER-MIB, ERICSSON-ROUTER-ENVMON-MIB, XF-RADIOLINK-PTP-RADIO-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.193, 1.3.6.1.4.1.2352]
+entities:
+
+  # --- SmartEdge (RBN MIBs); the CPU is the one-minute average ---
+  - id: ericsson-se-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2352.2.6.1.2.0}
+  - id: ericsson-se-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.2352.2.4.1.1.1
+    name: "{2|index}"
+    state: 4
+    interval: 120
+    exclude:
+      4: ["3"]
+    states: &sestatus
+      "1": {text: Normal, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Absent, level: ok}
+      "4": {text: Unknown, level: warning}
+  - id: ericsson-se-power
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.2352.2.4.1.2.1
+    name: "{2|index}"
+    state: 4
+    interval: 120
+    exclude:
+      4: ["3"]
+    states: *sestatus
+  # Voltage in millivolts, with the level it should be.
+  - id: ericsson-se-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.2352.2.4.1.3.1
+    name: "{2|index}"
+    value: 4
+    scale: 0.001
+    unit: V
+    interval: 120
+    attrs:
+      desired_mv: {col: 3}
+  - id: ericsson-se-fan-speed
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.2352.2.4.1.5.1
+    name: "{2|index}"
+    value: 3
+    unit: rpm
+    interval: 120
+  - id: ericsson-se-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.2352.2.4.1.6.1
+    name: "{2|index}"
+    value: 3
+    unit: "°C"
+    interval: 120
+  # rbnMemoryTable: each memory module, in kilobytes free and in use.
+  - id: ericsson-se-memory
+    kind: memory
+    table: 1.3.6.1.4.1.2352.2.16.1.2.1
+    name: "{2|index}"
+    value: 4
+    percent_free: 3
+    unit: "%"
+    interval: 60
+
+  # --- Ericsson routers (ERICSSON-ROUTER MIBs); the CPU is the one-minute average ---
+  - id: ericsson-router-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.193.218.2.6.1.2.0}
+  - id: ericsson-router-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.193.218.2.4.1.1.1
+    name: "{2|index}"
+    state: 4
+    interval: 120
+    exclude:
+      4: ["3"]
+    states: &routerstatus
+      "1": {text: Normal, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Absent, level: ok}
+      "4": {text: Unknown, level: warning}
+  - id: ericsson-router-power
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.193.218.2.4.1.2.1
+    name: "{2|index}"
+    state: 4
+    interval: 120
+    exclude:
+      4: ["3"]
+    states: *routerstatus
+  # Voltage in millivolts, with the level it should be.
+  - id: ericsson-router-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.193.218.2.4.1.3.1
+    name: "{2|index}"
+    value: 4
+    scale: 0.001
+    unit: V
+    interval: 120
+    attrs:
+      desired_mv: {col: 3}
+  - id: ericsson-router-fan-speed
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.193.218.2.4.1.5.1
+    name: "{2|index}"
+    value: 3
+    unit: rpm
+    interval: 120
+  - id: ericsson-router-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.193.218.2.4.1.6.1
+    name: "{2|index}"
+    value: 3
+    unit: "°C"
+    interval: 120
+
+
+  # --- MINI-LINK (XF-RADIOLINK-PTP-RADIO-MIB) ---
+  # xfRFPowerTable: each radio interface, indexed by ifIndex. Input level is in tenths of a dBm;
+  # output power is in whole dBm.
+  - id: ericsson-minilink-rx
+    kind: wireless_link
+    table: 1.3.6.1.4.1.193.81.3.4.3.1.3.1
+    name: "{port} input level"
+    value: 10
+    scale: 0.1
+    unit: dBm
+    interval: 60
+    attrs:
+      port: {index: 1, port_name: true}
+      output_power_dbm: {col: 1}
+  # xfRAUTable: each radio unit, indexed by entPhysicalIndex, so the name comes from ENTITY-MIB.
+  - id: ericsson-minilink-rau-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.193.81.3.4.3.1.1.1
+    name: "{107|index} temperature"
+    value: 8
+    unit: "°C"
+    interval: 120
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+  # xfRFIFTable: whether each radio's transmitter is on.
+  - id: ericsson-minilink-tx
+    kind: status
+    subtype: transmitter
+    table: 1.3.6.1.4.1.193.81.3.4.3.1.2.1
+    name: "{port} transmitter"
+    state: 7
+    interval: 120
+    states:
+      "1": {text: Other, level: ok}
+      "2": {text: Off, level: warning}
+      "3": {text: On, level: ok}
+      "4": {text: Standby, level: ok}
+    attrs:
+      port: {index: 1, port_name: true}

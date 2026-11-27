@@ -1,0 +1,142 @@
+# Written from Dell's published EqualLogic MIBs (EQLMEMBER-MIB, EQLCONTROLLER-MIB, EQLDISK-MIB).
+# Not yet checked against real hardware. Rows are indexed by group and member, so a group with
+# several arrays shows each array's sensors.
+id: equallogic
+name: Dell EqualLogic
+vendor: Dell
+type: storage
+extends: generic
+provenance: [EQLMEMBER-MIB, EQLCONTROLLER-MIB, EQLDISK-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.12740]
+entities:
+  - id: eql-member-health
+    kind: status
+    name: "{109|index} health"
+    table: 1.3.6.1.4.1.12740.2.1.5.1 # eqlMemberHealthTable
+    interval: 60
+    state: 1 # eqlMemberHealthStatus, the most severe condition on the array
+    states: &health
+      "0": {text: Unknown, level: warning}
+      "1": {text: Normal, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Critical, level: critical}
+    join:
+      - {table: 1.3.6.1.4.1.12740.2.1.1.1, from: 100} # eqlMemberTable, for the array's name
+    attrs:
+      state: {col: 111, format: map, map: {"1": Online, "2": Offline, "3": Vacating, "4": Vacated}}
+  - id: eql-member-storage
+    kind: storage
+    name: "{109|index}"
+    table: 1.3.6.1.4.1.12740.2.1.10.1 # eqlMemberStorageTable
+    value: 2 # eqlMemberUsedStorage, MB
+    percent: 1 # of eqlMemberTotalStorage
+    unit: "%"
+    interval: 300
+    join:
+      - {table: 1.3.6.1.4.1.12740.2.1.1.1, from: 100}
+    attrs:
+      total_mb: {col: 1}
+      used_mb: {col: 2}
+      snapshot_mb: {col: 3}
+      replication_mb: {col: 4}
+  - id: eql-temperature
+    kind: sensor
+    subtype: temperature
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.12740.2.1.6.1 # eqlMemberHealthDetailsTemperatureTable
+    value: 3
+    unit: "°C"
+    interval: 60
+    state: 4
+    states: *health
+    attrs:
+      warning_high: {col: 6}
+      critical_high: {col: 5}
+  - id: eql-fan
+    kind: sensor
+    subtype: fanspeed
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.12740.2.1.7.1 # eqlMemberHealthDetailsFanTable
+    value: 3
+    unit: rpm
+    interval: 60
+    state: 4
+    states: *health
+    attrs:
+      warning_low: {col: 8}
+      critical_low: {col: 7}
+  - id: eql-power-supply
+    kind: status
+    subtype: power supply
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.12740.2.1.8.1 # eqlMemberHealthDetailsPowerSupplyTable
+    interval: 60
+    state: 3
+    states:
+      "1": {text: On and operating, level: ok}
+      "2": {text: No AC power, level: critical}
+      "3": {text: Failed or no data, level: critical}
+    attrs:
+      fan: {col: 4, format: map, map: {"0": Not applicable, "1": Operational, "2": Not operational}}
+      firmware: {col: 5}
+  - id: eql-controller-battery
+    kind: status
+    subtype: battery
+    name: "Controller {index} battery"
+    table: 1.3.6.1.4.1.12740.4.1.1.1 # eqlControllerTable
+    interval: 300
+    state: 5 # eqlControllerBatteryStatus
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: "Good, charging", level: ok}
+      "4": {text: Low voltage, level: warning}
+      "5": {text: "Low voltage, charging", level: warning}
+      "6": {text: Missing, level: critical}
+    attrs:
+      model: {col: 2}
+      serial: {col: 12}
+      software: {col: 4}
+      role: {col: 9, format: map, map: {"1": Primary, "2": Secondary}}
+  - id: eql-controller-nvram-battery
+    kind: status
+    subtype: battery
+    name: "Controller {index} NVRAM battery"
+    table: 1.3.6.1.4.1.12740.4.1.1.1 # eqlControllerTable
+    interval: 300
+    state: 32 # eqlControllerNVRAMBattery
+    states:
+      "1": {text: Good, level: ok}
+      "2": {text: Bad, level: critical}
+      "3": {text: Unknown, level: warning}
+    exclude:
+      32: ["0"] # no NVRAM battery on older controllers
+  - id: eql-controller-temperature
+    kind: sensor
+    subtype: temperature
+    name: "Controller {index} processor"
+    table: 1.3.6.1.4.1.12740.4.1.1.1 # eqlControllerTable
+    value: 7 # eqlControllerProcessorTemp
+    unit: "°C"
+    interval: 120
+  - id: eql-controller-chipset-temperature
+    kind: sensor
+    subtype: temperature
+    name: "Controller {index} chipset"
+    table: 1.3.6.1.4.1.12740.4.1.1.1 # eqlControllerTable
+    value: 8 # eqlControllerChipsetTemp
+    unit: "°C"
+    interval: 120
+  - id: eql-disk
+    kind: inventory
+    subtype: disk
+    name: "Disk {11|index}"
+    table: 1.3.6.1.4.1.12740.3.1.1.1 # eqlDiskTable
+    interval: 3600
+    attrs:
+      model: {col: 3}
+      firmware: {col: 4}
+      serial: {col: 5}
+      size_mb: {col: 6}
+      errors: {col: 9}

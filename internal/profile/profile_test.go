@@ -725,3 +725,18 @@ func TestScalarDetails(t *testing.T) {
 		t.Fatalf("4 minutes of runtime read as %+v, %v", got, err)
 	}
 }
+
+// Memory reported only as total and free is shown as the share used, and optical power in
+// microwatts is shown in dBm.
+func TestFreeAndTotalAndMilliwatts(t *testing.T) {
+	mem := Spec{ID: "m", Kind: "memory", Unit: "%", Scalar: map[string]string{"total": "1.1.0", "free": "1.2.0"}}
+	got, err := Run(fakeWalker{gets: map[string]snmp.Var{"1.1.0": intVar("1.1.0", 1000), "1.2.0": intVar("1.2.0", 250)}}, mem, nil)
+	if err != nil || len(got) != 1 || math.Abs(*got[0].Value-75) > 0.01 {
+		t.Fatalf("memory %+v %v", got, err)
+	}
+	optic := Spec{ID: "o", Kind: "sensor", Unit: "dBm", Table: "1.5", Value: 2, Scale: 0.001, ToDBm: true}
+	got, err = Run(fakeWalker{tables: map[string][]snmp.Var{"1.5": {intVar("1.5.2.1", 500), intVar("1.5.2.2", 0)}}}, optic, nil)
+	if err != nil || len(got) != 2 || math.Abs(*got[0].Value-(-3.0103)) > 0.01 || got[1].Value != nil {
+		t.Fatalf("optics %+v %v", got, err)
+	}
+}

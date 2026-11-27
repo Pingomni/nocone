@@ -1,0 +1,163 @@
+# Written from Radware's published ALTEON-CHEETAH-SWITCH-MIB, ALTEON-CHEETAH-NETWORK-MIB and
+# ALTEON-CHEETAH-LAYER4-MIB, for Alteon application delivery controllers. Not yet checked against
+# real hardware.
+id: radware-alteon
+name: Radware Alteon
+vendor: Radware
+type: load_balancer
+extends: generic
+provenance: [ALTEON-CHEETAH-SWITCH-MIB, ALTEON-CHEETAH-NETWORK-MIB, ALTEON-CHEETAH-LAYER4-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.1872]
+entities:
+  - id: alteon-mp-cpu
+    kind: processor
+    name: Management processor CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.1872.2.5.1.2.2.3.0} # mpCpuStatsUtil64Seconds
+  - id: alteon-sp-cpu
+    kind: processor
+    subtype: switch processor
+    table: 1.3.6.1.4.1.1872.2.5.1.2.4.1.1 # spStatsCpuUtilTable
+    name: "Switch processor {index}"
+    value: 4 # spStatsCpuUtil64Seconds
+    unit: "%"
+    interval: 60
+  - id: alteon-temperature-status
+    kind: status
+    subtype: temperature
+    name: Temperature
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.1872.2.5.1.3.1.3.0} # hwTemperatureStatus
+    states:
+      "0": {text: Not relevant, level: ok}
+      "1": {text: OK, level: ok}
+      "2": {text: Exceeded, level: critical}
+  - id: alteon-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1872.2.5.1.3.1.32.1 # hwTemperatureInfoTable, indexed by slot and sensor
+    name: "{5|index}"
+    value: 4 # hwTempInfoSensorTemp
+    unit: "°C"
+    interval: 60
+    state: 3 # hwTempInfoSensorStatus
+    states:
+      "1": {text: Low, level: warning}
+      "2": {text: Normal, level: ok}
+      "3": {text: High, level: warning}
+      "4": {text: Critical, level: critical}
+  - id: alteon-fan-status
+    kind: status
+    subtype: fan
+    name: Fans
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.1872.2.5.1.3.1.4.0} # hwFanStatus
+    states:
+      "0": {text: Not relevant, level: ok}
+      "1": {text: OK, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Unplugged, level: warning}
+  - id: alteon-fan-slot
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.1872.2.5.1.3.1.31.1 # hwFanInfoTable
+    name: "Fan slot {index}"
+    interval: 60
+    state: 2 # hwFanInfoStatus
+    states:
+      "0": {text: Not relevant, level: ok}
+      "1": {text: OK, level: ok}
+      "2": {text: Failed, level: critical}
+      "3": {text: Unplugged, level: warning}
+    exclude:
+      2: ["4"] # empty slot
+    attrs:
+      fans: {col: 3}
+      failed: {col: 4}
+  - id: alteon-power-supply
+    kind: status
+    subtype: power supply
+    name: Power supplies
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.1872.2.5.1.3.1.29.2.0} # hwPowerSupplyStatus
+    states:
+      "0": {text: Not relevant, level: ok}
+      "1": {text: Single supply OK, level: ok}
+      "2": {text: First supply failed, level: critical}
+      "3": {text: Second supply failed, level: critical}
+      "4": {text: Both supplies OK, level: ok}
+      "5": {text: Supply failure, level: critical}
+      "6": {text: Single supply failed, level: critical}
+      "7": {text: Single supply connected, level: warning}
+  - id: alteon-ha-state
+    kind: status
+    subtype: ha
+    name: HA state
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.1872.2.5.3.3.14.2.1.0} # haSwitchInfoState, text
+    states:
+      Init: {text: Initialising, level: warning}
+      Backup: {text: Backup, level: ok}
+      Master: {text: Master, level: ok}
+      Holdoff: {text: Hold-off, level: warning}
+  - id: alteon-vrrp
+    kind: status
+    subtype: ha
+    table: 1.3.6.1.4.1.1872.2.5.3.3.3.1.1 # vrrpInfoVirtRtrTable
+    name: "Virtual router {index}"
+    interval: 60
+    state: 2 # vrrpInfoVirtRtrState
+    states:
+      "1": {text: Initialising, level: warning}
+      "2": {text: Master, level: ok}
+      "3": {text: Backup, level: ok}
+      "4": {text: Hold-off, level: warning}
+    attrs:
+      priority: {col: 6}
+  - id: alteon-real-server
+    kind: lb_member
+    subtype: server
+    table: 1.3.6.1.4.1.1872.2.5.4.3.13.1 # slbEnhRealServerInfoTable
+    name: "{1|address}"
+    interval: 60
+    state: 7 # slbEnhRealServerInfoState
+    states:
+      "2": {text: Running, level: ok}
+      "3": {text: Failed, level: critical}
+      "4": {text: Disabled, level: ok}
+    attrs:
+      address: {col: 2, format: ip}
+      health: {col: 9}
+      overflow: {col: 6, format: map, map: {"1": "yes", "2": "no"}}
+      last_failure: {col: 12}
+  - id: alteon-virtual-service
+    kind: lb_member
+    table: 1.3.6.1.4.1.1872.2.5.4.3.18.1 # slbEnhVirtServicesInfoTable: virtual server, service, real server
+    name: "{1}:{4} / {3}"
+    interval: 60
+    state: 6 # slbEnhVirtServicesInfoState
+    states:
+      "1": {text: Blocked, level: warning}
+      "2": {text: Running, level: ok}
+      "3": {text: Failed, level: critical}
+      "4": {text: Disabled, level: ok}
+      "5": {text: Slow start, level: ok}
+      "6": {text: Overflow, level: warning}
+      "7": {text: No instance, level: warning}
+    attrs:
+      pool: {col: 1}
+      real_port: {col: 5}
+      weight: {col: 8}
+      fail_reason: {col: 11}
+      response_time: {col: 7}
+  - id: alteon-group
+    kind: lb_pool
+    table: 1.3.6.1.4.1.1872.2.5.4.2.29.1 # slbStatEnhGroupTable
+    name: "{1|index}"
+    value: 2 # slbStatEnhGroupCurrSessions
+    unit: sessions
+    interval: 60
+    attrs:
+      highest_sessions: {col: 4}

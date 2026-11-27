@@ -1,0 +1,195 @@
+# Written from A10 Networks' published A10-AX-MIB, for Thunder and AX application delivery
+# controllers running ACOS. Not yet checked against real hardware.
+id: a10
+name: A10 Thunder / AX
+vendor: A10 Networks
+type: load_balancer
+extends: generic
+provenance: [A10-AX-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.22610]
+entities:
+  - id: a10-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.22610.2.4.1.3.3.0 # axSysAverageCpuUsage
+      control_cpu: 1.3.6.1.4.1.22610.2.4.1.3.4.0 # axSysAverageControlCpuUsage
+      data_cpu: 1.3.6.1.4.1.22610.2.4.1.3.5.0 # axSysAverageDataCpuUsage
+  - id: a10-cpu-core
+    kind: processor
+    subtype: core
+    table: 1.3.6.1.4.1.22610.2.4.1.3.2.1 # axSysCpuTable
+    name: "CPU {index}"
+    value: 3 # axSysCpuUsageValue
+    unit: "%"
+    interval: 60
+    attrs:
+      role: {col: 4, format: map, map: {"1": Control, "0": Data}}
+  - id: a10-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.22610.2.4.1.2.2.0 # axSysMemoryUsage, KB
+      total: 1.3.6.1.4.1.22610.2.4.1.2.1.0 # axSysMemoryTotal, KB
+  - id: a10-connections
+    kind: sessions
+    name: Current connections
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.22610.2.4.3.1.2.1.0} # axAppGlobalTotalCurrentConnections
+  - id: a10-temperature
+    kind: sensor
+    subtype: temperature
+    name: System
+    unit: "°C"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.22610.2.4.1.5.1.0 # axSysHwPhySystemTemp
+      state: 1.3.6.1.4.1.22610.2.4.1.5.5.0 # axSysHwPhySystemTempStatus
+    states:
+      "0": {text: Failed, level: critical}
+      "1": {text: Low-medium, level: ok}
+      "2": {text: Medium, level: ok}
+      "3": {text: Medium-high, level: warning}
+      "4": {text: OK, level: ok}
+  - id: a10-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.22610.2.4.1.5.9.1 # axSysFanStatusTable
+    name: "{2|index}"
+    value: 4 # axFanSpeed
+    unit: rpm
+    interval: 60
+    state: 3 # axFanStatus
+    states:
+      "-2": {text: Not ready, level: warning}
+      "-1": {text: Unknown, level: ok}
+      "0": {text: Failed, level: critical}
+      "4": {text: OK (fixed/high), level: ok}
+      "5": {text: OK (low/medium), level: ok}
+      "6": {text: OK (medium), level: ok}
+      "7": {text: OK (medium/high), level: ok}
+  - id: a10-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.22610.2.4.1.5.12.1 # axSysPowerSupplyStatusTable
+    name: "{2|index}"
+    interval: 60
+    state: 3 # axPowerSupplyStatus
+    states:
+      "-1": {text: Unknown, level: ok}
+      "0": {text: "Off", level: critical}
+      "1": {text: "On", level: ok}
+    exclude:
+      3: ["2"] # absent
+  - id: a10-voltage-status
+    kind: status
+    subtype: voltage
+    table: 1.3.6.1.4.1.22610.2.4.1.5.11.1 # axPowerSupplyVoltageTable
+    name: "{3|index}"
+    interval: 120
+    state: 2 # axPowerSupplyVoltageStatus
+    states:
+      "0": {text: Invalid, level: critical}
+      "1": {text: Normal, level: ok}
+      "2": {text: Unknown, level: ok}
+  - id: a10-ha-group
+    kind: status
+    subtype: ha
+    table: 1.3.6.1.4.1.22610.2.4.3.17.2.2.1 # axHAGroupStatusTable
+    name: "HA group {index}"
+    interval: 60
+    state: 2 # axHAGroupLocalStatus
+    states: &ha
+      "0": {text: Standby, level: ok}
+      "1": {text: Active, level: ok}
+      "9": {text: Not configured, level: ok}
+    attrs:
+      priority: {col: 3}
+      peer_status: {col: 4, format: map, map: {"0": Standby, "1": Active, "9": Not configured}}
+      peer_priority: {col: 5}
+  - id: a10-vrrp-a
+    kind: status
+    subtype: ha
+    table: 1.3.6.1.4.1.22610.2.4.3.23.1.1.1 # axVrrpGroupStatusTable
+    name: "VRRP-A VRID {index}"
+    interval: 60
+    state: 3 # axVrrpGroupStatus
+    states:
+      "0": {text: Not configured, level: ok}
+      "1": {text: Standby, level: ok}
+      "2": {text: Active, level: ok}
+    attrs:
+      priority: {col: 5}
+      weight: {col: 4}
+  - id: a10-virtual-server
+    kind: lb_virtual
+    table: 1.3.6.1.4.1.22610.2.4.3.4.1.2.1 # axVirtualServerTable
+    name: "{1|index}"
+    interval: 60
+    state: 5 # axVirtualServerDisplayStatus
+    states: &vsstatus
+      "0": {text: Disabled, level: ok}
+      "1": {text: All up, level: ok}
+      "2": {text: Functional up, level: ok}
+      "3": {text: Partially up, level: warning}
+      "4": {text: Stopped, level: critical}
+    exclude:
+      3: ["0"] # administratively disabled
+    attrs:
+      address: {col: 2}
+      ha_group: {col: 4}
+  - id: a10-virtual-port
+    kind: lb_virtual
+    subtype: port
+    table: 1.3.6.1.4.1.22610.2.4.3.4.6.1.1 # axVirtualServerNamePortStatTable
+    name: "{1}:{3}"
+    value: 11 # axVirtualServerNamePortStatCurConns
+    unit: connections
+    interval: 60
+    state: 12 # axVirtualServerNameStatPortDisplayStatus
+    states: *vsstatus
+    attrs:
+      type: {col: 2, format: map, map: {"1": firewall, "2": tcp, "3": udp, "5": other, "8": rtsp, "9": ftp, "10": mms, "11": sip, "12": fast-http, "14": http, "15": https, "16": ssl-proxy, "17": smtp, "18": sip-tcp, "19": sips, "20": tcp-proxy, "21": diameter, "22": dns-udp, "23": tftp, "24": dns-tcp}}
+  - id: a10-service-group
+    kind: lb_pool
+    table: 1.3.6.1.4.1.22610.2.4.3.3.1.2.1 # axServiceGroupTable
+    name: "{1|index}"
+    interval: 60
+    state: 4 # axServiceGroupDisplayStatus
+    states:
+      "1": {text: All up, level: ok}
+      "2": {text: Functional up, level: ok}
+      "3": {text: Partially up, level: warning}
+      "4": {text: Stopped, level: critical}
+  - id: a10-service-group-member
+    kind: lb_member
+    table: 1.3.6.1.4.1.22610.2.4.3.3.3.1.1 # axServiceGroupMemberTable
+    name: "{1} / {3}:{4}"
+    interval: 60
+    state: 6 # axServerPortStatusInServiceGroupMember
+    states: &updown
+      "0": {text: Disabled, level: ok}
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+    attrs:
+      pool: {col: 1}
+      server: {col: 3}
+      port: {col: 4}
+      priority: {col: 5}
+  - id: a10-server
+    kind: lb_member
+    subtype: server
+    table: 1.3.6.1.4.1.22610.2.4.3.2.1.2.1 # axServerTable
+    name: "{1|index}"
+    interval: 60
+    state: 5 # axServerMonitorState
+    states: *updown
+    attrs:
+      address: {col: 2}
+      health_monitor: {col: 4}
+      weight: {col: 7}

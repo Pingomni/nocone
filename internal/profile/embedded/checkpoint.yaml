@@ -1,0 +1,132 @@
+# Written from Check Point's published CHECKPOINT-MIB. Not yet checked against real hardware.
+id: checkpoint
+name: Check Point Gaia
+vendor: Check Point
+type: firewall
+extends: generic
+provenance: [CHECKPOINT-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.2620]
+entities:
+  - id: checkpoint-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2620.1.6.7.2.4.0} # procUsage
+  - id: checkpoint-cpu-core
+    kind: processor
+    subtype: core
+    table: 1.3.6.1.4.1.2620.1.6.7.5.1 # multiProcTable
+    name: "CPU core {index}"
+    value: 5 # multiProcUsage
+    unit: "%"
+    interval: 60
+  - id: checkpoint-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.2620.1.6.7.4.4.0 # memActiveReal64, bytes
+      total: 1.3.6.1.4.1.2620.1.6.7.4.3.0 # memTotalReal64, bytes
+  - id: checkpoint-connections
+    kind: sessions
+    name: Concurrent connections
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.2620.1.1.25.3.0 # fwNumConn
+      peak: 1.3.6.1.4.1.2620.1.1.25.4.0 # fwPeakNumConn
+      limit: 1.3.6.1.4.1.2620.1.1.25.10.0 # fwConnTableLimit
+  # The cluster reports its state as text, such as the member being active or standby; the MIB
+  # gives no list of values, so the text is shown as it comes.
+  - id: checkpoint-ha-state
+    kind: status
+    subtype: ha
+    name: Cluster state
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.2620.1.5.6.0 # haState
+      started: 1.3.6.1.4.1.2620.1.5.5.0 # haStarted
+      status: 1.3.6.1.4.1.2620.1.5.102.0 # haStatShort
+  - id: checkpoint-ha-problem
+    kind: status
+    subtype: ha check
+    table: 1.3.6.1.4.1.2620.1.5.13.1 # haProblemTable
+    name: "{2|index}"
+    interval: 60
+    state: 3 # haProblemStatus, text
+    attrs:
+      priority: {col: 4}
+      description: {col: 6}
+  # Sensor readings are reported as text numbers.
+  - id: checkpoint-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.2620.1.6.7.8.1.1 # tempertureSensorTable
+    name: "{2|index}"
+    value: 3
+    unit: "°C"
+    interval: 60
+    attrs:
+      reported_unit: {col: 4}
+      sensor_status: {col: 6}
+  - id: checkpoint-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.2620.1.6.7.8.2.1 # fanSpeedSensorTable
+    name: "{2|index}"
+    value: 3
+    unit: rpm
+    interval: 60
+    attrs:
+      reported_unit: {col: 4}
+      sensor_status: {col: 6}
+  - id: checkpoint-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.2620.1.6.7.8.3.1 # voltageSensorTable
+    name: "{2|index}"
+    value: 3
+    unit: V
+    interval: 60
+    attrs:
+      reported_unit: {col: 4}
+      sensor_status: {col: 6}
+  - id: checkpoint-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.2620.1.6.7.9.1.1 # powerSupplyTable
+    name: "Power supply {index}"
+    interval: 60
+    state: 2 # powerSupplyStatus, text
+  - id: checkpoint-vpn-tunnel
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.2620.500.9002.1 # tunnelTable, indexed by peer address
+    name: "{2|index}"
+    interval: 60
+    state: 3 # tunnelState
+    states:
+      "3": {text: Active, level: ok}
+      "4": {text: Destroyed, level: critical}
+      "129": {text: Idle, level: ok}
+      "130": {text: Phase 1, level: warning}
+      "131": {text: Down, level: critical}
+      "132": {text: Initialising, level: warning}
+    attrs:
+      interface: {col: 6}
+      local: {col: 7, format: ip}
+      next_hop: {col: 5, format: ip}
+  - id: checkpoint-ike-sas
+    kind: sessions
+    subtype: vpn
+    name: IKE SAs
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2620.1.2.9.1.1.0} # cpvIKECurrSAs
+  - id: checkpoint-esp-sas
+    kind: sessions
+    subtype: vpn
+    name: ESP SAs inbound
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2620.1.2.5.2.1.0} # cpvCurrEspSAsIn

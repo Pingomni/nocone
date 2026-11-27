@@ -16,6 +16,10 @@ import (
 
 func TestPortRules(t *testing.T) {
 	pool, store, box, user := setup(t)
+	// Rules belong to the tenant, which outlives the devices setup clears, so clear them too.
+	if _, err := pool.Exec(context.Background(), `TRUNCATE port_rules CASCADE`); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.95", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
 	if err != nil {

@@ -1,0 +1,131 @@
+# Written from AudioCodes' published AC-SYSTEM-MIB and AC-PM-Control-MIB (Mediant gateways and
+# SBCs). Not yet checked against real hardware.
+id: audiocodes
+name: AudioCodes Mediant
+vendor: AudioCodes
+type: network
+extends: generic
+provenance: [AC-SYSTEM-MIB, AC-PM-Control-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.5003]
+entities:
+  - id: audiocodes-alarm-severity
+    kind: status
+    name: Highest active alarm
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.5003.9.10.10.2.5.4.0 # acSysStateGWSeverity
+      message: 1.3.6.1.4.1.5003.9.10.10.2.5.6.0 # acSysStateErrorMessage
+    states:
+      "0": {text: No alarm, level: ok}
+      "1": {text: Indeterminate, level: warning}
+      "2": {text: Warning, level: warning}
+      "3": {text: Minor, level: warning}
+      "4": {text: Major, level: critical}
+      "5": {text: Critical, level: critical}
+  - id: audiocodes-operational
+    kind: status
+    name: Gateway operational state
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.5003.9.10.10.2.5.2.0} # acSysStateOperational
+    states:
+      "1": {text: Disabled, level: critical}
+      "2": {text: Enabled, level: ok}
+  - id: audiocodes-temperature
+    kind: sensor
+    subtype: temperature
+    name: Board temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.5003.9.10.10.2.5.1.0} # acSysStateTemperature
+  - id: audiocodes-data-cpu
+    kind: processor
+    name: Data CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.5003.9.10.10.2.5.8.0} # acSysStateDataCpuUtilization
+  - id: audiocodes-data-memory
+    kind: memory
+    name: Data memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.5003.9.10.10.2.5.9.0} # acSysStateDataMemoryUtilization
+  # Row 0 of each performance table is the current period; rows 1 and 2 are past periods.
+  - id: audiocodes-active-calls
+    kind: sessions
+    table: 1.3.6.1.4.1.5003.10.8.2.31.5.1 # acPMActiveContextCountTable
+    name: Active calls
+    value: 2
+    unit: calls
+    interval: 60
+    exclude_index: {1: ["1", "2"]}
+    attrs:
+      period_average: {col: 3}
+      period_max: {col: 4}
+  - id: audiocodes-module
+    kind: status
+    table: 1.3.6.1.4.1.5003.9.10.10.4.21.1
+    name: "Module {index}"
+    interval: 120
+    state: 8
+    require: {4: ["1"]}
+    states:
+      "1": {text: Disabled, level: critical}
+      "2": {text: Enabled, level: ok}
+    attrs:
+      software: {col: 7}
+      serial: {col: 6}
+      ha_status:
+        col: 9
+        format: map
+        map: {"1": active (no HA), "2": active, "3": redundant, "4": standalone, "5": redundant (no HA), "6": not applicable}
+      fru_status:
+        col: 14
+        format: map
+        map: {"1": not present, "2": OK, "3": out of service, "4": returning to service, "5": mismatch, "6": faulty, "7": not applicable}
+  - id: audiocodes-module-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.5003.9.10.10.4.21.1
+    name: "Module {index}"
+    value: 11
+    unit: "°C"
+    interval: 120
+    require: {4: ["1"]}
+    exclude: {11: ["0", "-1"]}
+  - id: audiocodes-fan-tray
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.5003.9.10.10.4.22.1
+    name: "Fan tray {index}"
+    interval: 60
+    state: 6
+    require: {3: ["1"]}
+    states:
+      "0": {text: OK, level: ok}
+      "1": {text: Indeterminate, level: warning}
+      "2": {text: Warning, level: warning}
+      "3": {text: Minor, level: warning}
+      "4": {text: Major, level: critical}
+      "5": {text: Critical, level: critical}
+    attrs:
+      fan_speeds: {col: 8, format: hex} # one byte a fan, in units of 120 rpm
+      fan_faults: {col: 9, format: hex} # one bit a fan, set when faulty
+  # This table's severity codes start at 1, one higher than the fan tray's.
+  - id: audiocodes-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.5003.9.10.10.4.23.1
+    name: "Power supply {index}"
+    interval: 60
+    state: 6
+    require: {3: ["1"]}
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Indeterminate, level: warning}
+      "3": {text: Warning, level: warning}
+      "4": {text: Minor, level: warning}
+      "5": {text: Major, level: critical}
+      "6": {text: Critical, level: critical}
+    attrs:
+      hardware: {col: 4}

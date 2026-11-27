@@ -1,0 +1,189 @@
+# Written from Ciena's published CIENA-CES and WWP-LEOS MIBs. Not yet checked against real
+# hardware. Ciena packet switches answer under one of two trees: SAOS 6 (LEOS, enterprise 6141)
+# or SAOS 8 and 10 (CES, enterprise 1271). Each spec below reads one of them, so a switch fills
+# in only the half that matches its software.
+id: ciena
+name: Ciena SAOS
+vendor: Ciena
+type: network
+extends: generic
+provenance: [CIENA-CES-CHASSIS-MIB, CIENA-CES-PORT-XCVR-MIB, WWP-LEOS-CHASSIS-MIB, WWP-LEOS-SYSTEM-CONFIG-MIB, WWP-LEOS-PORT-XCVR-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.1271, 1.3.6.1.4.1.6141]
+entities:
+  # ---- SAOS 8 and 10 (CES) ----
+  - id: ciena-ces-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.1271.2.1.5.1.2.1.4.5.1 # cienaCesChassisCPUHealthTable
+    name: "CPU {index}"
+    value: 4
+    unit: "%"
+    interval: 60
+    state: 3
+    states: &health
+      "1": {text: Unknown, level: ok}
+      "2": {text: Normal, level: ok}
+      "3": {text: Warning, level: warning}
+      "4": {text: Degraded, level: warning}
+      "5": {text: Faulted, level: critical}
+  - id: ciena-ces-sm-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1271.2.1.5.1.2.1.4.10.1 # cienaCesChassisSMTempHealthTable
+    name: "Switch module {index}"
+    value: 4
+    unit: "°C"
+    interval: 60
+    state: 3
+    states: *health
+  - id: ciena-ces-module-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1271.2.1.5.1.2.1.4.13.1 # cienaCesChassisModuleTempHealthTable
+    name: "Module sensor {index}"
+    value: 4
+    unit: "°C"
+    interval: 60
+    state: 3
+    states: *health
+  - id: ciena-ces-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.1271.2.1.5.1.2.1.1.1.1 # cienaCesChassisPowerTable
+    name: "{9|index}"
+    interval: 60
+    state: 2
+    states:
+      "1": {text: Online, level: ok}
+      "2": {text: Faulted, level: critical}
+      "3": {text: Offline, level: warning}
+      "4": {text: Not installed, level: ok}
+    exclude: {2: ["4"]}
+    attrs:
+      serial: {col: 5}
+      part: {col: 6}
+  - id: ciena-ces-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.1271.2.1.5.1.2.1.2.1.1 # cienaCesChassisFanTable
+    name: "{9|index}"
+    value: 5
+    unit: rpm
+    interval: 60
+    state: 3
+    states: &fan
+      "1": {text: OK, level: ok}
+      "2": {text: Pending, level: ok}
+      "3": {text: Speed warning, level: critical}
+      "4": {text: Not installed, level: ok}
+      "99": {text: Unknown, level: warning}
+    exclude: {3: ["4"]}
+  - id: ciena-ces-fan-tray
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.1271.2.1.5.1.2.1.2.2.1 # cienaCesChassisFanTrayTable
+    name: "{5|index}"
+    interval: 60
+    state: 1
+    states: *fan
+    exclude: {1: ["4"]}
+  - id: ciena-ces-xcvr-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1271.2.1.9.1.1.1.1 # cienaCesPortXcvrTable
+    name: "Transceiver {index}"
+    value: 3
+    unit: "°C"
+    interval: 120
+    require: {2: ["2", "3", "5"]} # enabled, loopback or faulted: a module that is present
+    attrs:
+      vendor: {col: 25}
+      part: {col: 27}
+      serial: {col: 29}
+
+  # ---- SAOS 6 (LEOS) ----
+  - id: ciena-leos-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.6141.2.60.12.1.11.9.0} # wwpLeosSystemCpuUtilizationLast60Seconds
+  # Used memory (.1.0) and available memory (.4.0), in bytes, share this group, so it is walked
+  # as a one-row table to give used memory as a share of the whole.
+  - id: ciena-leos-memory
+    kind: memory
+    table: 1.3.6.1.4.1.6141.2.60.12.1.13
+    name: Memory
+    value: 1
+    percent_free: 4
+    unit: "%"
+    interval: 120
+  - id: ciena-leos-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6141.2.60.11.1.1.5.1.1 # wwpLeosChassisTempSensorTable
+    name: "Temperature {index}"
+    value: 2
+    unit: "°C"
+    interval: 60
+    state: 5
+    states:
+      "1": {text: Normal, level: ok}
+      "0": {text: Above threshold, level: critical}
+      "2": {text: Below threshold, level: warning}
+  - id: ciena-leos-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.6141.2.60.11.1.1.3.1.1 # wwpLeosChassisPowerTable
+    name: "Power supply {index}"
+    interval: 60
+    state: 2
+    states:
+      "1": {text: Online, level: ok}
+      "2": {text: Offline, level: warning}
+      "3": {text: Faulted, level: critical}
+  - id: ciena-leos-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.6141.2.60.11.1.1.4.1.1 # wwpLeosChassisFanModuleTable
+    name: "Fan {index}"
+    value: 5
+    unit: rpm
+    interval: 60
+    state: 3
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Pending, level: ok}
+      "3": {text: Failure, level: critical}
+  - id: ciena-leos-xcvr-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.6141.2.60.4.1.1.1.1 # wwpLeosPortXcvrTable
+    name: "Transceiver {index} Rx"
+    value: 105
+    scale: 0.0001
+    unit: dBm
+    interval: 120
+    require: {2: ["2", "3", "5"]}
+    attrs:
+      vendor: {col: 7}
+      serial: {col: 11}
+  - id: ciena-leos-xcvr-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.6141.2.60.4.1.1.1.1
+    name: "Transceiver {index} Tx"
+    value: 106
+    scale: 0.0001
+    unit: dBm
+    interval: 120
+    require: {2: ["2", "3", "5"]}
+  - id: ciena-leos-xcvr-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6141.2.60.4.1.1.1.1
+    name: "Transceiver {index}"
+    value: 16
+    unit: "°C"
+    interval: 120
+    require: {2: ["2", "3", "5"]}

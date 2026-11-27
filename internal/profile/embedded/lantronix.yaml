@@ -1,0 +1,121 @@
+# Written from Lantronix's published LANTRONIX-SLC-MIB (SLC console managers). Not yet checked
+# against real hardware.
+id: lantronix
+name: Lantronix SLC
+vendor: Lantronix
+type: network
+extends: generic
+provenance: [LANTRONIX-SLC-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.244]
+entities:
+  - id: lantronix-power-supply-a
+    kind: status
+    subtype: power supply
+    name: Power supply A
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.244.1.1.4.4.2.0} # slcDevPowerSupplyA
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+  - id: lantronix-power-supply-b
+    kind: status
+    subtype: power supply
+    name: Power supply B
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.244.1.1.4.4.3.0} # slcDevPowerSupplyB
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Not installed, level: ok}
+  - id: lantronix-temperature
+    kind: sensor
+    subtype: temperature
+    name: Internal temperature
+    unit: "°C"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.244.1.1.6.25.0 # slcSystemInternalTemp
+      low: 1.3.6.1.4.1.244.1.1.6.32.0 # slcSystemInternalTempLow
+      high: 1.3.6.1.4.1.244.1.1.6.33.0 # slcSystemInternalTempHigh
+  - id: lantronix-connections
+    kind: sessions
+    name: Active connections
+    unit: connections
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.244.1.1.5.1.0} # slcConnNumber
+  # Remote power managers (UPS and PDU units) the SLC manages.
+  - id: lantronix-rpm-load
+    kind: power
+    table: 1.3.6.1.4.1.244.1.1.4.7.1.1
+    name: "{2|index} load"
+    value: 22
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    exclude_match: {22: ["^-"]}
+    attrs:
+      model: {col: 3}
+      status: {col: 8}
+      firmware: {col: 9}
+      serial: {col: 10}
+      outlets_on: {col: 13}
+  - id: lantronix-rpm-battery
+    kind: power
+    table: 1.3.6.1.4.1.244.1.1.4.7.1.1
+    name: "{2|index} battery charge"
+    value: 24
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    exclude_match: {24: ["^-"]}
+  - id: lantronix-rpm-runtime
+    kind: sensor
+    subtype: runtime
+    table: 1.3.6.1.4.1.244.1.1.4.7.1.1
+    name: "{2|index} battery runtime"
+    value: 25
+    scale: 0.000166666667
+    unit: min
+    interval: 120
+    exclude: {25: ["0"]}
+  - id: lantronix-rpm-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.244.1.1.4.7.1.1
+    name: "{2|index}"
+    value: 27
+    unit: "°C"
+    interval: 120
+    exclude_match: {27: ["^-", "^0$"]}
+  # Per tower; a negative current means the unit doesn't report one.
+  - id: lantronix-rpm-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.244.1.1.4.7.2.1
+    name: "Power manager {index}"
+    value: 1
+    scale: 0.1
+    unit: A
+    interval: 120
+    exclude_match: {1: ["^-"]}
+  - id: lantronix-rpm-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.244.1.1.4.7.2.1
+    name: "Power manager {index}"
+    value: 2
+    scale: 0.1
+    unit: V
+    interval: 120
+    exclude_match: {2: ["^-"]}
+  - id: lantronix-rpm-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.244.1.1.4.7.2.1
+    name: "Power manager {index}"
+    value: 5
+    scale: 0.1
+    unit: W
+    interval: 120
+    exclude_match: {5: ["^-"]}

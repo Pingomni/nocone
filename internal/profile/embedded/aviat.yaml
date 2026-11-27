@@ -1,0 +1,71 @@
+# Written from Aviat Networks' published AVIAT-MODEM-MIB, AVIAT-RXPERFORMANCE-MIB, AVIAT-RF-MIB and
+# AVIAT-ALARM-REPORTING-MIB. Not yet checked against real hardware.
+id: aviat
+name: Aviat Networks
+vendor: Aviat Networks
+type: wireless
+extends: generic
+provenance: [AVIAT-MODEM-MIB, AVIAT-RXPERFORMANCE-MIB, AVIAT-RF-MIB, AVIAT-ALARM-REPORTING-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.2509]
+entities:
+  # aviatModemStatusTable: operational status of each radio link, as ifOperStatus has it.
+  # Rows share entPhysicalIndex, so the name comes from ENTITY-MIB.
+  - id: aviat-link-status
+    kind: status
+    subtype: radio link
+    table: 1.3.6.1.4.1.2509.9.3.2.4.1
+    name: "{107|index}"
+    state: 2
+    interval: 60
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Testing, level: warning}
+      "4": {text: Unknown, level: warning}
+      "5": {text: Dormant, level: warning}
+      "6": {text: Not present, level: warning}
+      "7": {text: Lower layer down, level: critical}
+  # aviatRxPerformTable: received signal level now, in tenths of a dBm (AviatPowerLevel).
+  - id: aviat-rsl
+    kind: wireless_link
+    table: 1.3.6.1.4.1.2509.9.15.2.2.1
+    name: "{107|index}"
+    value: 4
+    scale: 0.1
+    unit: dBm
+    interval: 60
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      frame_loss_seconds: {col: 11}
+  # aviatRfConfigTable: the radio's transmit and receive frequencies, in kHz.
+  - id: aviat-rf
+    kind: radio
+    table: 1.3.6.1.4.1.2509.9.5.2.1.1
+    name: "{107|index}"
+    value: 1
+    unit: kHz
+    interval: 3600
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      rx_frequency_khz: {col: 2}
+      tx_muted: {col: 4, format: map, map: {"1": "yes", "2": "no"}}
+  # aviatAlarmRaisedInstanceTable: each alarm now raised or unstable, with its severity.
+  - id: aviat-alarm
+    kind: status
+    subtype: alarm
+    table: 1.3.6.1.4.1.2509.9.47.2.5.1
+    name: "{2|index}"
+    state: 3
+    interval: 60
+    states:
+      "1": {text: Cleared, level: ok}
+      "2": {text: Indeterminate, level: warning}
+      "3": {text: Critical, level: critical}
+      "4": {text: Major, level: critical}
+      "5": {text: Minor, level: warning}
+      "6": {text: Warning, level: warning}

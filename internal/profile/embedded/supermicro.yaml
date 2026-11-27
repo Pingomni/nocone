@@ -1,0 +1,113 @@
+# Written from Supermicro's published SUPERMICRO-HEALTH-MIB and SMC-MIB. Not yet checked against
+# real hardware. The health table is served by Supermicro's SuperDoctor agent inside the host's
+# Net-SNMP, so a server that reports itself as Linux is recognised by its all-in-one status. The
+# SMC-MIB part covers the blade chassis management module (CMM).
+id: supermicro
+name: Supermicro server
+vendor: Supermicro
+type: server
+extends: linux
+provenance: [SUPERMICRO-HEALTH-MIB, SMC-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.10876]
+  probe: 1.3.6.1.4.1.10876.2.2.0 # smHealthAllinoneStatus
+entities:
+  - id: supermicro-health
+    kind: status
+    name: Server health
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.10876.2.2.0 # smHealthAllinoneStatus
+      message: 1.3.6.1.4.1.10876.2.3.0 # smHealthAllinoneMsg
+    states: &health
+      "0": {text: OK, level: ok}
+      "1": {text: Warning, level: warning}
+      "2": {text: Critical, level: critical}
+  # Each monitored item (fans in RPM, voltages in mV, temperatures in °C) with its own status.
+  # The MIB does not publish the type codes, so the reading and its unit are kept as attributes.
+  - id: supermicro-monitor
+    kind: status
+    subtype: sensor
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.10876.2.1.1.1.1 # smHealthMonitorTable
+    interval: 60
+    state: 12 # smHealthMonitorStatus
+    states: *health
+    exclude:
+      10: ["0", "2"] # not monitored (the MIB gives both codes)
+    attrs:
+      reading: {col: 4}
+      unit: {col: 11}
+      high_limit: {col: 5}
+      low_limit: {col: 6}
+  - id: supermicro-cmm
+    kind: status
+    subtype: management module
+    name: "{4|index}"
+    table: 1.3.6.1.4.1.10876.1.7.1.1 # cmmTable
+    interval: 120
+    state: 7 # cmmStatus
+    states:
+      "0": {text: Not available, level: critical}
+      "1": {text: Available, level: ok}
+    require:
+      3: ["1"] # present
+    attrs:
+      role: {col: 5}
+      firmware: {col: 8}
+  - id: supermicro-psu
+    kind: status
+    subtype: power supply
+    name: "{4|index}"
+    table: 1.3.6.1.4.1.10876.1.6.1.1 # psuTable
+    interval: 60
+    state: 6 # psuPowerStatus
+    states:
+      "0": {text: "Off", level: warning}
+      "1": {text: "On", level: ok}
+      "2": {text: Power failure, level: critical}
+    require:
+      3: ["1"] # present
+    attrs:
+      model: {col: 5}
+      max_watts: {col: 13}
+      firmware: {col: 17}
+  - id: supermicro-psu-input-voltage
+    kind: sensor
+    subtype: voltage
+    name: "{4|index} input"
+    table: 1.3.6.1.4.1.10876.1.6.1.1 # psuTable
+    value: 12 # psuACInVoltage
+    unit: V
+    interval: 120
+    require:
+      3: ["1"]
+  - id: supermicro-psu-fan
+    kind: sensor
+    subtype: fanspeed
+    name: "{4|index} fan 1"
+    table: 1.3.6.1.4.1.10876.1.6.1.1 # psuTable
+    value: 8 # psuFAN1Speed
+    unit: rpm
+    interval: 120
+    require:
+      3: ["1"]
+  - id: supermicro-blade
+    kind: status
+    subtype: blade
+    name: "{4|index}"
+    table: 1.3.6.1.4.1.10876.1.4.1.1 # bladeTable
+    interval: 120
+    state: 12 # bladeError
+    states:
+      "0": {text: Normal, level: ok}
+      "1": {text: Error, level: critical}
+    require:
+      3: ["1"] # present
+    attrs:
+      model: {col: 5}
+      serial: {col: 14}
+      power: {col: 6, format: map, map: {"0": "Off", "1": "On", "2": Resetting, "3": Shutting down}}
+      watts: {col: 7}
+      bmc_version: {col: 15}
+      bios_version: {col: 16}

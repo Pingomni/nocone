@@ -1,0 +1,177 @@
+# Written from Stormshield's published STORMSHIELD-HEALTH-MONITOR-MIB, STORMSHIELD-SYSTEM-MONITOR-MIB,
+# STORMSHIELD-HA-MIB and STORMSHIELD-VPNSA-MIB. Not yet checked against real hardware.
+id: stormshield
+name: Stormshield SNS
+vendor: Stormshield
+type: firewall
+extends: generic
+provenance: [STORMSHIELD-HEALTH-MONITOR-MIB, STORMSHIELD-SYSTEM-MONITOR-MIB, STORMSHIELD-HA-MIB, STORMSHIELD-VPNSA-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.11256]
+entities:
+  # The overall health is text; the MIB does not list its values, so it is shown as it comes.
+  - id: sns-global-health
+    kind: status
+    name: Global health
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.11256.1.16.1.0} # snsGlobalHealth
+  # snsFirewallHealthTable has one row per firewall (both members of a cluster), each check
+  # reporting Good, Minor or Major.
+  - id: sns-health-cpu
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "CPU (firewall {index})"
+    interval: 60
+    state: 7
+    states: &health
+      Good: {text: Good, level: ok}
+      Minor: {text: Minor, level: warning}
+      Major: {text: Major, level: critical}
+  - id: sns-health-memory
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "Memory (firewall {index})"
+    interval: 60
+    state: 8
+    states: *health
+  - id: sns-health-disk
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "Disk (firewall {index})"
+    interval: 60
+    state: 9
+    states: *health
+  - id: sns-health-raid
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "RAID (firewall {index})"
+    interval: 60
+    state: 10
+    states: *health
+  - id: sns-health-fan
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "Fans (firewall {index})"
+    interval: 60
+    state: 6
+    states: *health
+  - id: sns-health-power
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "Power supply (firewall {index})"
+    interval: 60
+    state: 5
+    states: *health
+  - id: sns-health-cpu-temp
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "CPU temperature (firewall {index})"
+    interval: 60
+    state: 15
+    states: *health
+  - id: sns-health-ha-mode
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "HA mode (firewall {index})"
+    interval: 60
+    state: 3
+    states: *health
+  - id: sns-health-ha-link
+    kind: status
+    subtype: health
+    table: 1.3.6.1.4.1.11256.1.16.2.1
+    name: "HA link (firewall {index})"
+    interval: 60
+    state: 4
+    states: *health
+  - id: sns-cpu-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.11256.1.10.7.1 # snsCpuTable
+    name: "CPU {index}"
+    value: 2 # snsCpuTemp, Celsius
+    unit: "°C"
+    interval: 60
+  - id: sns-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.11256.1.10.9.1 # snsFanTable
+    name: "{2|index}"
+    value: 4 # snsFanRpm
+    unit: rpm
+    interval: 60
+    attrs:
+      status: {col: 3}
+  - id: sns-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.11256.1.10.6.1 # snsPowerSupplyTable
+    name: "Power supply {index}"
+    interval: 60
+    state: 2 # snsPowerSupplyPowered
+    states:
+      "1": {text: Powered, level: ok}
+      "2": {text: Not powered, level: critical}
+    attrs:
+      status: {col: 3}
+  - id: sns-disk
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.11256.1.10.5.1 # snsDiskTable
+    name: "{2|index}"
+    interval: 300
+    state: 3 # snsDiskEntrySmartResult, text
+    attrs:
+      raid_status: {col: 5}
+      position: {col: 6}
+  - id: sns-ha-node
+    kind: status
+    subtype: ha member
+    table: 1.3.6.1.4.1.11256.1.11.7.1 # snsNodeTable
+    name: "{2|index}"
+    interval: 60
+    state: 3 # snsOnline
+    states:
+      "1": {text: Online, level: ok}
+      "2": {text: Offline, level: critical}
+    attrs:
+      model: {col: 4}
+      version: {col: 5}
+      quality: {col: 7}
+      priority: {col: 8}
+      active: {col: 10, format: map, map: {"1": "yes", "2": "no"}}
+  - id: sns-ha-sync
+    kind: status
+    subtype: ha
+    name: Cluster configuration sync
+    interval: 120
+    scalar:
+      state: 1.3.6.1.4.1.11256.1.11.8.0 # snsHASyncStatus
+      faulty_links: 1.3.6.1.4.1.11256.1.11.6.0 # snsNbFaultyHALinks
+      dead_nodes: 1.3.6.1.4.1.11256.1.11.2.0 # snsNbDeadNode
+    states:
+      "1": {text: Synchronised, level: ok}
+      "0": {text: Not synchronised, level: warning}
+      "-1": {text: Unknown, level: ok}
+  - id: sns-vpn-sa
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.11256.1.1.1.1 # snsVPNSATable
+    name: "{5} to {6}"
+    interval: 120
+    state: 18 # snsVPNSAState, text
+    attrs:
+      rule: {col: 2}
+      ike_rule: {col: 4}
+      mode: {col: 8}
+      encryption: {col: 14}
+      bytes_in: {col: 19}
+      bytes_out: {col: 20}

@@ -1,0 +1,154 @@
+# Written from Sophos's published SFOS-FIREWALL-MIB. Not yet checked against real hardware.
+# SFOS reports its CPU through the standard HOST-RESOURCES MIB, which the generic profile reads.
+id: sophos
+name: Sophos Firewall (SFOS)
+vendor: Sophos
+type: firewall
+extends: generic
+provenance: [SFOS-FIREWALL-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.2604]
+entities:
+  - id: sfos-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.2604.5.1.2.5.2.0 # sfosMemoryPercentUsage
+      capacity_mb: 1.3.6.1.4.1.2604.5.1.2.5.1.0 # sfosMemoryCapacity
+  - id: sfos-swap
+    kind: memory
+    subtype: swap
+    name: Swap
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.2604.5.1.2.5.4.0 # sfosSwapPercentUsage
+      capacity_mb: 1.3.6.1.4.1.2604.5.1.2.5.3.0 # sfosSwapCapacity
+  - id: sfos-disk
+    kind: storage
+    name: Disk
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.2604.5.1.2.4.2.0 # sfosDiskPercentUsage
+      capacity_mb: 1.3.6.1.4.1.2604.5.1.2.4.1.0 # sfosDiskCapacity
+  - id: sfos-live-users
+    kind: sessions
+    subtype: users
+    name: Live users
+    unit: users
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2604.5.1.2.6.0} # sfosLiveUsersCount
+  - id: sfos-ha-state
+    kind: status
+    subtype: ha
+    name: HA state
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.2604.5.1.4.4.0 # sfosDeviceCurrentHAState
+      peer_ip: 1.3.6.1.4.1.2604.5.1.4.10.0 # sfosDeviceHAPeerIP
+      mode: 1.3.6.1.4.1.2604.5.1.4.6.0 # sfosDeviceHAConfigMode
+    states: &hastate
+      "0": {text: Not applicable, level: ok}
+      "1": {text: Auxiliary, level: ok}
+      "2": {text: Standalone, level: ok}
+      "3": {text: Primary, level: ok}
+      "4": {text: Faulty, level: critical}
+      "5": {text: Ready, level: ok}
+  - id: sfos-ha-peer-state
+    kind: status
+    subtype: ha
+    name: HA peer state
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.2604.5.1.4.5.0} # sfosDevicePeerHAState
+    states: *hastate
+  # Services that are not configured stay untouched; one that has died or frozen needs attention.
+  - id: sfos-service
+    kind: status
+    subtype: service
+    name: IPS service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2604.5.1.3.10.0} # sfosIPSService
+    states: &service
+      "0": {text: Not started, level: ok}
+      "1": {text: Stopped, level: warning}
+      "2": {text: Initialising, level: warning}
+      "3": {text: Running, level: ok}
+      "4": {text: Exiting, level: warning}
+      "5": {text: Dead, level: critical}
+      "6": {text: Frozen, level: critical}
+      "7": {text: Unregistered, level: ok}
+  - id: sfos-service-av
+    kind: status
+    subtype: service
+    name: Anti-virus service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2604.5.1.3.6.0} # sfosAVService
+    states: *service
+  - id: sfos-service-ipsec
+    kind: status
+    subtype: service
+    name: IPsec VPN service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2604.5.1.3.15.0} # sfosIPSecVpnService
+    states: *service
+  - id: sfos-service-sslvpn
+    kind: status
+    subtype: service
+    name: SSL VPN service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2604.5.1.3.14.0} # sfosSSLVpnService
+    states: *service
+  - id: sfos-service-database
+    kind: status
+    subtype: service
+    name: Database service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2604.5.1.3.16.0} # sfosDatabaseservice
+    states: *service
+  - id: sfos-license-base
+    kind: status
+    subtype: license
+    name: Base firewall licence
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.2604.5.1.5.1.1.0 # sfosBaseFWLicRegStatus
+      expires: 1.3.6.1.4.1.2604.5.1.5.1.2.0 # sfosBaseFWLicExpiryDate
+    states: &subscription
+      "0": {text: None, level: ok}
+      "1": {text: Evaluating, level: ok}
+      "2": {text: Not subscribed, level: ok}
+      "3": {text: Subscribed, level: ok}
+      "4": {text: Expired, level: warning}
+      "5": {text: Deactivated, level: warning}
+  - id: sfos-license-network
+    kind: status
+    subtype: license
+    name: Network protection licence
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.2604.5.1.5.2.1.0 # sfosNetProtectionLicRegStatus
+      expires: 1.3.6.1.4.1.2604.5.1.5.2.2.0 # sfosNetProtectionLicExpiryDate
+    states: *subscription
+  - id: sfos-ipsec-tunnel
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.2604.5.1.6.1.1.1.1 # sfosIPSecVpnTunnelTable
+    name: "{2|index}"
+    interval: 60
+    state: 9 # sfosIPSecVpnConnStatus
+    states:
+      "0": {text: Inactive, level: critical}
+      "1": {text: Active, level: ok}
+      "2": {text: Partially active, level: warning}
+    require:
+      10: ["1"] # only connections that are switched on
+    attrs:
+      description: {col: 3}
+      policy: {col: 4}
+      mode: {col: 5}
+      type: {col: 6, format: map, map: {"1": Host-to-host, "2": Site-to-site, "3": Tunnel interface}}
+      local_port: {col: 7}
+      active_tunnels: {col: 8}

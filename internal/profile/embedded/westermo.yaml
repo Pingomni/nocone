@@ -1,0 +1,78 @@
+# Written from Westermo's published WESTERMO-WEOS-MIB. Not yet checked against real hardware.
+id: westermo
+name: Westermo WeOS
+vendor: Westermo
+type: network
+extends: generic
+provenance: [WESTERMO-WEOS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.16177]
+entities:
+  # The front-panel "ON" LED: warning when any alarm source set to drive it is in alarm.
+  - id: westermo-summary-alarm
+    kind: status
+    name: Summary alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.16177.2.1.5.2.1.0} # summaryAlarmStatus
+    states: &alarm
+      "2": {text: OK, level: ok}
+      "1": {text: Alarm, level: critical}
+  # Every configured alarm trigger (power input, temperature, link, ring and so on), named by
+  # its type, with the reason the unit gives for its state.
+  - id: westermo-alarm-trigger
+    kind: status
+    table: 1.3.6.1.4.1.16177.2.1.5.2.4.1 # alarmStatusTable
+    name: "{2} {index}"
+    interval: 60
+    state: 4
+    states: *alarm
+    require: {3: ["1"]} # alarmStatusTriggerEnabled true
+    attrs:
+      reason: {col: 5}
+  - id: westermo-sfp-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.16177.2.1.2.2.1.1 # sfpDdmPortTable
+    name: "{2|index} Rx"
+    value: 7
+    scale: 0.01
+    unit: dBm
+    interval: 120
+  - id: westermo-sfp-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.16177.2.1.2.2.1.1
+    name: "{2|index} Tx"
+    value: 6
+    scale: 0.01
+    unit: dBm
+    interval: 120
+  - id: westermo-sfp-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.16177.2.1.2.2.1.1
+    name: "{2|index} SFP"
+    value: 4
+    unit: "°C"
+    interval: 120
+  - id: westermo-sfp-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.16177.2.1.2.2.1.1
+    name: "{2|index} SFP"
+    value: 3
+    scale: 0.001
+    unit: V
+    interval: 300
+  # Link fault forwarding on SHDSL ports: the state of the Ethernet link at the far end.
+  - id: westermo-lff
+    kind: status
+    table: 1.3.6.1.4.1.16177.2.1.2.1.1 # lffTable
+    name: "{2|index} remote link"
+    interval: 60
+    state: 3
+    states:
+      "2": {text: Unknown, level: warning}
+      "3": {text: Remote down, level: critical}
+      "4": {text: Remote up, level: ok}
+    exclude: {3: ["1"]} # LFF disabled on the port

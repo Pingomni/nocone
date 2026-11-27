@@ -1,0 +1,134 @@
+# Written from Socomec's published SOCOMECUPS-MIB (the NET VISION card's UPS tree). Not yet checked
+# against real hardware. The MIB gives no unit for the battery and probe temperatures, so they're
+# left out. Cards using the newer tree are handled by socomec-ups7.
+id: socomec-ups
+name: Socomec UPS
+vendor: Socomec
+type: power
+extends: generic
+provenance: [SOCOMECUPS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.4555]
+entities:
+  - id: socomec-battery
+    kind: power
+    name: Battery charge
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.4555.1.1.1.1.2.4.0} # upsEstimatedChargeRemaining
+  - id: socomec-runtime
+    kind: sensor
+    subtype: runtime
+    name: Runtime left
+    unit: min
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.4555.1.1.1.1.2.3.0} # upsEstimatedMinutesRemaining
+  - id: socomec-battery-voltage
+    kind: sensor
+    subtype: voltage
+    name: Battery
+    unit: V
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.4555.1.1.1.1.2.5.0} # upsBatteryVoltage
+  - id: socomec-input-frequency
+    kind: sensor
+    subtype: frequency
+    name: Input
+    unit: Hz
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.4555.1.1.1.1.3.2.0} # upsInputFrequency
+  - id: socomec-input-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.4555.1.1.1.1.3.3.1 # upsInputEntry
+    name: "Input {index}"
+    value: 2 # upsInputVoltage
+    scale: 0.1
+    unit: V
+    interval: 60
+  - id: socomec-input-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.4555.1.1.1.1.3.3.1
+    name: "Input {index}"
+    value: 3 # upsInputCurrent
+    scale: 0.1
+    unit: A
+    interval: 60
+  - id: socomec-output-frequency
+    kind: sensor
+    subtype: frequency
+    name: Output
+    unit: Hz
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.4555.1.1.1.1.4.2.0} # upsOutputFrequency
+  - id: socomec-output-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.4555.1.1.1.1.4.4.1 # upsOutputEntry
+    name: "Output {index}"
+    value: 2 # upsOutputVoltage
+    scale: 0.1
+    unit: V
+    interval: 60
+  - id: socomec-output-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.4555.1.1.1.1.4.4.1
+    name: "Output {index}"
+    value: 3 # upsOutputCurrent
+    scale: 0.1
+    unit: A
+    interval: 60
+  - id: socomec-output-load
+    kind: power
+    table: 1.3.6.1.4.1.4555.1.1.1.1.4.4.1
+    name: "Output load {index}"
+    value: 4 # upsOutputPercentLoad
+    unit: "%"
+    interval: 120
+  - id: socomec-probe-humidity
+    kind: sensor
+    subtype: humidity
+    name: Probe
+    unit: "%"
+    scale: 0.1
+    interval: 300
+    scalar: {value: 1.3.6.1.4.1.4555.1.1.1.1.11.2.0} # emdSatatusHumidity
+  - id: socomec-output-source
+    kind: status
+    subtype: ups
+    name: Output source
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.4555.1.1.1.1.4.1.0 # upsOutputSource
+      model: 1.3.6.1.4.1.4555.1.1.1.1.1.1.0 # upsIdentModel
+      serial: 1.3.6.1.4.1.4555.1.1.1.1.1.4.0 # upsIdentUpsSerialNumber
+      firmware: 1.3.6.1.4.1.4555.1.1.1.1.1.2.0 # upsIdentUPSFirmwareVersion
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: On inverter, level: ok}
+      "3": {text: On mains, level: ok}
+      "4": {text: Eco mode, level: ok}
+      "5": {text: On bypass, level: warning}
+      "6": {text: Standby, level: warning}
+      "7": {text: Maintenance bypass, level: warning}
+      "8": {text: UPS off, level: critical}
+      "9": {text: Normal, level: ok}
+  - id: socomec-battery-status
+    kind: status
+    subtype: battery
+    name: Battery
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.4555.1.1.1.1.2.1.0} # upsBatteryStatus
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Normal, level: ok}
+      "3": {text: Low, level: critical}
+      "4": {text: Depleted, level: critical}
+      "5": {text: Discharging, level: critical}
+      "6": {text: Failed, level: critical}
+      "7": {text: Disconnected, level: critical}

@@ -1,0 +1,108 @@
+# Written from Raisecom's published RAISECOM-SYSTEM-MIB, RAISECOM-FANMONITOR-MIB,
+# RAISECOM-POWERMONITOR-MIB and RAISECOM-OPTICAL-TRANSCEIVER-MIB. Not yet checked against real
+# hardware.
+id: raisecom
+name: Raisecom
+vendor: Raisecom
+type: network
+extends: generic
+provenance: [RAISECOM-SYSTEM-MIB, RAISECOM-FANMONITOR-MIB, RAISECOM-POWERMONITOR-MIB, RAISECOM-OPTICAL-TRANSCEIVER-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.8886]
+entities:
+  - id: raisecom-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    scalar: {value: 1.3.6.1.4.1.8886.1.1.1.2.0} # raisecomCpuBusy60Per
+  - id: raisecom-temperature
+    kind: sensor
+    subtype: temperature
+    name: Device
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.8886.1.1.4.2.1.0} # raisecomTemperatureValue
+  - id: raisecom-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.8886.1.1.4.3.1.1
+    name: "Rail {index}"
+    value: 3
+    scale: 0.001 # millivolts
+    unit: V
+    interval: 60
+    attrs:
+      reference_mv: {col: 2}
+  - id: raisecom-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.8886.1.1.5.2.2.1
+    name: "Fan {index}"
+    value: 2
+    unit: rpm
+    interval: 60
+    state: 3
+    states:
+      "1": {text: Normal, level: ok}
+      "2": {text: Abnormal, level: critical}
+  - id: raisecom-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.8886.1.24.2.1.1
+    name: "Power supply {index}"
+    interval: 60
+    state: 6
+    states:
+      "1": {text: Power on, level: ok}
+      "2": {text: Power off, level: critical}
+    attrs:
+      input: {col: 3, format: map, map: {"1": AC, "2": DC}}
+      serial: {col: 2}
+  # Transceiver diagnostics: rows are <ifIndex>.<parameter type>, values in thousandths.
+  - id: raisecom-optics-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.8886.1.18.2.2.1.1
+    name: "{port}"
+    value: 2
+    scale: 0.001
+    unit: "°C"
+    state: 7
+    states: &alarm
+      "1": {text: Normal, level: ok}
+      "2": {text: High alarm, level: critical}
+      "3": {text: High warning, level: warning}
+      "4": {text: Low alarm, level: critical}
+      "5": {text: Low warning, level: warning}
+    exclude_index:
+      2: ["2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: raisecom-optics-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.8886.1.18.2.2.1.1
+    name: "{port} Tx"
+    value: 2
+    scale: 0.001
+    unit: dBm
+    state: 7
+    states: *alarm
+    exclude_index:
+      2: ["1", "2", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: raisecom-optics-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.8886.1.18.2.2.1.1
+    name: "{port} Rx"
+    value: 2
+    scale: 0.001
+    unit: dBm
+    state: 7
+    states: *alarm
+    exclude_index:
+      2: ["1", "2", "3", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+    attrs:
+      port: {index: 1, port_name: true}

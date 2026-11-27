@@ -1,0 +1,136 @@
+# Written from Calix's published Axos-Card-MIB, AXOS-ALARM-MIB and E7-Fault-MIB. Not yet checked
+# against real hardware. AXOS systems and E7 shelves each answer only their own objects.
+id: calix
+name: Calix
+vendor: Calix
+type: network
+extends: generic
+provenance: [Axos-Card-MIB, AXOS-ALARM-MIB, E7-Fault-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.6321]
+entities:
+  # --- AXOS ---
+  # axosAlarmTable: each alarm now raised, with its severity.
+  - id: calix-axos-alarm
+    kind: status
+    subtype: alarm
+    table: 1.3.6.1.4.1.6321.1.2.4.2.2.1.1.1.1
+    name: "{2|index} {5}"
+    state: 6
+    interval: 60
+    states:
+      "0": {text: Critical, level: critical}
+      "1": {text: Major, level: critical}
+      "2": {text: Minor, level: warning}
+      "3": {text: Warning, level: warning}
+      "4": {text: Unknown, level: warning}
+      "5": {text: Info, level: ok}
+      "6": {text: Clear, level: ok}
+      "7": {text: None, level: ok}
+    attrs:
+      text: {col: 9}
+      address: {col: 8}
+  # axosOltPonPortTable: the optics of each OLT PON port. An unused PON port reports link down,
+  # so that's a warning rather than a fault.
+  - id: calix-axos-pon-status
+    kind: status
+    subtype: pon port
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.2.1
+    name: "{2|index}"
+    state: 3
+    interval: 120
+    states:
+      "0": {text: Invalid, level: warning}
+      "1": {text: Link up, level: ok}
+      "2": {text: Link down, level: warning}
+    attrs:
+      port: {col: 1, port_name: true}
+  # Temperature in thousandths of a degree.
+  - id: calix-axos-pon-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.2.1
+    name: "{2|index} laser temperature"
+    value: 4
+    scale: 0.001
+    unit: "°C"
+    interval: 300
+    attrs:
+      port: {col: 1, port_name: true}
+  # Bias in microamps.
+  - id: calix-axos-pon-bias
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.2.1
+    name: "{2|index} laser bias"
+    value: 5
+    scale: 0.000001
+    unit: A
+    interval: 300
+    attrs:
+      port: {col: 1, port_name: true}
+  # Signal levels in units of 0.1 microwatt (value / 10000 = mW).
+  - id: calix-axos-pon-tx
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.2.1
+    name: "{2|index} transmit power"
+    value: 6
+    scale: 0.0001
+    unit: mW
+    interval: 300
+    attrs:
+      port: {col: 1, port_name: true}
+  - id: calix-axos-pon-rx
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.2.1
+    name: "{2|index} receive power"
+    value: 7
+    scale: 0.0001
+    unit: mW
+    interval: 300
+    attrs:
+      port: {col: 1, port_name: true}
+  # Supply voltage in millivolts.
+  - id: calix-axos-pon-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.2.1
+    name: "{2|index} voltage"
+    value: 8
+    scale: 0.001
+    unit: V
+    interval: 300
+    attrs:
+      port: {col: 1, port_name: true}
+  # axosCardTable: one row for each card, indexed by shelf and slot.
+  - id: calix-axos-card
+    kind: inventory
+    table: 1.3.6.1.4.1.6321.1.2.4.2.4.1.1
+    name: "Card {index}"
+    interval: 3600
+    attrs:
+      serial: {col: 7}
+      part_number: {col: 10}
+      software: {col: 6}
+      clei: {col: 9}
+      admin: {col: 3, format: map, map: {"0": unknown, "1": enabled, "2": alarms suppressed, "3": disabled}}
+
+  # --- E7 ---
+  # e7AlarmTable: each alarm now raised, with its severity.
+  - id: calix-e7-alarm
+    kind: status
+    subtype: alarm
+    table: 1.3.6.1.4.1.6321.1.2.2.3.1.1.1
+    name: "{15|17|index}"
+    state: 11
+    interval: 60
+    states:
+      "1": {text: Critical, level: critical}
+      "2": {text: Major, level: critical}
+      "3": {text: Minor, level: warning}
+      "4": {text: Warning, level: warning}
+      "5": {text: Unknown, level: warning}
+    attrs:
+      object: {col: 17}

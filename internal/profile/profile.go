@@ -74,6 +74,9 @@ type Spec struct {
 	Rate        bool                `yaml:"rate"`         // the value is a counter: keep its change per second
 	Scale       float64             `yaml:"scale"`        // multiply the value by this
 	Offset      float64             `yaml:"offset"`       // then add this, as turning °F into °C needs
+	// ToDBm says the value, once scaled, is in milliwatts, as optical power often is, and shows it
+	// in dBm. No light at all has no dBm figure, so it's left without a value.
+	ToDBm bool `yaml:"to_dbm"`
 	UnitCol     int                 `yaml:"unit_col"`     // multiply by this column too, as with hrStorageAllocationUnits
 	Percent     int                 `yaml:"percent"`      // show value as a percentage of this column
 	PercentFree int                 `yaml:"percent_free"` // as Percent, where this column holds what's left
@@ -389,6 +392,9 @@ func (l *Library) Lint() []error {
 						report("%s: require_match %q: %v", where, pattern, err)
 					}
 				}
+			}
+			if s.ToDBm && s.Unit != "dBm" {
+				report("%s: to_dbm needs unit dBm", where)
 			}
 			if s.Table != "" && !oidPattern.MatchString(s.Table) {
 				report("%s: table %q is not an OID", where, s.Table)

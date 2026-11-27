@@ -1,0 +1,70 @@
+# Written from OneAccess's published ONEACCESS-SYS-MIB, ONEACCESS-CELLULAR-MIB, ONEACCESS-UPS-MIB and
+# OA-ZBFW-STATUS-MIB. Not yet checked against real hardware.
+id: oneaccess
+name: Ekinops OneOS
+vendor: Ekinops
+type: network
+extends: generic
+provenance: [ONEACCESS-SYS-MIB, ONEACCESS-CELLULAR-MIB, ONEACCESS-UPS-MIB, OA-ZBFW-STATUS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.13191]
+entities:
+  - id: oneaccess-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.13191.10.3.3.1.2.1.0} # oacSysCpuUsed
+  - id: oneaccess-cpu-core
+    kind: processor
+    table: 1.3.6.1.4.1.13191.10.3.3.1.2.3.1
+    name: "Core {index} ({type})"
+    value: 4 # oacSysCpuUsedOneMinuteValue
+    unit: "%"
+    interval: 60
+    attrs:
+      type: {col: 2, format: map, map: {"0": control plane, "1": data forwarding, "2": application, "3": mixed}}
+  - id: oneaccess-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.13191.10.3.3.1.1.4.0 # oacSysMemoryUsed, percent
+      total_bytes: 1.3.6.1.4.1.13191.10.3.3.1.1.3.0
+  - id: oneaccess-cellular
+    kind: wireless_link
+    subtype: cellular
+    table: 1.3.6.1.4.1.13191.10.3.9.2.1
+    name: "Cellular {index}"
+    value: 41 # oacCellSignalStrength
+    unit: dBm
+    interval: 60
+    attrs:
+      operator: {col: 40}
+      technology: {col: 46}
+      ecio: {col: 42}
+      rsrq_db: {col: 43}
+      rsrp_dbm: {col: 44}
+      snr_db: {col: 45}
+      sim: {col: 20}
+      packet_state: {col: 48}
+      model: {col: 11}
+  - id: oneaccess-ups-battery
+    kind: status
+    name: Backup battery
+    scalar: {state: 1.3.6.1.4.1.13191.10.3.4.1225.1.1.1.0} # oacUpsBatteryStatus
+    states:
+      "1": {text: Unknown, level: ok}
+      "2": {text: Normal, level: ok}
+      "3": {text: Low, level: warning}
+      "4": {text: Depleted, level: critical}
+  - id: oneaccess-firewall-connections
+    kind: sessions
+    table: 1.3.6.1.4.1.13191.10.3.1.9.3131.12.40.1.1
+    name: "Firewall connections {index}"
+    value: 6 # oacZbfwRouterConnectionsUsed
+    interval: 60
+    attrs:
+      max: {col: 4}
+      max_used: {col: 5}

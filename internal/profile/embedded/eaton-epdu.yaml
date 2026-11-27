@@ -1,0 +1,166 @@
+# Written from Eaton's published EATON-EPDU-MIB. Not yet checked against real hardware.
+# Rows are indexed by the daisy-chain position of each PDU first, then by input, group or outlet.
+id: eaton-epdu
+name: Eaton ePDU
+vendor: Eaton
+type: power
+extends: generic
+provenance: [EATON-EPDU-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.534.6.6.7]
+entities:
+  - id: eaton-epdu-unit
+    kind: status
+    name: "PDU {2|index}"
+    table: 1.3.6.1.4.1.534.6.6.7.1.2.1 # unitEntry
+    state: 31 # internalStatus
+    interval: 120
+    states:
+      "0": {text: Good, level: ok}
+      "1": {text: Internal failure, level: critical}
+    attrs:
+      part_number: {col: 3}
+      serial: {col: 4}
+      firmware: {col: 5}
+  - id: eaton-epdu-communication
+    kind: status
+    name: "PDU {2|index} communication"
+    table: 1.3.6.1.4.1.534.6.6.7.1.2.1
+    state: 30 # communicationStatus
+    interval: 120
+    states:
+      "0": {text: Good, level: ok}
+      "1": {text: Communication lost, level: critical}
+  - id: eaton-epdu-input-frequency
+    kind: sensor
+    subtype: frequency
+    table: 1.3.6.1.4.1.534.6.6.7.3.1.1 # inputEntry
+    name: "Input {index}"
+    value: 3 # inputFrequency, tenths of Hz
+    scale: 0.1
+    unit: Hz
+    state: 4 # inputFrequencyStatus
+    states:
+      "0": {text: Good, level: ok}
+      "1": {text: Out of range, level: warning}
+    interval: 120
+  - id: eaton-epdu-input-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.534.6.6.7.3.2.1 # inputVoltageEntry
+    name: "Input {index}"
+    value: 3 # inputVoltage, millivolts
+    scale: 0.001
+    unit: V
+    state: 4 # inputVoltageThStatus
+    states: &thresholds
+      "0": {text: Good, level: ok}
+      "1": {text: Low warning, level: warning}
+      "2": {text: Low critical, level: critical}
+      "3": {text: High warning, level: warning}
+      "4": {text: High critical, level: critical}
+    interval: 60
+  - id: eaton-epdu-input-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.534.6.6.7.3.3.1 # inputCurrentEntry
+    name: "Input {12|index}"
+    value: 4 # inputCurrent, milliamps
+    scale: 0.001
+    unit: A
+    state: 5 # inputCurrentThStatus
+    states: *thresholds
+    interval: 60
+    attrs:
+      load_percent: {col: 11} # inputCurrentPercentLoad
+  - id: eaton-epdu-input-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.534.6.6.7.3.4.1 # inputPowerEntry
+    name: "Input {index}"
+    value: 4 # inputWatts
+    unit: W
+    interval: 120
+  - id: eaton-epdu-group-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.534.6.6.7.5.4.1 # groupCurrentEntry
+    join:
+      - {table: 1.3.6.1.4.1.534.6.6.7.5.1.1, from: 100} # groupEntry, same index
+    name: "Group {103|102|index}"
+    value: 3 # groupCurrent, milliamps
+    scale: 0.001
+    unit: A
+    state: 4 # groupCurrentThStatus
+    states: *thresholds
+    interval: 120
+  - id: eaton-epdu-breaker
+    kind: status
+    table: 1.3.6.1.4.1.534.6.6.7.5.1.1 # groupEntry
+    name: "Breaker {3|2|index}"
+    state: 5 # groupBreakerStatus
+    exclude: {5: ["0"]} # not a breaker group
+    states:
+      "1": {text: "On", level: ok}
+      "2": {text: "Off", level: critical}
+    interval: 120
+  - id: eaton-epdu-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.534.6.6.7.6.4.1 # outletCurrentEntry
+    join:
+      - {table: 1.3.6.1.4.1.534.6.6.7.6.1.1, from: 100} # outletEntry, same index
+    name: "Outlet {103|102|index}"
+    value: 3 # outletCurrent, milliamps
+    scale: 0.001
+    unit: A
+    state: 4 # outletCurrentThStatus
+    states: *thresholds
+    interval: 300
+  # temperatureValue follows the PDU's temperatureScale setting, read from its unit row.
+  - id: eaton-epdu-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.534.6.6.7.7.1.1 # temperatureEntry
+    join:
+      - {table: 1.3.6.1.4.1.534.6.6.7.1.2.1, from: 100, index_part: 1} # unitEntry
+    name: "{2|index}"
+    value: 4 # tenths of a degree
+    scale: 0.1
+    unit: "°C"
+    state: 5 # temperatureThStatus
+    states: *thresholds
+    require:
+      3: ["1"] # probe connected
+      109: ["0"] # Celsius
+    interval: 120
+  - id: eaton-epdu-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.534.6.6.7.7.1.1
+    join:
+      - {table: 1.3.6.1.4.1.534.6.6.7.1.2.1, from: 100, index_part: 1}
+    name: "{2|index}"
+    value: 4
+    scale: 0.0555555556 # tenths of °F
+    offset: -17.7777777778
+    unit: "°C"
+    state: 5
+    states: *thresholds
+    require:
+      3: ["1"]
+      109: ["1"] # Fahrenheit
+    interval: 120
+  - id: eaton-epdu-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.534.6.6.7.7.2.1 # humidityEntry
+    name: "{2|index}"
+    value: 4 # tenths of %RH
+    scale: 0.1
+    unit: "%"
+    state: 5 # humidityThStatus
+    states: *thresholds
+    require:
+      3: ["1"] # probe connected
+    interval: 120

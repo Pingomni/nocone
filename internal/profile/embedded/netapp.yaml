@@ -1,0 +1,193 @@
+# Written from NetApp's published NETAPP-MIB. Not yet checked against real hardware.
+# Covers ONTAP in both 7-Mode (single-system scalars) and clustered ONTAP (per-node tables).
+id: netapp
+name: NetApp ONTAP
+vendor: NetApp
+type: storage
+extends: generic
+provenance: [NETAPP-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.789]
+entities:
+  - id: netapp-global-status
+    kind: status
+    name: System status
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.789.1.2.2.4.0 # miscGlobalStatus
+      message: 1.3.6.1.4.1.789.1.2.2.25.0 # miscGlobalStatusMessage
+      model: 1.3.6.1.4.1.789.1.1.5.0 # productModel
+      serial: 1.3.6.1.4.1.789.1.1.9.0 # productSerialNum
+      firmware: 1.3.6.1.4.1.789.1.1.6.0 # productFirmwareVersion
+    states: &global
+      "1": {text: Other, level: ok}
+      "2": {text: Unknown, level: warning}
+      "3": {text: OK, level: ok}
+      "4": {text: Non-critical, level: warning}
+      "5": {text: Critical, level: critical}
+      "6": {text: Non-recoverable, level: critical}
+  - id: netapp-node-status
+    kind: status
+    name: "Node {1}"
+    table: 1.3.6.1.4.1.789.1.2.2.36.1 # cDOTMiscTable
+    interval: 60
+    state: 2
+    states: *global
+    attrs:
+      message: {col: 3}
+  - id: netapp-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.789.1.2.1.3.0} # cpuBusyTimePerCent
+  - id: netapp-node-cpu
+    kind: processor
+    name: "CPU {1}"
+    table: 1.3.6.1.4.1.789.1.2.1.14.1 # cDOTCpuTable
+    value: 4
+    unit: "%"
+    interval: 60
+    attrs:
+      cpus: {col: 7}
+  - id: netapp-over-temperature
+    kind: status
+    subtype: temperature
+    name: Temperature
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.789.1.2.4.1.0} # envOverTemperature
+    states: &overtemp
+      "1": {text: Within range, level: ok}
+      "2": {text: Over temperature, level: critical}
+  - id: netapp-failed-fans
+    kind: status
+    subtype: fan
+    name: Fans
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.789.1.2.4.2.0 # envFailedFanCount
+      message: 1.3.6.1.4.1.789.1.2.4.3.0 # envFailedFanMessage
+    states: &failcount
+      "0": {text: None failed, level: ok}
+      "1": {text: 1 failed, level: critical}
+      "2": {text: 2 failed, level: critical}
+      "3": {text: 3 failed, level: critical}
+      "4": {text: 4 failed, level: critical}
+      "5": {text: 5 failed, level: critical}
+      "6": {text: 6 failed, level: critical}
+  - id: netapp-failed-power-supplies
+    kind: status
+    subtype: power supply
+    name: Power supplies
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.789.1.2.4.4.0 # envFailedPowerSupplyCount
+      message: 1.3.6.1.4.1.789.1.2.4.5.0 # envFailedPowerSupplyMessage
+    states: *failcount
+  - id: netapp-nvram-battery
+    kind: status
+    subtype: battery
+    name: NVRAM battery
+    interval: 300
+    scalar: {state: 1.3.6.1.4.1.789.1.2.5.1.0} # nvramBatteryStatus
+    states: &battery
+      "1": {text: OK, level: ok}
+      "2": {text: Partially discharged, level: warning}
+      "3": {text: Fully discharged, level: critical}
+      "4": {text: Not present, level: warning}
+      "5": {text: Near end of life, level: warning}
+      "6": {text: At end of life, level: critical}
+      "7": {text: Unknown, level: warning}
+      "8": {text: Over charged, level: warning}
+      "9": {text: Fully charged, level: ok}
+  - id: netapp-node
+    kind: status
+    subtype: node
+    name: "{1}"
+    table: 1.3.6.1.4.1.789.1.25.2.1 # nodeTable
+    interval: 60
+    state: 11 # nodeHealth: can the node talk to the cluster
+    states:
+      "1": {text: Healthy, level: ok}
+      "0": {text: Out of cluster, level: critical}
+    attrs:
+      model: {col: 4}
+      serial: {col: 5}
+      version: {col: 23}
+      firmware: {col: 24}
+      location: {col: 3}
+  - id: netapp-node-temperature
+    kind: status
+    subtype: temperature
+    name: "{1} temperature"
+    table: 1.3.6.1.4.1.789.1.25.2.1 # nodeTable
+    interval: 60
+    state: 18 # nodeEnvOverTemperature
+    states: *overtemp
+  - id: netapp-node-fans
+    kind: status
+    subtype: fan
+    name: "{1} fans"
+    table: 1.3.6.1.4.1.789.1.25.2.1 # nodeTable
+    interval: 60
+    state: 19 # nodeEnvFailedFanCount
+    states: *failcount
+    attrs:
+      message: {col: 20}
+  - id: netapp-node-power-supplies
+    kind: status
+    subtype: power supply
+    name: "{1} power supplies"
+    table: 1.3.6.1.4.1.789.1.25.2.1 # nodeTable
+    interval: 60
+    state: 21 # nodeEnvFailedPowerSupplyCount
+    states: *failcount
+    attrs:
+      message: {col: 22}
+  - id: netapp-node-nvram-battery
+    kind: status
+    subtype: battery
+    name: "{1} NVRAM battery"
+    table: 1.3.6.1.4.1.789.1.25.2.1 # nodeTable
+    interval: 300
+    state: 17 # nodeNvramBatteryStatus
+    states: *battery
+  - id: netapp-volume
+    kind: storage
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.789.1.5.4.1 # dfTable
+    value: 6 # dfPerCentKBytesCapacity
+    unit: "%"
+    interval: 300
+    state: 20 # dfStatus
+    states:
+      "1": {text: Unmounted, level: warning}
+      "2": {text: Mounted, level: ok}
+      "3": {text: Frozen, level: warning}
+      "4": {text: Destroying, level: ok}
+      "5": {text: Creating, level: ok}
+      "6": {text: Mounting, level: ok}
+      "7": {text: Unmounting, level: ok}
+      "8": {text: No file system info, level: warning}
+      "9": {text: Replaying, level: ok}
+      "10": {text: Replayed, level: ok}
+    attrs:
+      total_kb: {col: 29}
+      used_kb: {col: 30}
+      available_kb: {col: 31}
+      inodes_used_percent: {col: 9}
+      vserver: {col: 34}
+      type: {col: 23, format: map, map: {"2": Volume, "3": Aggregate, "4": Striped aggregate, "5": Striped volume}}
+  - id: netapp-disks-failed
+    kind: status
+    subtype: disk
+    name: Failed disks
+    interval: 300
+    scalar:
+      state: 1.3.6.1.4.1.789.1.6.4.7.0 # diskFailedCount
+      message: 1.3.6.1.4.1.789.1.6.4.10.0 # diskFailedMessage
+      disks: 1.3.6.1.4.1.789.1.6.4.1.0 # diskTotalCount
+      active: 1.3.6.1.4.1.789.1.6.4.2.0 # diskActiveCount
+      spares: 1.3.6.1.4.1.789.1.6.4.8.0 # diskSpareCount
+      reconstructing: 1.3.6.1.4.1.789.1.6.4.3.0 # diskReconstructingCount
+    states: *failcount

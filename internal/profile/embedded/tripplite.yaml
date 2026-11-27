@@ -1,0 +1,253 @@
+# Written from Tripp Lite's published TRIPPLITE-PRODUCTS MIB. Not yet checked against real hardware.
+# One card can front several devices, so most rows are indexed by tlpDeviceIndex first. UPS, PDU and
+# EnviroSense tables are all read; a device only answers the ones it has.
+id: tripplite
+name: Tripp Lite UPS and PDU
+vendor: Tripp Lite
+type: power
+extends: generic
+provenance: [TRIPPLITE-PRODUCTS]
+match:
+  sys_object_id: [1.3.6.1.4.1.850]
+entities:
+  - id: tripplite-device
+    kind: status
+    table: 1.3.6.1.4.1.850.1.1.1.2.1 # tlpDeviceEntry
+    join:
+      - {table: 1.3.6.1.4.1.850.1.1.2.1.1, from: 100} # tlpDeviceIdentEntry, same index
+    name: "{5|index}"
+    state: 10 # tlpDeviceStatus: the most serious alarm present
+    interval: 120
+    states:
+      "0": {text: No alarm, level: ok}
+      "1": {text: Critical alarm, level: critical}
+      "2": {text: Warning, level: warning}
+      "3": {text: Information, level: ok}
+      "4": {text: Status notice, level: ok}
+      "5": {text: Offline, level: critical}
+      "6": {text: Custom alarm, level: warning}
+      "7": {text: Configuration alarm, level: warning}
+    attrs:
+      manufacturer: {col: 4}
+      serial: {col: 105} # tlpDeviceIdentSerialNum
+      firmware: {col: 104} # tlpDeviceIdentFirmwareVersion
+  - id: tripplite-battery
+    kind: power
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.1.1 # tlpUpsBatterySummaryEntry
+    name: "Battery charge {index}"
+    value: 4 # tlpUpsEstimatedChargeRemaining
+    unit: "%"
+    interval: 120
+  - id: tripplite-runtime
+    kind: sensor
+    subtype: runtime
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.1.1
+    name: "Runtime left {index}"
+    value: 3 # tlpUpsEstimatedMinutesRemaining
+    unit: min
+    interval: 60
+  - id: tripplite-battery-status
+    kind: status
+    subtype: battery
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.1.1
+    name: "Battery {index}"
+    state: 1 # tlpUpsBatteryStatus
+    interval: 60
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Normal, level: ok}
+      "3": {text: Low, level: critical}
+      "4": {text: Depleted, level: critical}
+  - id: tripplite-battery-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.2.1 # tlpUpsBatteryDetailEntry
+    name: "Battery {index}"
+    value: 1 # tlpUpsBatteryDetailVoltage
+    scale: 0.1
+    unit: V
+    interval: 120
+  - id: tripplite-charger
+    kind: status
+    subtype: battery
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.2.1
+    name: "Charger {index}"
+    state: 5 # tlpUpsBatteryDetailChargerStatus
+    interval: 300
+    states:
+      "0": {text: OK, level: ok}
+      "1": {text: Fault, level: critical}
+  - id: tripplite-battery-pack
+    kind: status
+    subtype: battery
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.5.1 # tlpUpsBatteryPackDetailEntry
+    name: "Battery pack {index}"
+    state: 1 # tlpUpsBatteryPackDetailCondition
+    interval: 3600
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Good, level: ok}
+      "2": {text: Weak, level: warning}
+      "3": {text: Replace the battery, level: critical}
+    attrs:
+      next_replacement: {col: 6} # tlpUpsBatteryPackDetailNextReplaceDate
+  - id: tripplite-battery-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.1.5.1
+    name: "Battery pack {index}"
+    value: 2 # tlpUpsBatteryPackDetailTemperatureC
+    scale: 0.1
+    unit: "°C"
+    interval: 300
+  - id: tripplite-ups-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.850.1.1.3.1.2.1.1 # tlpUpsDeviceEntry
+    name: "UPS {index}"
+    value: 7 # tlpUpsDeviceTemperatureC
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: tripplite-self-test
+    kind: status
+    subtype: self-test
+    table: 1.3.6.1.4.1.850.1.1.3.1.2.1.1
+    name: "Self-test {index}"
+    state: 6 # tlpUpsDeviceTestResultsStatus
+    interval: 3600
+    states:
+      "0": {text: No test, level: ok}
+      "1": {text: Passed, level: ok}
+      "2": {text: Passed with a warning, level: warning}
+      "3": {text: Failed, level: critical}
+      "4": {text: Aborted, level: warning}
+      "5": {text: In progress, level: ok}
+      "6": {text: No test run, level: ok}
+      "7": {text: Bad battery, level: critical}
+      "8": {text: Overcurrent, level: critical}
+      "9": {text: Battery failed, level: critical}
+    attrs:
+      last_test: {col: 5} # tlpUpsDeviceTestDate
+  - id: tripplite-output-source
+    kind: status
+    subtype: ups
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.3.1.1 # tlpUpsOutputEntry
+    name: "Output source {index}"
+    state: 1 # tlpUpsOutputSource
+    interval: 60
+    states:
+      "0": {text: Unknown, level: warning}
+      "1": {text: Other, level: warning}
+      "2": {text: No output, level: critical}
+      "3": {text: Normal, level: ok}
+      "4": {text: Bypass, level: warning}
+      "5": {text: On battery, level: critical}
+      "6": {text: Boosting, level: warning}
+      "7": {text: Reducing, level: warning}
+      "8": {text: Second source, level: warning}
+      "9": {text: Economy mode, level: ok}
+  - id: tripplite-output-frequency
+    kind: sensor
+    subtype: frequency
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.3.1.1
+    name: "Output {index}"
+    value: 3 # tlpUpsOutputFrequency
+    scale: 0.1
+    unit: Hz
+    interval: 120
+  - id: tripplite-input-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.2.2.1 # tlpUpsInputPhaseEntry: device.phase
+    name: "Input {index}"
+    value: 3 # tlpUpsInputPhaseVoltage
+    scale: 0.1
+    unit: V
+    interval: 60
+  - id: tripplite-input-frequency
+    kind: sensor
+    subtype: frequency
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.2.2.1
+    name: "Input {index}"
+    value: 2 # tlpUpsInputPhaseFrequency
+    scale: 0.1
+    unit: Hz
+    interval: 120
+  - id: tripplite-output-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.3.2.1 # tlpUpsOutputLineEntry: device.line
+    name: "Output {index}"
+    value: 2 # tlpUpsOutputLineVoltage
+    scale: 0.1
+    unit: V
+    interval: 60
+  - id: tripplite-output-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.3.2.1
+    name: "Output {index}"
+    value: 3 # tlpUpsOutputLineCurrent
+    scale: 0.01
+    unit: A
+    interval: 60
+  - id: tripplite-output-load
+    kind: power
+    table: 1.3.6.1.4.1.850.1.1.3.1.3.3.2.1
+    name: "Output load {index}"
+    value: 5 # tlpUpsOutputLinePercentLoad
+    unit: "%"
+    interval: 120
+  - id: tripplite-pdu-input-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.850.1.1.3.2.3.1.2.1 # tlpPduInputPhaseEntry
+    name: "PDU input {index}"
+    value: 4 # tlpPduInputPhaseVoltage
+    scale: 0.1
+    unit: V
+    interval: 60
+  - id: tripplite-pdu-input-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.850.1.1.3.2.3.1.2.1
+    name: "PDU input {index}"
+    value: 7 # tlpPduInputPhaseCurrent
+    scale: 0.01
+    unit: A
+    interval: 60
+  - id: tripplite-pdu-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.850.1.1.3.2.3.3.1.1 # tlpPduOutletEntry
+    name: "Outlet {2|index}"
+    value: 8 # tlpPduOutletCurrent
+    scale: 0.01
+    unit: A
+    interval: 300
+  - id: tripplite-env-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.850.1.1.3.3.3.1.1 # tlpEnvTemperatureEntry
+    name: "EnviroSense {index}"
+    value: 1 # tlpEnvTemperatureC
+    scale: 0.1
+    unit: "°C"
+    state: 3 # tlpEnvTemperatureInAlarm
+    states:
+      "1": {text: In alarm, level: critical}
+      "2": {text: Normal, level: ok}
+    interval: 120
+  - id: tripplite-env-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.850.1.1.3.3.3.2.1 # tlpEnvHumidityEntry
+    name: "EnviroSense {index}"
+    value: 1 # tlpEnvHumidityHumidity
+    unit: "%"
+    state: 2 # tlpEnvHumidityInAlarm
+    states:
+      "1": {text: In alarm, level: critical}
+      "2": {text: Normal, level: ok}
+    interval: 120

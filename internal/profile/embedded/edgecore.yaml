@@ -1,0 +1,42 @@
+# Written from Edgecore's published EDGECORE-rndMng and EDGECORE-HWENVIROMENT MIBs. Not yet checked
+# against real hardware. These cover the Edgecore switches built on the 259.10.1.14 software tree;
+# the ECS model families have their own MIB subtrees and their own profiles extending this one.
+id: edgecore
+name: Edgecore
+vendor: Edgecore
+type: network
+extends: generic
+provenance: [EDGECORE-rndMng, EDGECORE-HWENVIROMENT]
+match:
+  sys_object_id: [1.3.6.1.4.1.259]
+entities:
+  # rlCpuUtilDuringLastMinute; 101 means measuring is switched off
+  - id: edgecore-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.259.10.1.14.89.1.8.0}
+  - id: edgecore-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.259.10.1.14.89.83.1.1.1
+    name: "{2|index}"
+    interval: 120
+    state: 3
+    states: &env
+      "1": {text: Normal, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Critical, level: critical}
+      "4": {text: Shutdown, level: critical}
+      "6": {text: Not functioning, level: critical}
+    exclude: {3: ["5"]}
+  - id: edgecore-psu
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.259.10.1.14.89.83.1.2.1
+    name: "{2|index}"
+    interval: 120
+    state: 3
+    states: *env
+    exclude: {3: ["5"]}

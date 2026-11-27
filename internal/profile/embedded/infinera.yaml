@@ -1,0 +1,75 @@
+# Written from Infinera's published INFINERA-ENTITY and INFINERA-PM MIBs. Not yet checked against
+# real hardware. Covers DTN and DTN-X transport nodes: the state and temperature of each
+# circuit pack, and the live optical levels of tributary optics.
+id: infinera
+name: Infinera DTN
+vendor: Infinera
+type: network
+extends: generic
+provenance: [INFINERA-ENTITY-EQPT-MIB, INFINERA-PM-TRIBPTP-MIB, INFINERA-TC-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.21296]
+entities:
+  # Every piece of equipment (chassis, circuit packs, fans, power modules), indexed by
+  # entPhysicalIndex and named by its managed-object ID, such as 1-A-3.
+  - id: infinera-equipment
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.21296.2.2.1.9.1.1.1 # eqptTable
+    name: "{1|index}"
+    interval: 120
+    state: 4
+    states:
+      "1": {text: Disabled, level: critical}
+      "2": {text: Enabled, level: ok}
+      "3": {text: Unknown, level: warning}
+    require: {3: ["3"]} # eqptAdministrativeState unlocked
+    attrs:
+      label: {col: 2}
+      availability: {col: 5, format: map, map: {"1": available, "2": partially available, "3": unavailable}}
+      part: {col: 20}
+      serial: {col: 21}
+  # Inlet and outlet temperatures are sent as decimal text; equipment without a sensor leaves
+  # them empty.
+  - id: infinera-inlet-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21296.2.2.1.9.1.1.1
+    name: "{1|index} inlet"
+    value: 18
+    unit: "°C"
+    interval: 300
+    exclude: {18: [""]}
+  - id: infinera-outlet-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21296.2.2.1.9.1.1.1
+    name: "{1|index} outlet"
+    value: 19
+    unit: "°C"
+    interval: 300
+    exclude: {19: [""]}
+  # Tributary optical module (TOM) power, indexed by ifIndex, sent in hundredths. The MIB names
+  # these optical power received and transmitted; the unit shown is dBm.
+  - id: infinera-tom-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.21296.2.2.1.11.3.1.1 # tribPtpPmRealTable
+    name: "{port|index} Rx"
+    value: 3
+    scale: 0.01
+    unit: dBm
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: infinera-tom-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.21296.2.2.1.11.3.1.1
+    name: "{port|index} Tx"
+    value: 2
+    scale: 0.01
+    unit: dBm
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}

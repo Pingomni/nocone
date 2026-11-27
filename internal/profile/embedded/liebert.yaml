@@ -1,0 +1,191 @@
+# Written from Vertiv's (Liebert's) published LIEBERT-GP-POWER-MIB, LIEBERT-GP-AGENT-MIB and
+# LIEBERT-GP-ENVIRONMENTAL-MIB. Not yet checked against real hardware.
+# Voltages and currents come from measurement-point tables: each row names its point (input,
+# output, bypass, battery...) by an OID, kept as the "point" attribute.
+id: liebert
+name: Vertiv Liebert UPS
+vendor: Vertiv
+type: power
+extends: generic
+provenance: [LIEBERT-GP-POWER-MIB, LIEBERT-GP-AGENT-MIB, LIEBERT-GP-ENVIRONMENTAL-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.476]
+entities:
+  - id: liebert-battery
+    kind: power
+    name: Battery charge
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.476.1.42.3.5.1.19.0} # lgpPwrBatteryCapacity
+  - id: liebert-runtime
+    kind: sensor
+    subtype: runtime
+    name: Runtime left
+    unit: min # 65535 means unavailable
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.476.1.42.3.5.1.18.0} # lgpPwrBatteryTimeRemaining
+  - id: liebert-output-source
+    kind: status
+    subtype: ups
+    name: Output source
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.476.1.42.3.5.3.55.0 # lgpPwrStateUpsOutputSource
+      model: 1.3.6.1.4.1.476.1.42.2.1.2.0 # lgpAgentIdentModel
+      serial: 1.3.6.1.4.1.476.1.42.2.1.4.0 # lgpAgentIdentSerialNumber
+      firmware: 1.3.6.1.4.1.476.1.42.2.1.3.0 # lgpAgentIdentFirmwareVersion
+    states:
+      "1": {text: Other, level: warning}
+      "2": {text: No output, level: critical}
+      "3": {text: Normal, level: ok}
+      "4": {text: Bypass, level: warning}
+      "5": {text: On battery, level: critical}
+      "6": {text: Boosting, level: warning}
+      "7": {text: Reducing, level: warning}
+  - id: liebert-output-feed
+    kind: status
+    subtype: ups
+    name: Output feed
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.476.1.42.3.5.3.31.0} # lgpPwrStateOutputSource
+    states:
+      "1": {text: None, level: critical}
+      "2": {text: Inverter, level: ok}
+      "3": {text: Bypass, level: warning}
+      "4": {text: Maintenance bypass, level: warning}
+  - id: liebert-input-state
+    kind: status
+    subtype: ups
+    name: Input
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.476.1.42.3.5.3.33.0} # lgpPwrStateInputQualification
+    states:
+      "1": {text: Failed, level: critical}
+      "2": {text: Marginally low, level: warning}
+      "3": {text: Normal, level: ok}
+      "4": {text: Marginally high, level: warning}
+  - id: liebert-battery-status
+    kind: status
+    subtype: battery
+    name: Battery
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.476.1.42.3.5.1.26.0 # lgpPwrBatteryCapacityStatus
+      installed_modules: 1.3.6.1.4.1.476.1.42.3.5.1.1.0 # lgpPwrNumberInstalledBatteryModules
+      failed_modules: 1.3.6.1.4.1.476.1.42.3.5.1.2.0 # lgpPwrNumberFailedBatteryModules
+    states:
+      "1": {text: Unknown, level: ok}
+      "2": {text: Normal, level: ok}
+      "3": {text: Low, level: critical}
+      "4": {text: Depleted, level: critical}
+  - id: liebert-battery-charge
+    kind: status
+    subtype: battery
+    name: Battery charging
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.476.1.42.3.5.1.14.0} # lgpPwrBatteryChargeStatus
+    states:
+      "1": {text: Fully charged, level: ok}
+      "2": {text: Not fully charged, level: ok}
+      "3": {text: Charging, level: ok}
+      "4": {text: Discharging, level: warning}
+  - id: liebert-battery-breaker
+    kind: status
+    subtype: battery
+    name: Battery breaker
+    interval: 300
+    scalar: {state: 1.3.6.1.4.1.476.1.42.3.5.1.27.0} # lgpPwrBatteryCircuitBreakerState
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Open, level: critical}
+      "2": {text: Closed, level: ok}
+  - id: liebert-self-test
+    kind: status
+    subtype: self-test
+    name: Battery test
+    interval: 3600
+    scalar: {state: 1.3.6.1.4.1.476.1.42.3.5.1.8.0} # lgpPwrBatteryTestResult
+    states:
+      "1": {text: Unknown, level: ok}
+      "2": {text: Passed, level: ok}
+      "3": {text: Failed, level: critical}
+      "4": {text: In progress, level: ok}
+      "5": {text: System failure, level: critical}
+      "6": {text: Inhibited, level: warning}
+  - id: liebert-line-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.476.1.42.3.5.2.3.1 # lgpPwrLineMeasurementEntry: point.line (1=A, 2=B, 3=C)
+    name: "Line {index}"
+    value: 5 # lgpPwrLineMeasurementVoltsLN
+    unit: V
+    interval: 60
+    attrs:
+      point: {col: 3} # lgpPwrMeasurementPoint
+  - id: liebert-line-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.476.1.42.3.5.2.3.1
+    name: "Line {index}"
+    value: 6 # lgpPwrLineMeasurementCurrent
+    unit: A
+    interval: 60
+    attrs:
+      point: {col: 3}
+      load_percent: {col: 19} # lgpPwrLineMeasurementPercentLoad
+  - id: liebert-point-frequency
+    kind: sensor
+    subtype: frequency
+    table: 1.3.6.1.4.1.476.1.42.3.5.2.2.1 # lgpPwrMeasurementPointEntry
+    name: "Point {index}"
+    value: 6 # lgpPwrMeasurementPointFrequency
+    unit: Hz
+    interval: 120
+    attrs:
+      point: {col: 2} # lgpPwrMeasurementPointId
+  - id: liebert-point-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.476.1.42.3.5.2.2.1
+    name: "Point {index}"
+    value: 8 # lgpPwrMeasurementPointTruePower
+    unit: W
+    interval: 120
+    attrs:
+      point: {col: 2}
+  - id: liebert-dc-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.476.1.42.3.5.2.4.1 # lgpPwrDcMeasurementPointEntry
+    name: "DC {index}"
+    value: 4 # lgpPwrDcMeasurementPointVolts
+    unit: V
+    interval: 120
+    attrs:
+      point: {col: 2} # lgpPwrDcMeasurementPointId
+  - id: liebert-dc-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.476.1.42.3.5.2.4.1
+    name: "DC {index}"
+    value: 5 # lgpPwrDcMeasurementPointCurrent
+    unit: A
+    interval: 120
+    attrs:
+      point: {col: 2}
+  - id: liebert-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.476.1.42.3.4.1.3.3.1 # lgpEnvTemperatureEntryDegC
+    name: "Temperature {index}"
+    value: 3 # lgpEnvTemperatureMeasurementDegC
+    unit: "°C"
+    interval: 120
+  - id: liebert-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.476.1.42.3.4.2.2.3.1 # lgpEnvHumidityEntryRel
+    name: "Humidity {index}"
+    value: 3 # lgpEnvHumidityMeasurementRel
+    unit: "%"
+    interval: 120

@@ -1,0 +1,229 @@
+# Written from Raritan's published PDU2-MIB. Not yet checked against real hardware.
+# Covers PX2, PX3 and later PDUs. Each reading is a row indexed by pdu.inlet(.pole).sensorType; its
+# unit and decimal places come from the matching configuration row, joined in as columns 100+.
+# Rows are kept by their unit, and the few other sensor types that share a unit are left out by the
+# last index part (the sensor type).
+id: raritan-px
+name: Raritan PX PDU
+vendor: Raritan
+type: power
+extends: generic
+provenance: [PDU2-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.13742.6]
+entities:
+  - id: raritan-inlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.13742.6.5.2.3.1 # inletSensorMeasurementsEntry
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.3.4.1, from: 100} # inletSensorConfigurationEntry
+    name: "Inlet {inlet}"
+    value: 4 # measurementsInletSensorValue
+    exponent: {precision_col: 107} # inletSensorDecimalDigits
+    unit: A
+    interval: 60
+    state: 3 # measurementsInletSensorState
+    states: &thresholds
+      "-1": {text: Unavailable, level: warning}
+      "2": {text: Below lower critical, level: critical}
+      "3": {text: Below lower warning, level: warning}
+      "4": {text: Normal, level: ok}
+      "5": {text: Above upper warning, level: warning}
+      "6": {text: Above upper critical, level: critical}
+    require: {2: ["1"], 106: ["2"]} # available, unit amp
+    exclude_index:
+      3: ["2", "26", "36", "55", "59"] # peak, residual and inrush current
+    attrs:
+      pdu: {index: 1}
+      inlet: {index: 2}
+  - id: raritan-inlet-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.13742.6.5.2.3.1
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.3.4.1, from: 100}
+    name: "Inlet {inlet}"
+    value: 4
+    exponent: {precision_col: 107}
+    unit: V
+    interval: 60
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 106: ["1"]} # unit volt
+    exclude_index:
+      3: ["25"] # line-to-neutral voltage, beside the line voltage
+    attrs:
+      pdu: {index: 1}
+      inlet: {index: 2}
+  - id: raritan-inlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.13742.6.5.2.3.1
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.3.4.1, from: 100}
+    name: "Inlet {inlet}"
+    value: 4
+    exponent: {precision_col: 107}
+    unit: W
+    interval: 60
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 106: ["3"]} # unit watt
+    exclude_index:
+      3: ["54"] # active power demand
+    attrs:
+      pdu: {index: 1}
+      inlet: {index: 2}
+  - id: raritan-inlet-pole-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.13742.6.5.2.4.1 # inletPoleSensorMeasurementsEntry
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.3.6.1, from: 100} # inletPoleSensorConfigurationEntry
+    name: "Inlet {inlet} pole {pole}"
+    value: 4 # measurementsInletPoleSensorValue
+    exponent: {precision_col: 107} # inletPoleSensorDecimalDigits
+    unit: A
+    interval: 60
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 106: ["2"]}
+    exclude_index:
+      4: ["2", "26", "36", "55", "59"]
+    attrs:
+      pdu: {index: 1}
+      inlet: {index: 2}
+      pole: {index: 3}
+  - id: raritan-breaker-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.13742.6.5.3.3.1 # overCurrentProtectorSensorMeasurementsEntry
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.4.4.1, from: 100} # overCurrentProtectorSensorConfigurationEntry
+    name: "Breaker {breaker}"
+    value: 4
+    exponent: {precision_col: 107}
+    unit: A
+    interval: 60
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 106: ["2"]}
+    exclude_index:
+      3: ["2", "26", "36", "55", "59"]
+    attrs:
+      pdu: {index: 1}
+      breaker: {index: 2}
+  - id: raritan-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.13742.6.5.4.3.1 # outletSensorMeasurementsEntry
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.5.4.1, from: 100} # outletSensorConfigurationEntry
+    name: "Outlet {outlet}"
+    value: 4
+    exponent: {precision_col: 107} # outletSensorDecimalDigits
+    unit: A
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 106: ["2"]}
+    exclude_index:
+      3: ["2", "26", "36", "55", "59"]
+    attrs:
+      pdu: {index: 1}
+      outlet: {index: 2}
+  - id: raritan-outlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.13742.6.5.4.3.1
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.5.4.1, from: 100}
+    name: "Outlet {outlet}"
+    value: 4
+    exponent: {precision_col: 107}
+    unit: W
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 106: ["3"]}
+    exclude_index:
+      3: ["54"]
+    attrs:
+      pdu: {index: 1}
+      outlet: {index: 2}
+  - id: raritan-outlet-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.13742.6.5.4.3.1
+    name: "Outlet {outlet}"
+    state: 3
+    states:
+      "7": {text: "On", level: ok}
+      "8": {text: "Off", level: ok}
+    require: {2: ["1"], 3: ["7", "8"]} # only the on/off sensor reports these states
+    attrs:
+      pdu: {index: 1}
+      outlet: {index: 2}
+  - id: raritan-ext-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.13742.6.5.5.3.1 # externalSensorMeasurementsEntry
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.6.3.1, from: 100} # externalSensorConfigurationEntry
+    name: "{104|index}" # externalSensorName
+    value: 4 # measurementsExternalSensorValue
+    exponent: {precision_col: 117} # externalSensorDecimalDigits
+    unit: "°C"
+    interval: 120
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 102: ["10"], 116: ["7"]} # type temperature, unit degreeC
+    attrs:
+      serial: {col: 103}
+  - id: raritan-ext-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.13742.6.5.5.3.1
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.6.3.1, from: 100}
+    name: "{104|index}"
+    value: 4
+    exponent: {precision_col: 117}
+    unit: "%"
+    interval: 120
+    state: 3
+    states: *thresholds
+    require: {2: ["1"], 102: ["11"], 116: ["9"]} # relative humidity, unit percent
+    attrs:
+      serial: {col: 103}
+  - id: raritan-ext-contact
+    kind: status
+    subtype: sensor
+    table: 1.3.6.1.4.1.13742.6.5.5.3.1
+    join:
+      - {table: 1.3.6.1.4.1.13742.6.3.6.3.1, from: 100}
+    name: "{104|index}"
+    interval: 60
+    state: 3
+    states:
+      "-1": {text: Unavailable, level: warning}
+      "0": {text: Open, level: ok}
+      "1": {text: Closed, level: ok}
+      "4": {text: Normal, level: ok}
+      "7": {text: "On", level: ok}
+      "8": {text: "Off", level: ok}
+      "9": {text: Detected, level: critical}
+      "10": {text: Not detected, level: ok}
+      "11": {text: Alarmed, level: critical}
+      "12": {text: OK, level: ok}
+      "14": {text: Fail, level: critical}
+      "26": {text: Fault, level: critical}
+      "27": {text: Warning, level: warning}
+      "28": {text: Critical, level: critical}
+    # onOff, vibration, water, smoke, binary, contact, motion, door contact, tamper
+    require: {2: ["1"], 102: ["14", "16", "17", "18", "19", "20", "43", "44", "45"]}
+    attrs:
+      sensor_type:
+        col: 102
+        format: map
+        map: {"14": On/off, "16": Vibration, "17": Water, "18": Smoke, "19": Binary, "20": Contact, "43": Door, "44": Tamper, "45": Motion}
+      serial: {col: 103}

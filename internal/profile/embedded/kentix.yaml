@@ -1,0 +1,105 @@
+# Written from Kentix's published KENTIXDEVICES, KMX-LAN and KMX-RACK MIBs. Not yet checked against
+# real hardware.
+# KentixONE devices (KENTIXDEVICES) scale each reading by a configurable multiplier the profile
+# can't apply, so for them only the collective alarms are read (TruthValue: 1 = alarm active).
+# The older MultiSensor-LAN and -RACK report temperature and humidity in tenths.
+id: kentix
+name: Kentix MultiSensor
+vendor: Kentix
+type: power
+extends: generic
+provenance: [KENTIXDEVICES, KMX-LAN, KMX-RACK]
+match:
+  sys_object_id: [1.3.6.1.4.1.37954]
+entities:
+  - id: kentix-alarm-temperature
+    kind: status
+    subtype: alarm
+    name: Temperature alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.9.0} # alarmtemp
+    states: &alarm
+      "1": {text: Alarm, level: critical}
+      "2": {text: Normal, level: ok}
+  - id: kentix-alarm-humidity
+    kind: status
+    subtype: alarm
+    name: Humidity alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.10.0} # alarmhum
+    states: *alarm
+  - id: kentix-alarm-dewpoint
+    kind: status
+    subtype: alarm
+    name: Dew point alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.11.0} # alarmdewpoint
+    states: *alarm
+  - id: kentix-alarm-co
+    kind: status
+    subtype: alarm
+    name: Carbon monoxide alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.12.0} # alarmco
+    states: *alarm
+  - id: kentix-alarm-voltage
+    kind: status
+    subtype: alarm
+    name: Voltage alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.13.0} # alarmvoltage
+    states: *alarm
+  - id: kentix-alarm-current
+    kind: status
+    subtype: alarm
+    name: Current alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.14.0} # alarmcurrent
+    states: *alarm
+  - id: kentix-alarm-sabotage
+    kind: status
+    subtype: alarm
+    name: Sabotage alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.37954.5.1.2.5.0} # sabotage
+    states: *alarm
+  - id: kentix-lan-temperature
+    kind: sensor
+    subtype: temperature
+    name: Temperature
+    unit: "°C"
+    scale: 0.1
+    interval: 120
+    scalar:
+      value: 1.3.6.1.4.1.37954.2.1.1.1.0 # temperatureValue, tenths
+      alarm_text: 1.3.6.1.4.1.37954.2.1.1.5.0 # temperatureAlarmtext
+  - id: kentix-lan-humidity
+    kind: sensor
+    subtype: humidity
+    name: Humidity
+    unit: "%"
+    scale: 0.1
+    interval: 120
+    scalar:
+      value: 1.3.6.1.4.1.37954.2.1.2.1.0 # humidityValue, tenths
+      alarm_text: 1.3.6.1.4.1.37954.2.1.2.5.0 # humidityAlarmtext
+  - id: kentix-rack-temperature
+    kind: sensor
+    subtype: temperature
+    name: Temperature
+    unit: "°C"
+    scale: 0.1
+    interval: 120
+    scalar:
+      value: 1.3.6.1.4.1.37954.3.1.1.1.0 # temperatureValue, tenths
+      alarm_text: 1.3.6.1.4.1.37954.3.1.1.5.0 # temperatureAlarmtext
+  - id: kentix-rack-humidity
+    kind: sensor
+    subtype: humidity
+    name: Humidity
+    unit: "%"
+    scale: 0.1
+    interval: 120
+    scalar:
+      value: 1.3.6.1.4.1.37954.3.1.2.1.0 # humidityValue, tenths
+      alarm_text: 1.3.6.1.4.1.37954.3.1.2.5.0 # humidityAlarmtext

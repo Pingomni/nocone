@@ -1,9 +1,123 @@
-# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+# Written from Extreme Networks' published EXTREME-SYSTEM-MIB, EXTREME-SOFTWARE-MONITOR-MIB and
+# EXTREME-STACKING-MIB. Not yet checked against real hardware.
 id: extreme
-name: Extreme Networks
+name: Extreme Networks EXOS
 vendor: Extreme
 type: network
 extends: generic
-provenance: ["Extreme enterprise number; standard MIBs provide the data"]
+provenance: [EXTREME-SYSTEM-MIB, EXTREME-SOFTWARE-MONITOR-MIB, EXTREME-STACKING-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.1916]
+entities:
+  # extremeCpuMonitorTotalUtilizationTable, one row per slot
+  - id: extreme-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.1916.1.32.1.7.1
+    name: "CPU slot {index}"
+    value: 2
+    unit: "%"
+    interval: 60
+  # extremeMemoryMonitorSystemTable: kilobytes as text; usage as a share of the total
+  - id: extreme-memory
+    kind: memory
+    table: 1.3.6.1.4.1.1916.1.32.2.2.1
+    name: "Memory slot {index}"
+    value: 4
+    percent: 2
+    unit: "%"
+    interval: 60
+  - id: extreme-temperature
+    kind: sensor
+    subtype: temperature
+    name: Enclosure
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.1916.1.1.1.8.0}
+  - id: extreme-over-temperature
+    kind: status
+    name: Over-temperature alarm
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.1916.1.1.1.7.0}
+    states:
+      "1": {text: Alarm, level: critical}
+      "2": {text: Normal, level: ok}
+  # extremeFanStatusTable; only fans that are present
+  - id: extreme-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.1916.1.1.1.9.1
+    name: "Fan {index}"
+    value: 4
+    unit: rpm
+    interval: 120
+    state: 2
+    states:
+      "1": {text: Operational, level: ok}
+      "2": {text: Failed, level: critical}
+    require: {5: ["1"]}
+  # extremePowerSupplyTable; empty bays left out
+  - id: extreme-psu
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.1916.1.1.1.27.1
+    name: "Power supply {index}"
+    interval: 120
+    state: 2
+    states:
+      "2": {text: "Present, OK", level: ok}
+      "3": {text: "Present, not OK", level: critical}
+      "4": {text: Powered off, level: warning}
+    exclude: {2: ["1"]}
+    attrs:
+      serial: {col: 4}
+      wattage: {col: 12}
+  - id: extreme-power-state
+    kind: status
+    name: System power
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.1916.1.1.1.36.0}
+    states:
+      "1": {text: Computing, level: ok}
+      "2": {text: Sufficient but not redundant, level: warning}
+      "3": {text: Redundant, level: ok}
+      "4": {text: Insufficient, level: critical}
+  # extremeSlotTable: line cards and management modules in a chassis
+  - id: extreme-slot
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.1916.1.1.2.2.1
+    name: "{2|index}"
+    state: 5
+    states:
+      "2": {text: Testing, level: warning}
+      "3": {text: Mismatch, level: warning}
+      "4": {text: Failed, level: critical}
+      "5": {text: Operational, level: ok}
+      "6": {text: Powered down, level: warning}
+      "7": {text: Unknown, level: warning}
+      "8": {text: Present, level: ok}
+      "9": {text: Powered on, level: ok}
+      "10": {text: Self-test, level: warning}
+      "11": {text: Downloading, level: warning}
+      "12": {text: Booting, level: warning}
+      "13": {text: Offline, level: warning}
+      "14": {text: Initializing, level: warning}
+      "100": {text: Invalid, level: warning}
+    exclude: {5: ["1"]}
+    attrs:
+      serial: {col: 6}
+  # extremeStackMemberTable
+  - id: extreme-stack-member
+    kind: status
+    subtype: stack member
+    table: 1.3.6.1.4.1.1916.1.33.2.1
+    name: "Stack slot {index}"
+    state: 3
+    states:
+      "1": {text: Up, level: ok}
+      "2": {text: Down, level: critical}
+      "3": {text: Mismatch, level: critical}
+    attrs:
+      role: {col: 4, format: map, map: {"1": Master, "2": Member, "3": Backup}}
+      mac: {col: 6, format: mac}
+      version: {col: 7}

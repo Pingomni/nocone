@@ -1,0 +1,317 @@
+# Written from Gude's published GUDEADS-EPC8221-MIB, GUDEADS-EPC8226-MIB, GUDEADS-EPC8316-MIB and
+# GUDEADS-EPC1105-MIB. Not yet checked against real hardware.
+# Each Expert Power Control model has its own subtree under enterprise 28507 with the same layout,
+# so the entities repeat per model and a device fills only its own. The EPC 1202 MIB is left out:
+# it records no enumeration values for its states.
+id: gude-epc
+name: Gude Expert Power Control
+vendor: Gude
+type: power
+extends: generic
+provenance: [GUDEADS-EPC8221-MIB, GUDEADS-EPC8226-MIB, GUDEADS-EPC8316-MIB, GUDEADS-EPC1105-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.28507.56, 1.3.6.1.4.1.28507.58, 1.3.6.1.4.1.28507.64, 1.3.6.1.4.1.28507.69]
+entities:
+  # ---- EPC 8221 ----
+  - id: gude8221-line-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.28507.56.1.5.1.2.1 # epc8221PowerEntry
+    name: "Line {index}"
+    value: 5 # epc8221Current, mA
+    scale: 0.001
+    unit: A
+    interval: 60
+    require: {2: ["1"]} # epc8221ChanStatus: data valid
+  - id: gude8221-line-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.28507.56.1.5.1.2.1
+    name: "Line {index}"
+    value: 6 # epc8221Voltage, volts
+    unit: V
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude8221-line-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.28507.56.1.5.1.2.1
+    name: "Line {index}"
+    value: 4 # epc8221PowerActive, watts
+    unit: W
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude8221-port-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.28507.56.1.3.1.2.1 # epc8221PortEntry
+    name: "{2|index}" # epc8221PortName
+    state: 3 # epc8221PortState
+    states: &onoff
+      "0": {text: "Off", level: ok}
+      "1": {text: "On", level: ok}
+  - id: gude8221-surge
+    kind: status
+    subtype: surge protection
+    table: 1.3.6.1.4.1.28507.56.1.5.2.1 # epc8221OVPEntry
+    name: "Surge protection {index}"
+    interval: 120
+    state: 2 # epc8221OVPStatus
+    states: &ovp
+      "0": {text: Failure, level: critical}
+      "1": {text: OK, level: ok}
+      "2": {text: Unknown, level: ok}
+  - id: gude8221-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.28507.56.1.6.1.1 # epc8221SensorEntry
+    name: "Sensor {index}"
+    value: 2 # epc8221TempSensor, tenths of °C
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: gude8221-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.28507.56.1.6.1.1
+    name: "Sensor {index}"
+    value: 3 # epc8221HygroSensor, tenths of a percent
+    scale: 0.1
+    unit: "%"
+    interval: 120
+  - id: gude8221-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.28507.56.1.6.1.1
+    name: "Input {index}"
+    interval: 60
+    state: 4 # epc8221InputSensor
+    states: *onoff
+  # ---- EPC 8226 ----
+  - id: gude8226-line-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.28507.58.1.5.1.2.1 # epc8226PowerEntry
+    name: "Line {index}"
+    value: 5 # epc8226Current, mA
+    scale: 0.001
+    unit: A
+    interval: 60
+    require: {2: ["1"]} # epc8226ChanStatus: data valid
+  - id: gude8226-line-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.28507.58.1.5.1.2.1
+    name: "Line {index}"
+    value: 6 # epc8226Voltage, volts
+    unit: V
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude8226-line-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.28507.58.1.5.1.2.1
+    name: "Line {index}"
+    value: 4 # epc8226PowerActive, watts
+    unit: W
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude8226-port-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.28507.58.1.3.1.2.1 # epc8226PortEntry
+    name: "{2|index}" # epc8226PortName
+    state: 3 # epc8226PortState
+    states: *onoff
+  - id: gude8226-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.28507.58.1.5.5.2.1 # epc8226spPowerEntry
+    name: "Outlet {index}"
+    value: 5 # epc8226spCurrent, mA
+    scale: 0.001
+    unit: A
+    require: {2: ["1"]} # epc8226spChanStatus
+  - id: gude8226-outlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.28507.58.1.5.5.2.1
+    name: "Outlet {index}"
+    value: 4 # epc8226spPowerActive, watts
+    unit: W
+    require: {2: ["1"]}
+  - id: gude8226-surge
+    kind: status
+    subtype: surge protection
+    table: 1.3.6.1.4.1.28507.58.1.5.2.1 # epc8226OVPEntry
+    name: "Surge protection {index}"
+    interval: 120
+    state: 2 # epc8226OVPStatus
+    states: *ovp
+  - id: gude8226-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.28507.58.1.6.1.1 # epc8226SensorEntry
+    name: "Sensor {index}"
+    value: 2 # epc8226TempSensor, tenths of °C
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: gude8226-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.28507.58.1.6.1.1
+    name: "Sensor {index}"
+    value: 3 # epc8226HygroSensor, tenths of a percent
+    scale: 0.1
+    unit: "%"
+    interval: 120
+  - id: gude8226-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.28507.58.1.6.1.1
+    name: "Input {index}"
+    interval: 60
+    state: 4 # epc8226InputSensor
+    states: *onoff
+  # ---- EPC 8316 ----
+  - id: gude8316-line-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.28507.64.1.5.1.2.1 # epc8316PowerEntry
+    name: "Line {index}"
+    value: 5 # epc8316Current, mA
+    scale: 0.001
+    unit: A
+    interval: 60
+    require: {2: ["1"]} # epc8316ChanStatus: data valid
+  - id: gude8316-line-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.28507.64.1.5.1.2.1
+    name: "Line {index}"
+    value: 6 # epc8316Voltage, volts
+    unit: V
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude8316-line-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.28507.64.1.5.1.2.1
+    name: "Line {index}"
+    value: 4 # epc8316PowerActive, watts
+    unit: W
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude8316-port-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.28507.64.1.3.1.2.1 # epc8316PortEntry
+    name: "{2|index}" # epc8316PortName
+    state: 3 # epc8316PortState
+    states: *onoff
+  - id: gude8316-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.28507.64.1.5.5.2.1 # epc8316spPowerEntry
+    name: "Outlet {index}"
+    value: 5 # epc8316spCurrent, mA
+    scale: 0.001
+    unit: A
+    require: {2: ["1"]} # epc8316spChanStatus
+  - id: gude8316-outlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.28507.64.1.5.5.2.1
+    name: "Outlet {index}"
+    value: 4 # epc8316spPowerActive, watts
+    unit: W
+    require: {2: ["1"]}
+  - id: gude8316-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.28507.64.1.6.1.1 # epc8316SensorEntry
+    name: "Sensor {index}"
+    value: 2 # epc8316TempSensor, tenths of °C
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: gude8316-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.28507.64.1.6.1.1
+    name: "Sensor {index}"
+    value: 3 # epc8316HygroSensor, tenths of a percent
+    scale: 0.1
+    unit: "%"
+    interval: 120
+  - id: gude8316-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.28507.64.1.6.1.1
+    name: "Input {index}"
+    interval: 60
+    state: 4 # epc8316InputSensor
+    states: *onoff
+  # ---- EPC 1105 ----
+  - id: gude1105-line-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.28507.69.1.5.1.2.1 # epc1105PowerEntry
+    name: "Line {index}"
+    value: 5 # epc1105Current, mA
+    scale: 0.001
+    unit: A
+    interval: 60
+    require: {2: ["1"]} # epc1105ChanStatus: data valid
+  - id: gude1105-line-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.28507.69.1.5.1.2.1
+    name: "Line {index}"
+    value: 6 # epc1105Voltage, volts
+    unit: V
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude1105-line-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.28507.69.1.5.1.2.1
+    name: "Line {index}"
+    value: 4 # epc1105PowerActive, watts
+    unit: W
+    interval: 60
+    require: {2: ["1"]}
+  - id: gude1105-port-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.28507.69.1.3.1.2.1 # epc1105PortEntry
+    name: "{2|index}" # epc1105PortName
+    state: 3 # epc1105PortState
+    states: *onoff
+  - id: gude1105-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.28507.69.1.6.1.1 # epc1105SensorEntry
+    name: "Sensor {index}"
+    value: 2 # epc1105TempSensor, tenths of °C
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: gude1105-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.28507.69.1.6.1.1
+    name: "Sensor {index}"
+    value: 3 # epc1105HygroSensor, tenths of a percent
+    scale: 0.1
+    unit: "%"
+    interval: 120
+  - id: gude1105-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.28507.69.1.6.1.1
+    name: "Input {index}"
+    interval: 60
+    state: 4 # epc1105InputSensor
+    states: *onoff

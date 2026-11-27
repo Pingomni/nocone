@@ -1,0 +1,171 @@
+# Written from Schleifenbauer's published SCHLEIFENBAUER-DATABUS-MIB. Not yet checked against real
+# hardware. One gateway can report every PDU on its databus; rows are indexed by the PDU first, and
+# the PDU's name comes from sdbDevIdTable (columns 100+).
+# The generic sensor table (sdbDevSnsTable) is left out: the MIB doesn't say how its values are scaled.
+id: schleifenbauer
+name: Schleifenbauer PDU
+vendor: Schleifenbauer
+type: power
+extends: generic
+provenance: [SCHLEIFENBAUER-DATABUS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.31034]
+entities:
+  - id: sdb-input-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.31034.12.1.1.2.6.1.1 # sdbDevInEntry
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100, index_part: 1} # sdbDevIdEntry
+    name: "{110|index} {13|index}" # sdbDevIdName, sdbDevInName
+    value: 5 # sdbDevInActualCurrent, centiamps
+    scale: 0.01
+    unit: A
+    interval: 60
+    attrs:
+      serial: {col: 106} # sdbDevIdSerialNumber
+  - id: sdb-input-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.31034.12.1.1.2.6.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100, index_part: 1}
+    name: "{110|index} {13|index}"
+    value: 7 # sdbDevInActualVoltage, centivolts
+    scale: 0.01
+    unit: V
+    interval: 60
+  - id: sdb-input-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.31034.12.1.1.2.6.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100, index_part: 1}
+    name: "{110|index} {13|index}"
+    value: 10 # sdbDevInPowerWatt
+    unit: W
+    interval: 60
+  - id: sdb-branch-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.31034.12.1.1.2.10.1.1 # sdbDevBranchEntry
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100, index_part: 1}
+    name: "{110|index} {13|index}" # sdbDevIdName, sdbDevBranchName
+    value: 5 # sdbDevBranchActualCurrent, centiamps
+    scale: 0.01
+    unit: A
+    interval: 60
+  - id: sdb-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.31034.12.1.1.2.7.2.1 # sdbDevOutMtEntry
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.7.1.1, from: 100} # sdbDevOutEntry
+    name: "{102|index}" # sdbDevOutName
+    value: 5 # sdbDevOutMtActualCurrent, centiamps
+    scale: 0.01
+    unit: A
+  - id: sdb-outlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.31034.12.1.1.2.7.2.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.7.1.1, from: 100}
+    name: "{102|index}"
+    value: 11 # sdbDevOutMtPowerWatt
+    unit: W
+  - id: sdb-outlet-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.31034.12.1.1.2.7.3.1 # sdbDevOutSwEntry
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.7.1.1, from: 100}
+    name: "{102|index}"
+    state: 2 # sdbDevOutSwCurrentState
+    states:
+      "0": {text: "Off", level: ok}
+      "1": {text: "On", level: ok}
+  - id: sdb-temperature-internal
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.31034.12.1.1.2.8.1.1 # sdbDevMeasuresEntry
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} internal"
+    value: 1 # sdbDevMsIntTemperature, centidegrees
+    scale: 0.01
+    unit: "°C"
+    interval: 120
+  - id: sdb-temperature-external
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.31034.12.1.1.2.8.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} external"
+    value: 2 # sdbDevMsExtTemperature, centidegrees
+    scale: 0.01
+    unit: "°C"
+    interval: 120
+  - id: sdb-residual-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.31034.12.1.1.2.8.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} residual"
+    value: 5 # sdbDevMsResidualCurrent, centiamps
+    scale: 0.01
+    unit: A
+    interval: 60
+  - id: sdb-input-current-alert
+    kind: status
+    subtype: alert
+    table: 1.3.6.1.4.1.31034.12.1.1.2.3.1.1 # sdbDevSsEntry
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} input current"
+    interval: 60
+    state: 3 # sdbDevSsInputCurrentAlert: the phase over its threshold, 0 none
+    states: &phasealert
+      "0": {text: No alert, level: ok}
+      "1": {text: Phase 1, level: critical}
+      "2": {text: Phase 2, level: critical}
+      "3": {text: Phase 3, level: critical}
+  - id: sdb-input-voltage-alert
+    kind: status
+    subtype: alert
+    table: 1.3.6.1.4.1.31034.12.1.1.2.3.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} input voltage"
+    interval: 60
+    state: 5 # sdbDevSsInputVoltageAlert: the phase with a voltage dip, 0 none
+    states: *phasealert
+  - id: sdb-temperature-alert
+    kind: status
+    subtype: alert
+    table: 1.3.6.1.4.1.31034.12.1.1.2.3.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} temperature"
+    interval: 60
+    state: 2 # sdbDevSsTemperatureAlert
+    states:
+      "0": {text: No alert, level: ok}
+      "1": {text: Internal sensor over threshold, level: critical}
+      "2": {text: External sensor over threshold, level: critical}
+  - id: sdb-residual-alert
+    kind: status
+    subtype: alert
+    table: 1.3.6.1.4.1.31034.12.1.1.2.3.1.1
+    join:
+      - {table: 1.3.6.1.4.1.31034.12.1.1.2.1.1.1, from: 100}
+    name: "{110|index} residual current"
+    interval: 60
+    state: 13 # sdbDevSsResidualCurrentAlert
+    states:
+      "0": {text: No alert, level: ok}
+      "1": {text: Over threshold, level: critical}
+      "2": {text: Sensor error, level: warning}

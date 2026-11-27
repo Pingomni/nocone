@@ -1,0 +1,97 @@
+# Written from SonicWall's published SONICWALL-FIREWALL-IP-STATISTICS-MIB. Not yet checked against
+# real hardware.
+id: sonicwall
+name: SonicWall SonicOS
+vendor: SonicWall
+type: firewall
+extends: generic
+provenance: [SONICWALL-FIREWALL-IP-STATISTICS-MIB, SONICWALL-COMMON-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.8741]
+entities:
+  - id: sonicwall-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.8741.1.3.1.3.0} # sonicCurrentCPUUtil
+  - id: sonicwall-cpu-management
+    kind: processor
+    name: Management CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.8741.1.3.1.6.0} # sonicCurrentManagementCPUUtil
+  - id: sonicwall-cpu-inspection
+    kind: processor
+    name: Forwarding and inspection CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.8741.1.3.1.7.0} # sonicCurrentFwdAndInspectCPUUtil
+  - id: sonicwall-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.8741.1.3.1.4.0} # sonicCurrentRAMUtil, percent
+  - id: sonicwall-connections
+    kind: sessions
+    name: Connection cache
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.8741.1.3.1.2.0 # sonicCurrentConnCacheEntries
+      limit: 1.3.6.1.4.1.8741.1.3.1.1.0 # sonicMaxConnCacheEntries
+  - id: sonicwall-nat
+    kind: sessions
+    subtype: nat
+    name: NAT translations
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.8741.1.3.1.5.0} # sonicNatTranslationCount
+  - id: sonicwall-dpi-ssl
+    kind: sessions
+    subtype: dpi-ssl
+    name: DPI-SSL connections
+    interval: 120
+    scalar:
+      value: 1.3.6.1.4.1.8741.1.3.5.1.0 # sonicDpiSslConnCountCur
+      high_water: 1.3.6.1.4.1.8741.1.3.5.2.0 # sonicDpiSslConnCountHighWater
+      limit: 1.3.6.1.4.1.8741.1.3.5.3.0 # sonicDpiSslConnCountMax
+  # One row per phase 2 security association that is up.
+  - id: sonicwall-ipsec-sa
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.8741.1.3.2.1.1.1 # sonicSAStatTable
+    name: "{peer} {14}"
+    interval: 120
+    attrs:
+      peer: {col: 2, format: ip}
+      local_from: {col: 3, format: ip}
+      local_to: {col: 4, format: ip}
+      remote_from: {col: 5, format: ip}
+      remote_to: {col: 6, format: ip}
+      created: {col: 7}
+      user: {col: 14}
+  # sonicwallSensorsTable lists every sensor together, with its name and unit as text.
+  - id: sonicwall-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.8741.1.3.3.3.1.1
+    name: "{3|index}"
+    value: 4
+    unit: "°C"
+    interval: 120
+    require_match:
+      3: ["(?i)temp"]
+    attrs:
+      reported_unit: {col: 5}
+  - id: sonicwall-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.8741.1.3.3.3.1.1
+    name: "{3|index}"
+    value: 4
+    unit: rpm
+    interval: 120
+    require_match:
+      3: ["(?i)fan"]
+    attrs:
+      reported_unit: {col: 5}

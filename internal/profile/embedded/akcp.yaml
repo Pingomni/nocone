@@ -1,0 +1,81 @@
+# Written from AKCP's published HHMSAGENT-MIB. Not yet checked against real hardware.
+# sensorProbe and the older HHMS units share this tree. Only sensors reported online are read;
+# each temperature row says whether it is in Celsius or Fahrenheit.
+id: akcp
+name: AKCP sensorProbe
+vendor: AKCP
+type: power
+extends: generic
+provenance: [HHMSAGENT-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.3854]
+entities:
+  - id: akcp-status
+    kind: status
+    subtype: system
+    name: Sensors overall
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.3854.1.1.2.0 # hhmsAgentStatus
+      bad_sensor: 1.3.6.1.4.1.3854.1.1.5.0 # hhmsLocationBadSensor
+    states:
+      "1": {text: No status, level: ok}
+      "2": {text: Normal, level: ok}
+      "3": {text: Warning, level: warning}
+      "4": {text: Critical, level: critical}
+      "5": {text: Sensor error, level: warning}
+  - id: akcp-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.3854.1.2.2.1.16.1 # hhmsSensorArrayTempEntry
+    name: "{1|index}" # hhmsSensorArrayTempDescription
+    value: 3 # hhmsSensorArrayTempDegree
+    unit: "°C"
+    interval: 120
+    state: 4 # hhmsSensorArrayTempStatus
+    states: &levels
+      "1": {text: No status, level: ok}
+      "2": {text: Normal, level: ok}
+      "3": {text: High warning, level: warning}
+      "4": {text: High critical, level: critical}
+      "5": {text: Low warning, level: warning}
+      "6": {text: Low critical, level: critical}
+      "7": {text: Sensor error, level: warning}
+    require: {5: ["1"], 12: ["1"]} # online, Celsius
+  - id: akcp-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.3854.1.2.2.1.16.1
+    name: "{1|index}"
+    value: 3
+    scale: 0.5555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *levels
+    require: {5: ["1"], 12: ["0"]} # online, Fahrenheit
+  - id: akcp-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.3854.1.2.2.1.17.1 # hhmsSensorArrayHumidityEntry
+    name: "{1|index}" # hhmsSensorArrayHumidityDescription
+    value: 3 # hhmsSensorArrayHumidityPercent
+    unit: "%"
+    interval: 120
+    state: 4 # hhmsSensorArrayHumidityStatus
+    states: *levels
+    require: {5: ["1"]} # hhmsSensorArrayHumidityOnline
+  - id: akcp-switch
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.3854.1.2.2.1.18.1 # hhmsSensorArraySwitchEntry
+    name: "{1|index}" # hhmsSensorArraySwitchDescription
+    interval: 60
+    state: 3 # hhmsSensorArraySwitchStatus
+    states:
+      "1": {text: No status, level: ok}
+      "2": {text: Normal, level: ok}
+      "4": {text: Critical, level: critical}
+      "7": {text: Sensor error, level: warning}
+    require: {4: ["1"]} # hhmsSensorArraySwitchOnline

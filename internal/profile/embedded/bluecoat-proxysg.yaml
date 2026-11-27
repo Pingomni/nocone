@@ -1,0 +1,150 @@
+# Written from Blue Coat's published BLUECOAT-SG-HEALTHMONITOR-MIB, BLUECOAT-SG-USAGE-MIB,
+# BLUECOAT-SG-SENSOR-MIB and BLUECOAT-SG-DISK-MIB. Not yet checked against real hardware.
+id: bluecoat-proxysg
+name: Symantec ProxySG
+vendor: Blue Coat
+type: firewall
+extends: generic
+provenance: [BLUECOAT-SG-HEALTHMONITOR-MIB, BLUECOAT-SG-USAGE-MIB, BLUECOAT-SG-SENSOR-MIB, BLUECOAT-SG-DISK-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.3417]
+entities:
+  - id: proxysg-health
+    kind: status
+    name: Health monitor
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.3417.2.12.1.1.2.0 # deviceHealthMonStatus
+      message: 1.3.6.1.4.1.3417.2.12.1.1.1.0 # deviceHealthMonMessage
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Critical, level: critical}
+      "4": {text: Unknown, level: warning}
+  # deviceUsageTable: one row per resource (CPU, memory, disk and others), each with a percentage
+  # and an ok/high flag against the appliance's own threshold.
+  - id: proxysg-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.3417.2.4.1.1.1
+    name: "{3|index}"
+    value: 4
+    unit: "%"
+    interval: 60
+    require_match: {3: ["(?i)cpu"]}
+  - id: proxysg-memory
+    kind: memory
+    table: 1.3.6.1.4.1.3417.2.4.1.1.1
+    name: "{3|index}"
+    value: 4
+    unit: "%"
+    interval: 60
+    require_match: {3: ["(?i)mem"]}
+  - id: proxysg-usage
+    kind: status
+    table: 1.3.6.1.4.1.3417.2.4.1.1.1
+    name: "{3|index} usage"
+    interval: 120
+    state: 6
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: High, level: warning}
+    attrs:
+      percent: {col: 4}
+      high: {col: 5}
+  # deviceSensorValueTable: values carry a power of ten in column 4 and a unit in column 3, so each
+  # spec takes one unit at one scale. Column 6 says whether the reading is past a threshold.
+  - id: proxysg-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.3417.2.1.1.1.1.1
+    name: "{9|index}"
+    value: 5
+    unit: "°C"
+    interval: 60
+    require: {3: ["5"], 4: ["0"]}
+    state: 6
+    states: &code
+      "1": {text: OK, level: ok}
+      "2": {text: Unknown, level: warning}
+      "3": {text: Not installed, level: ok}
+      "4": {text: Voltage low, level: warning}
+      "5": {text: Voltage low, level: critical}
+      "6": {text: No power, level: critical}
+      "7": {text: Voltage high, level: warning}
+      "8": {text: Voltage high, level: critical}
+      "9": {text: Voltage high, level: critical}
+      "10": {text: Temperature high, level: warning}
+      "11": {text: Temperature high, level: critical}
+      "12": {text: Temperature high, level: critical}
+      "13": {text: Fan slow, level: warning}
+      "14": {text: Fan slow, level: critical}
+      "15": {text: Fan stopped, level: critical}
+  - id: proxysg-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.3417.2.1.1.1.1.1
+    name: "{9|index}"
+    value: 5
+    unit: rpm
+    interval: 60
+    require: {3: ["6"], 4: ["0"]}
+    state: 6
+    states: *code
+  - id: proxysg-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.3417.2.1.1.1.1.1
+    name: "{9|index}"
+    value: 5
+    scale: 0.01
+    unit: V
+    interval: 60
+    require: {3: ["4"], 4: ["-2"]}
+    state: 6
+    states: *code
+  - id: proxysg-voltage-milli
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.3417.2.1.1.1.1.1
+    name: "{9|index}"
+    value: 5
+    scale: 0.001
+    unit: V
+    interval: 60
+    require: {3: ["4"], 4: ["-3"]}
+    state: 6
+    states: *code
+  # Power supplies and other on/off sensors report a truth value or a vendor code instead of a number.
+  - id: proxysg-sensor-status
+    kind: status
+    table: 1.3.6.1.4.1.3417.2.1.1.1.1.1
+    name: "{9|index}"
+    interval: 60
+    require: {3: ["1", "2", "3"]}
+    exclude: {7: ["4"]}
+    state: 6
+    states: *code
+  - id: proxysg-disk
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.3417.2.2.1.1.1.1
+    name: "Disk {index}"
+    interval: 120
+    state: 3
+    exclude: {3: ["6", "7"]}
+    states:
+      "1": {text: Present, level: ok}
+      "2": {text: Initializing, level: warning}
+      "3": {text: Inserted, level: ok}
+      "4": {text: Offline, level: critical}
+      "5": {text: Removed, level: critical}
+      "6": {text: Not present, level: ok}
+      "7": {text: Empty, level: ok}
+      "8": {text: I/O error, level: critical}
+      "9": {text: Unusable, level: critical}
+      "10": {text: Unknown, level: warning}
+    attrs:
+      vendor: {col: 5}
+      model: {col: 6}
+      firmware: {col: 7}
+      serial: {col: 8}

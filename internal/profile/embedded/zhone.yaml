@@ -1,0 +1,146 @@
+# Written from Zhone's (DZS) published ZHONE-SHELF-MONITOR-MIB, ZHONE-CARD-RESOURCES-MIB and
+# ZHONE-SFF. Not yet checked against real hardware. The MIB doesn't state the unit of
+# shelfTemperature; it's taken as degrees Celsius.
+id: zhone
+name: Zhone / DZS
+vendor: DZS
+type: network
+extends: generic
+provenance: [ZHONE-SHELF-MONITOR-MIB, ZHONE-CARD-RESOURCES-MIB, ZHONE-SFF]
+match:
+  sys_object_id: [1.3.6.1.4.1.5504]
+entities:
+  # shelfStatusTable: one row for each shelf.
+  - id: zhone-shelf-power-a
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.5504.3.2.2.1
+    name: "Shelf {index} power A"
+    state: 1
+    interval: 120
+    states: &power
+      "1": {text: Power OK, level: ok}
+      "2": {text: Power not OK, level: critical}
+  - id: zhone-shelf-power-b
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.5504.3.2.2.1
+    name: "Shelf {index} power B"
+    state: 2
+    interval: 120
+    states: *power
+  - id: zhone-shelf-temperature-status
+    kind: status
+    subtype: temperature
+    table: 1.3.6.1.4.1.5504.3.2.2.1
+    name: "Shelf {index} temperature"
+    state: 3
+    interval: 120
+    states:
+      "1": {text: Normal, level: ok}
+      "2": {text: Above normal, level: critical}
+      "3": {text: Below normal, level: warning}
+  - id: zhone-shelf-fan-tray
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.5504.3.2.2.1
+    name: "Shelf {index} fan tray"
+    state: 4
+    interval: 120
+    states:
+      "1": {text: Operational, level: ok}
+      "2": {text: Partially operational, level: warning}
+      "3": {text: Not operational, level: critical}
+  - id: zhone-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.5504.3.2.3.1
+    name: "{3|index}"
+    value: 2
+    unit: rpm
+    interval: 120
+    attrs:
+      low_threshold: {col: 4}
+  - id: zhone-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.5504.3.2.4.1
+    name: "{3|index}"
+    value: 2
+    unit: "°C"
+    interval: 120
+    attrs:
+      high_threshold: {col: 4}
+      low_threshold: {col: 5}
+  # cardResourceTable: each card, indexed by shelf and slot.
+  - id: zhone-card-status
+    kind: status
+    subtype: card
+    table: 1.3.6.1.4.1.5504.3.3.1.1
+    name: "{1|index}"
+    state: 9
+    interval: 120
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: Operating, level: ok}
+      "3": {text: Not operating, level: critical}
+      "4": {text: Maintenance, level: warning}
+    attrs:
+      serial: {col: 3}
+      clei: {col: 4}
+  # cardRuntimeTable extends the card table with each card's processor load.
+  - id: zhone-card-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.5504.3.3.3.1
+    name: "{101|index}"
+    value: 5
+    unit: "%"
+    interval: 60
+    join:
+      - {table: 1.3.6.1.4.1.5504.3.3.1.1, from: 100}
+  # zhoneDDMStatusTable: optics readings for each port with a pluggable, indexed by ifIndex.
+  # Power is reported in tenths.
+  - id: zhone-optical-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.5504.3.12.1.3.1
+    name: "{port} receive power"
+    value: 5
+    scale: 0.1
+    unit: dBm
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: zhone-optical-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.5504.3.12.1.3.1
+    name: "{port} transmit power"
+    value: 4
+    scale: 0.1
+    unit: dBm
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: zhone-optical-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.5504.3.12.1.3.1
+    name: "{port} module temperature"
+    value: 1
+    unit: "°C"
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}
+  # Supply voltage in hundredths of a volt.
+  - id: zhone-optical-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.5504.3.12.1.3.1
+    name: "{port} module voltage"
+    value: 2
+    scale: 0.01
+    unit: V
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}

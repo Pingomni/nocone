@@ -1,0 +1,103 @@
+# Written from Sophos's published XG-FIREWALL-MIB, used by XG Firewall releases before SFOS moved
+# to its own MIB. Not yet checked against real hardware.
+id: sophos-xg
+name: Sophos XG Firewall
+vendor: Sophos
+type: firewall
+extends: generic
+provenance: [XG-FIREWALL-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.21067]
+entities:
+  - id: xg-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.21067.2.1.2.2.1.0} # cpuPercentUsage
+  - id: xg-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.21067.2.1.2.4.2.0 # memoryPercentUsage
+      capacity_mb: 1.3.6.1.4.1.21067.2.1.2.4.1.0 # memoryCapacity
+  - id: xg-swap
+    kind: memory
+    subtype: swap
+    name: Swap
+    unit: "%"
+    interval: 300
+    scalar: {value: 1.3.6.1.4.1.21067.2.1.2.4.4.0} # swapPercentUsage
+  - id: xg-disk
+    kind: storage
+    name: Disk
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.21067.2.1.2.3.2.0 # diskPercentUsage
+      capacity_mb: 1.3.6.1.4.1.21067.2.1.2.3.1.0 # diskCapacity
+  - id: xg-live-users
+    kind: sessions
+    subtype: users
+    name: Live users
+    unit: users
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.21067.2.1.2.6.0} # liveUsers
+  - id: xg-ha-mode
+    kind: status
+    subtype: ha
+    name: HA mode
+    interval: 300
+    scalar: {state: 1.3.6.1.4.1.21067.2.1.2.5.0} # haMode
+    states:
+      "1": {text: Standalone, level: ok}
+      "2": {text: Active-passive, level: ok}
+      "3": {text: Active-active, level: ok}
+  - id: xg-service-ips
+    kind: status
+    subtype: service
+    name: IPS service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.21067.2.1.2.10.10.0} # idpService
+    states: &service
+      "1": {text: Not started, level: ok}
+      "2": {text: Stopped, level: warning}
+      "3": {text: Initialising, level: warning}
+      "4": {text: Running, level: ok}
+      "5": {text: Exiting, level: warning}
+      "6": {text: Dead, level: critical}
+      "7": {text: Unregistered, level: ok}
+  - id: xg-service-av
+    kind: status
+    subtype: service
+    name: Anti-virus service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.21067.2.1.2.10.6.0} # avService
+    states: *service
+  - id: xg-service-sslvpn
+    kind: status
+    subtype: service
+    name: SSL VPN service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.21067.2.1.2.10.14.0} # sslvpnService
+    states: *service
+  - id: xg-service-ha
+    kind: status
+    subtype: service
+    name: HA service
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.21067.2.1.2.10.9.0} # haService
+    states: *service
+  - id: xg-av-subscription
+    kind: status
+    subtype: license
+    name: Anti-virus subscription
+    interval: 3600
+    scalar: {state: 1.3.6.1.4.1.21067.2.1.3.3.1.0} # avSubStatus
+    states:
+      "1": {text: Trial, level: ok}
+      "2": {text: Not subscribed, level: ok}
+      "3": {text: Subscribed, level: ok}
+      "4": {text: Expired, level: warning}

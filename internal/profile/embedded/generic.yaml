@@ -412,6 +412,118 @@ entities:
       "3": {text: Low, level: critical}
       "4": {text: Depleted, level: critical}
 
+  # The rest of the standard UPS-MIB. Its battery group is a set of scalars, walked here as a
+  # one-row table (index 0) so that one request reads them all.
+  - id: ups-runtime
+    kind: sensor
+    subtype: runtime
+    table: 1.3.6.1.2.1.33.1.2 # upsBattery
+    name: UPS runtime left
+    value: 3 # upsEstimatedMinutesRemaining
+    unit: min
+    interval: 120
+    require:
+      1: ["1", "2", "3", "4"] # only a real upsBatteryStatus row
+  - id: ups-time-on-battery
+    kind: sensor
+    subtype: runtime
+    table: 1.3.6.1.2.1.33.1.2
+    name: UPS time on battery
+    value: 2 # upsSecondsOnBattery
+    scale: 0.0166666667
+    unit: min
+    interval: 120
+    require:
+      1: ["1", "2", "3", "4"]
+  - id: ups-battery-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.2.1.33.1.2
+    name: UPS battery
+    value: 5 # upsBatteryVoltage, tenths of a volt
+    scale: 0.1
+    unit: V
+    interval: 120
+    require:
+      1: ["1", "2", "3", "4"]
+    exclude:
+      5: ["0"]
+  - id: ups-battery-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.2.1.33.1.2
+    name: UPS battery
+    value: 7 # upsBatteryTemperature
+    unit: "°C"
+    interval: 120
+    require:
+      1: ["1", "2", "3", "4"]
+    exclude:
+      7: ["0"]
+  - id: ups-output-source
+    kind: status
+    subtype: ups
+    name: UPS output
+    interval: 60
+    scalar: {state: 1.3.6.1.2.1.33.1.4.1.0} # upsOutputSource
+    states:
+      "1": {text: Other, level: ok}
+      "2": {text: No output, level: critical}
+      "3": {text: Normal, level: ok}
+      "4": {text: Bypass, level: warning}
+      "5": {text: On battery, level: critical}
+      "6": {text: Boosting low input, level: warning}
+      "7": {text: Reducing high input, level: warning}
+  - id: ups-input-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.2.1.33.1.3.3.1 # upsInputTable
+    name: "UPS input {index}"
+    value: 3
+    unit: V
+    interval: 120
+  - id: ups-input-frequency
+    kind: sensor
+    subtype: frequency
+    table: 1.3.6.1.2.1.33.1.3.3.1
+    name: "UPS input {index}"
+    value: 2 # tenths of a hertz
+    scale: 0.1
+    unit: Hz
+    interval: 300
+  - id: ups-output-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.2.1.33.1.4.4.1 # upsOutputTable
+    name: "UPS output {index}"
+    value: 2
+    unit: V
+    interval: 120
+  - id: ups-output-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.2.1.33.1.4.4.1
+    name: "UPS output {index}"
+    value: 3 # tenths of an amp
+    scale: 0.1
+    unit: A
+    interval: 120
+  - id: ups-output-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.2.1.33.1.4.4.1
+    name: "UPS output {index}"
+    value: 4
+    unit: W
+    interval: 120
+  - id: ups-output-load
+    kind: power
+    table: 1.3.6.1.2.1.33.1.4.4.1
+    name: "UPS output load {index}"
+    value: 5 # upsOutputPercentLoad
+    unit: "%"
+    interval: 120
+
   - id: printer-supply
     kind: printer_supply
     table: 1.3.6.1.2.1.43.11.1.1

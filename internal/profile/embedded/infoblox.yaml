@@ -1,0 +1,131 @@
+# Written from Infoblox's published IB-PLATFORMONE-MIB and IB-DHCPONE-MIB. Not yet checked
+# against real hardware.
+id: infoblox
+name: Infoblox NIOS
+vendor: Infoblox
+type: network
+extends: generic
+provenance: [IB-PLATFORMONE-MIB, IB-DHCPONE-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.7779]
+entities:
+  - id: infoblox-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.7779.3.1.1.2.1.8.1.1.0} # ibSystemMonitorCpuUsage
+  - id: infoblox-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.7779.3.1.1.2.1.8.2.1.0} # ibSystemMonitorMemUsage
+  # ibMemberServiceStatusTable: one row per service or hardware check, indexed by the service
+  # code (IbServiceNames), which covers DNS, DHCP, NTP, disks, RAID, fans, power and temperatures.
+  - id: infoblox-service
+    kind: status
+    table: 1.3.6.1.4.1.7779.3.1.1.2.1.9.1
+    name: "{service|index}"
+    interval: 60
+    state: 2
+    states: &svcstate
+      "1": {text: Working, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Failed, level: critical}
+      "4": {text: Inactive, level: ok}
+      "5": {text: Unknown, level: warning}
+    attrs: &svcattrs
+      description: {col: 3}
+      service:
+        index: 1
+        format: map
+        map: &svcnames
+          "1": DHCP
+          "2": DNS
+          "3": NTP
+          "4": RADIUS
+          "5": TFTP
+          "6": HTTP file distribution
+          "7": FTP
+          "8": bloxTools move
+          "9": bloxTools
+          "10": Node status
+          "11": Disk usage
+          "12": LAN port
+          "13": LAN2 port
+          "14": HA port
+          "15": MGMT port
+          "16": LCD
+          "17": Memory
+          "18": Replication
+          "19": Database objects
+          "20": RAID
+          "21": RAID disk 1
+          "22": RAID disk 2
+          "23": RAID disk 3
+          "24": RAID disk 4
+          "25": Fan 1
+          "26": Fan 2
+          "27": Fan 3
+          "28": Power supply
+          "29": NTP sync
+          "30": CPU 1 temperature
+          "31": CPU 2 temperature
+          "32": System temperature
+          "33": RAID battery
+          "34": CPU usage
+          "35": OSPF
+          "36": BGP
+  # The same checks for each node of an HA pair.
+  - id: infoblox-node1-service
+    kind: status
+    table: 1.3.6.1.4.1.7779.3.1.1.2.1.10.1
+    name: "Node 1 {service|index}"
+    interval: 120
+    state: 2
+    states: *svcstate
+    attrs: *svcattrs
+  - id: infoblox-node2-service
+    kind: status
+    table: 1.3.6.1.4.1.7779.3.1.1.2.1.11.1
+    name: "Node 2 {service|index}"
+    interval: 120
+    state: 2
+    states: *svcstate
+    attrs: *svcattrs
+  # ibClusterReplicationStatusTable: grid replication per member, with queue depths.
+  - id: infoblox-replication-queue
+    kind: sessions
+    table: 1.3.6.1.4.1.7779.3.1.1.2.1.2.1
+    name: "Replication queue to grid master {1|index}"
+    value: 5
+    unit: entries
+    interval: 300
+    attrs:
+      status: {col: 2}
+      queue_from_master: {col: 3}
+      last_from_master: {col: 4}
+      last_to_master: {col: 6}
+  - id: infoblox-dhcp-subnet
+    kind: sessions
+    table: 1.3.6.1.4.1.7779.3.1.1.4.1.1.1
+    name: "DHCP subnet {1|index}"
+    value: 3
+    unit: "%"
+    interval: 300
+    attrs:
+      mask: {col: 2}
+  - id: infoblox-dhcp-deferred-queue
+    kind: sessions
+    name: DHCP deferred queue
+    unit: entries
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.7779.3.1.1.4.1.4.0} # ibDhcpDeferredQueueSize
+  - id: infoblox-dhcp-requests
+    kind: sessions
+    name: DHCP requests
+    unit: "/s"
+    rate: true
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.7779.3.1.1.4.1.3.2.0} # ibDhcpTotalNoOfRequests

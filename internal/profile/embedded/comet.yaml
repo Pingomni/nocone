@@ -1,0 +1,213 @@
+# Written from Comet's published T3610-MIB, T0510-MIB, T7510-MIB and P8541-MIB (with the same layout
+# checked in P8510-MIB, P8610-MIB, P8611-MIB, P8631-MIB, P8641-MIB and P8652-MIB). Not yet checked
+# against real hardware.
+# Comet sensors publish scalars only. A group of scalars <group>.<n>.0 reads as a one-row table
+# indexed 0, which lets the unit text pick Celsius, Fahrenheit or humidity rows.
+# T-series (enterprise 22626.1.2): one temperature and humidity transmitter.
+# P-series (22626.1.5): up to four probe channels, each with its own unit and alarm.
+id: comet
+name: Comet Web Sensor
+vendor: Comet System
+type: power
+extends: generic
+provenance: [T3610-MIB, T0510-MIB, T7510-MIB, P8541-MIB, P8510-MIB, P8610-MIB, P8611-MIB, P8631-MIB, P8641-MIB, P8652-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.22626]
+entities:
+  - id: comet-t-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.2.1 # values group: temp, tempAlarm (5), tempUnit (9)
+    join:
+      - {table: 1.3.6.1.4.1.22626.1.2.3, from: 100} # valuesInt group: tempInt (101), tenths
+    name: Temperature
+    value: 101
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 5
+    states: &talarm
+      "none": {text: Normal, level: ok}
+      "high": {text: High alarm, level: critical}
+      "low": {text: Low alarm, level: critical}
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}C$"]}
+  - id: comet-t-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.2.1
+    join:
+      - {table: 1.3.6.1.4.1.22626.1.2.3, from: 100}
+    name: Temperature
+    value: 101
+    scale: 0.0555555556 # tenths of °F to °C
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 5
+    states: *talarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}F$"]}
+  - id: comet-t-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.22626.1.2.1 # hum, humAlarm (6), humUnit (10)
+    join:
+      - {table: 1.3.6.1.4.1.22626.1.2.3, from: 100} # humInt (102), tenths
+    name: Humidity
+    value: 102
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 6
+    states: *talarm
+    require_match: {10: ["%"]}
+  - id: comet-ch1-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.1 # channel1: ch1Name (1), ch1IntVal (3, tenths), ch1Alarm (4), ch1Unit (9)
+    name: "Channel 1 {1}"
+    value: 3
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: &palarm
+      "0": {text: Normal, level: ok}
+      "1": {text: High alarm, level: critical}
+      "2": {text: Low alarm, level: critical}
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}C$"]}
+  - id: comet-ch1-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.1
+    name: "Channel 1 {1}"
+    value: 3
+    scale: 0.0555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}F$"]}
+  - id: comet-ch1-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.22626.1.5.2.1
+    name: "Channel 1 {1}"
+    value: 3
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["%RH"]}
+  - id: comet-ch2-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.2 # channel2: ch2Name (1), ch2IntVal (3, tenths), ch2Alarm (4), ch2Unit (9)
+    name: "Channel 2 {1}"
+    value: 3
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}C$"]}
+  - id: comet-ch2-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.2
+    name: "Channel 2 {1}"
+    value: 3
+    scale: 0.0555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}F$"]}
+  - id: comet-ch2-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.22626.1.5.2.2
+    name: "Channel 2 {1}"
+    value: 3
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["%RH"]}
+  - id: comet-ch3-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.3 # channel3: ch3Name (1), ch3IntVal (3, tenths), ch3Alarm (4), ch3Unit (9)
+    name: "Channel 3 {1}"
+    value: 3
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}C$"]}
+  - id: comet-ch3-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.3
+    name: "Channel 3 {1}"
+    value: 3
+    scale: 0.0555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}F$"]}
+  - id: comet-ch3-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.22626.1.5.2.3
+    name: "Channel 3 {1}"
+    value: 3
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["%RH"]}
+  - id: comet-ch4-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.4 # channel4: ch4Name (1), ch4IntVal (3, tenths), ch4Alarm (4), ch4Unit (9)
+    name: "Channel 4 {1}"
+    value: 3
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}C$"]}
+  - id: comet-ch4-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.22626.1.5.2.4
+    name: "Channel 4 {1}"
+    value: 3
+    scale: 0.0555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["^[^A-Za-z0-9]{0,2}F$"]}
+  - id: comet-ch4-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.22626.1.5.2.4
+    name: "Channel 4 {1}"
+    value: 3
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 4
+    states: *palarm
+    require_match: {9: ["%RH"]}

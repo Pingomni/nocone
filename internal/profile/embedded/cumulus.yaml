@@ -1,0 +1,84 @@
+# Written from Cumulus Networks' published CUMULUS-SENSOR-MIB and CUMULUS-RESOURCES-MIB. Not yet
+# checked against real hardware. Cumulus Linux runs Net-SNMP, so CPU, memory, disks and
+# interfaces come from the Linux profile; this adds the switch's own sensors and how full its
+# hardware forwarding tables are.
+id: cumulus
+name: Cumulus Linux
+vendor: Cumulus Networks (NVIDIA)
+type: network
+extends: linux
+provenance: [CUMULUS-SENSOR-MIB, CUMULUS-RESOURCES-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.40310]
+  probe: 1.3.6.1.4.1.40310.1.1.4.0 # l3RoutingTableMaxEntries, for a switch that reports itself as Linux
+entities:
+  # Platform sensors (temperatures, fans, power supply voltages, currents and power), laid out
+  # as in the ENTITY-SENSOR-MIB but named by their own description column.
+  - id: cumulus-sensor
+    kind: sensor
+    table: 1.3.6.1.4.1.40310.6.1.1.1 # entPhySensorTable
+    name: "{10|index}"
+    value: 5
+    exponent: {scale_col: 3, precision_col: 4}
+    unit_map:
+      col: 2
+      values: {"3": V AC, "4": V, "5": A, "6": W, "7": Hz, "8": "°C", "9": "%RH", "10": rpm}
+    state: 6
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Unavailable, level: warning}
+      "3": {text: Not working, level: critical}
+    exclude: {2: ["1", "2", "11", "12"]} # other, unknown, airflow and on/off carry no plottable unit
+    interval: 120
+    attrs:
+      type:
+        col: 2
+        format: map
+        map: {"3": voltage AC, "4": voltage DC, "5": current, "6": power, "7": frequency, "8": temperature, "9": humidity, "10": fan speed}
+  # Hardware forwarding tables in the switch ASIC, as a share of their capacity. A full table
+  # means routes, hosts or MAC addresses fall back to software or are dropped.
+  - id: cumulus-route-table
+    kind: memory
+    subtype: hardware table
+    name: Hardware route table
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.40310.1.1.3.0 # l3RoutingTableCurrentEntries
+      total: 1.3.6.1.4.1.40310.1.1.4.0 # l3RoutingTableMaxEntries
+  - id: cumulus-host-table
+    kind: memory
+    subtype: hardware table
+    name: Hardware host table
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.40310.1.1.1.0 # l3HostTableCurrentEntries
+      total: 1.3.6.1.4.1.40310.1.1.2.0 # l3HostTableMaxEntries
+  - id: cumulus-nexthop-table
+    kind: memory
+    subtype: hardware table
+    name: Hardware next-hop table
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.40310.1.1.5.0 # l3NextHopTableCurrentEntries
+      total: 1.3.6.1.4.1.40310.1.1.6.0 # l3NextHopTableMaxEntries
+  - id: cumulus-mac-table
+    kind: memory
+    subtype: hardware table
+    name: Hardware MAC table
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.40310.1.2.1.0 # l2MacTableCurrentEntries
+      total: 1.3.6.1.4.1.40310.1.2.2.0 # l2MacTableMaxEntries
+  - id: cumulus-ingress-acl
+    kind: memory
+    subtype: hardware table
+    name: Ingress ACL entries
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.40310.1.1.11.0 # ingressAclCurrentEntries
+      total: 1.3.6.1.4.1.40310.1.1.12.0 # ingressAclMaxEntries

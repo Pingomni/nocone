@@ -1,0 +1,237 @@
+# Written from Vertiv Geist's published VERTIV-V5-MIB and GEIST-V4-MIB. Not yet checked against real
+# hardware. V5 is the current rack PDU and Watchdog firmware; V4 is the earlier environment-monitor
+# firmware. Temperatures are in tenths of the degree set by the global temperatureUnits object; they
+# are read as Celsius, so a unit set to Fahrenheit needs that setting changed to read correctly.
+id: geist
+name: Vertiv Geist PDU
+vendor: Vertiv
+type: power
+extends: generic
+provenance: [VERTIV-V5-MIB, GEIST-V4-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.21239]
+entities:
+  # ---- V5 ----
+  - id: geist-total-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.21239.5.2.3.1.1 # pduMainEntry
+    name: "{8|7|index}" # pduTotalLabel, pduTotalName
+    value: 9 # pduTotalRealPower, watts
+    unit: W
+    interval: 60
+    attrs:
+      serial: {col: 2} # pduMainSerial
+  - id: geist-phase-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.21239.5.2.3.2.1 # pduPhaseEntry
+    name: "{3|2|index}" # pduPhaseLabel, pduPhaseName
+    value: 8 # pduPhaseCurrent, centiamps
+    scale: 0.01
+    unit: A
+    interval: 60
+  - id: geist-phase-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.21239.5.2.3.2.1
+    name: "{3|2|index}"
+    value: 4 # pduPhaseVoltage, decivolts
+    scale: 0.1
+    unit: V
+    interval: 60
+  - id: geist-phase-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.21239.5.2.3.2.1
+    name: "{3|2|index}"
+    value: 12 # pduPhaseRealPower, watts
+    unit: W
+    interval: 60
+  - id: geist-breaker-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.21239.5.2.3.3.1 # pduBreakerEntry
+    name: "{3|2|index}" # pduBreakerLabel, pduBreakerName
+    value: 4 # pduBreakerCurrent, centiamps
+    scale: 0.01
+    unit: A
+    interval: 60
+  - id: geist-residual-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.21239.5.2.3.7.1 # pduResidualCurrentEntry
+    name: "{3|2|index} residual" # pduResidualCurrentLabel, pduResidualCurrentName
+    value: 4 # pduResidualCurrentAggregate, milliamps
+    scale: 0.001
+    unit: A
+    interval: 60
+  - id: geist-outlet-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.4.1.21239.5.2.3.6.1 # pduOutletMeterEntry
+    name: "{3|2|index}" # pduOutletMeterLabel, pduOutletMeterName
+    value: 8 # pduOutletMeterCurrent, centiamps
+    scale: 0.01
+    unit: A
+  - id: geist-outlet-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.21239.5.2.3.6.1
+    name: "{3|2|index}"
+    value: 12 # pduOutletMeterRealPower, watts
+    unit: W
+  - id: geist-outlet-state
+    kind: status
+    subtype: outlet
+    table: 1.3.6.1.4.1.21239.5.2.3.5.1 # pduOutletSwitchEntry
+    name: "{3|2|index}" # pduOutletSwitchLabel, pduOutletSwitchName
+    state: 4 # pduOutletSwitchState
+    states:
+      "1": {text: "On", level: ok}
+      "2": {text: "Off", level: ok}
+      "3": {text: Switching off, level: ok}
+      "4": {text: Switching on, level: ok}
+      "5": {text: Rebooting, level: warning}
+      "6": {text: Rebooting, level: warning}
+      "7": {text: Unavailable, level: warning}
+  - id: geist-outlet-relay
+    kind: status
+    subtype: relay
+    table: 1.3.6.1.4.1.21239.5.2.3.5.1
+    name: "{3|2|index} relay"
+    state: 5 # pduOutletSwitchRelayFailure, TruthValue
+    states:
+      "1": {text: Relay failed, level: critical}
+      "2": {text: OK, level: ok}
+  - id: geist-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.2.4.1 # tempSensorEntry
+    name: "{3|2|index}" # tempSensorLabel, tempSensorSerial
+    value: 5 # tempSensorTemp, decidegrees
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist-thd-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.2.9.1 # thdSensorEntry
+    name: "{3|2|index}" # thdSensorLabel, thdSensorSerial
+    value: 5 # thdSensorTemp
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist-thd-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21239.5.2.9.1
+    name: "{3|2|index}"
+    value: 6 # thdSensorHumidity, percent
+    unit: "%"
+    interval: 120
+  - id: geist-t3hd-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.2.8.1 # t3hdSensorEntry
+    name: "{5|3|index}" # t3hdSensorIntLabel, t3hdSensorLabel
+    value: 6 # t3hdSensorIntTemp
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist-t3hd-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21239.5.2.8.1
+    name: "{5|3|index}"
+    value: 7 # t3hdSensorIntHumidity
+    unit: "%"
+    interval: 120
+  - id: geist-t3hd-ext-a
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.2.8.1
+    name: "{10|index} A" # t3hdSensorExtALabel
+    value: 11 # t3hdSensorExtATemp
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist-t3hd-ext-b
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.2.8.1
+    name: "{13|index} B" # t3hdSensorExtBLabel
+    value: 14 # t3hdSensorExtBTemp
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21239.5.2.12.1 # humiditySensorEntry
+    name: "{3|2|index}" # humiditySensorLabel, humiditySensorSerial
+    value: 5 # humiditySensorValue
+    unit: "%"
+    interval: 120
+  - id: geist-door-1
+    kind: status
+    subtype: door
+    table: 1.3.6.1.4.1.21239.5.2.13.1 # sn2dSensorEntry
+    name: "{5|3|index}" # sn2dSensorDoor1Label, sn2dSensorLabel
+    interval: 60
+    state: 6 # sn2dSensorDoor1State
+    states: &door
+      "1": {text: Open, level: warning}
+      "2": {text: Closed, level: ok}
+  - id: geist-door-2
+    kind: status
+    subtype: door
+    table: 1.3.6.1.4.1.21239.5.2.13.1
+    name: "{8|3|index} 2" # sn2dSensorDoor2Label
+    interval: 60
+    state: 9 # sn2dSensorDoor2State
+    states: *door
+  # ---- V4 ----
+  - id: geist4-internal-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.1.2.1 # internalEntry
+    name: "{3|index}" # internalName
+    value: 5 # internalTemp, tenths of a degree
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist4-internal-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21239.5.1.2.1
+    name: "{3|index}"
+    value: 6 # internalHumidity
+    unit: "%"
+    interval: 120
+  - id: geist4-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.1.4.1 # tempSensorEntry
+    name: "{3|2|index}" # tempSensorName, tempSensorSerial
+    value: 5
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist4-thd-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21239.5.1.9.1 # thdSensorEntry
+    name: "{3|2|index}"
+    value: 5
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+  - id: geist4-thd-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21239.5.1.9.1
+    name: "{3|2|index}"
+    value: 6
+    unit: "%"
+    interval: 120

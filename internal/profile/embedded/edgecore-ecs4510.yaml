@@ -1,0 +1,58 @@
+# Written from Edgecore's published ECS4510-MIB. Not yet checked against real hardware.
+id: edgecore-ecs4510
+name: Edgecore ECS4510
+vendor: Edgecore
+type: network
+extends: edgecore
+provenance: [ECS4510-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.259.10.1.24]
+entities:
+  - id: ecs4510-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.259.10.1.24.1.39.2.1.0} # cpuCurrentUti
+  - id: ecs4510-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.259.10.1.24.1.39.3.2.0 # memoryAllocated, KB
+      total: 1.3.6.1.4.1.259.10.1.24.1.39.3.1.0 # memoryTotal, KB
+  # switchIndivPowerTable, indexed by stack unit and supply
+  - id: ecs4510-psu
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.259.10.1.24.1.1.6.1
+    name: "Power supply {index}"
+    interval: 120
+    state: 3
+    states:
+      "2": {text: Up, level: ok}
+      "3": {text: Down, level: critical}
+    exclude: {3: ["1"]}
+  # switchFanTable, indexed by stack unit and fan
+  - id: ecs4510-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.259.10.1.24.1.1.9.1
+    name: "Fan {index}"
+    value: 6
+    unit: rpm
+    interval: 120
+    state: 3
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Failure, level: critical}
+  # switchThermalTempTable, indexed by stack unit and sensor
+  - id: ecs4510-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.259.10.1.24.1.1.11.1
+    name: "Temperature {index}"
+    value: 3
+    unit: "°C"
+    interval: 120

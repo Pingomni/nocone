@@ -1,0 +1,48 @@
+# Written from Silver Peak's published SILVERPEAK-MGMT-MIB and SILVERPEAK-TC. Not yet checked
+# against real hardware. The MIB has no tunnel table, so tunnels aren't collected.
+id: silverpeak
+name: Aruba EdgeConnect (Silver Peak)
+vendor: Silver Peak
+type: network
+extends: generic
+provenance: [SILVERPEAK-MGMT-MIB, SILVERPEAK-TC]
+match:
+  sys_object_id: [1.3.6.1.4.1.23867]
+entities:
+  # spsOperStatus is free text, so it's shown as reported.
+  - id: silverpeak-oper-status
+    kind: status
+    name: Appliance
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.23867.3.1.1.1.3.0}
+  - id: silverpeak-alarm-count
+    kind: sessions
+    name: Active alarms
+    unit: alarms
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.23867.3.1.1.1.4.0}
+  # One row for each alarm the appliance holds; only active ones are kept.
+  - id: silverpeak-alarm
+    kind: status
+    table: 1.3.6.1.4.1.23867.3.1.1.2.1.1
+    name: "{4} {6}"
+    interval: 60
+    state: 3
+    states:
+      "0": {text: Info, level: ok}
+      "1": {text: Warning, level: warning}
+      "2": {text: Minor, level: warning}
+      "3": {text: Major, level: critical}
+      "4": {text: Critical, level: critical}
+      "5": {text: Cleared, level: ok}
+      "6": {text: Acknowledged, level: ok}
+      "7": {text: Unacknowledged, level: warning}
+      "8": {text: Indeterminate, level: warning}
+    require: {9: ["1"]}
+    attrs:
+      description: {col: 5}
+      source: {col: 6}
+      type: {col: 7}
+      acknowledged: {col: 8, format: map, map: {"0": "No", "1": "Yes"}}
+      service_affecting: {col: 12, format: map, map: {"0": "No", "1": "Yes"}}
+      raised: {col: 11}

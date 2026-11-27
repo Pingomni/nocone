@@ -1,0 +1,128 @@
+# Written from Peplink's published PEPLINK-DEVICE, PEPLINK-WAN, PEPLINK-CELLULAR and
+# PEPLINK-VPN-SPEEDFUSION MIBs. Not yet checked against real hardware.
+# Peplink Balance and other units that answer under enterprise 23695. Pepwave units use the same
+# objects under 27662; see pepwave.yaml.
+id: peplink
+name: Peplink
+vendor: Peplink
+type: network
+extends: generic
+provenance: [PEPLINK-DEVICE, PEPLINK-WAN, PEPLINK-CELLULAR, PEPLINK-VPN-SPEEDFUSION]
+match:
+  sys_object_id: [1.3.6.1.4.1.23695]
+entities:
+  # deviceCpuLoad is left out: its description says hundredths of a percent but its range is 0-100.
+  - id: peplink-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar:
+      value: 1.3.6.1.4.1.23695.200.1.1.1.3.3.0 # deviceMemoryUsage, KB
+      total: 1.3.6.1.4.1.23695.200.1.1.1.3.2.0 # deviceTotalMemory, KB
+  - id: peplink-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    scale: 0.001 # reported in millidegrees
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.23695.200.1.1.1.4.4.1.0}
+  - id: peplink-psu
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.23695.200.1.1.1.4.1.1
+    name: "Power supply {index}"
+    value: 3
+    unit: W
+    state: 2
+    states:
+      "0": {text: Error, level: critical}
+      "1": {text: "On", level: ok}
+    attrs:
+      max_power: {col: 4}
+  - id: peplink-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.23695.200.1.1.1.4.2.1
+    name: "Fan {index}"
+    value: 3
+    unit: rpm
+    interval: 60
+    state: 2
+    states:
+      "0": {text: Error, level: critical}
+      "1": {text: "On", level: ok}
+  # Units with two power inputs list both; an input with nothing plugged in is normal.
+  - id: peplink-power-source
+    kind: status
+    table: 1.3.6.1.4.1.23695.200.1.1.1.4.3.1
+    name: "Power input {2|index}"
+    state: 3
+    states:
+      "0": {text: No cable, level: ok}
+      "1": {text: Connected, level: ok}
+  - id: peplink-wan
+    kind: status
+    table: 1.3.6.1.4.1.23695.2.1.2.1
+    name: "WAN {2|index}"
+    interval: 60
+    state: 3
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Disabled, level: ok}
+      "2": {text: Disconnected, level: critical}
+      "3": {text: Connected, level: ok}
+      "4": {text: Connecting, level: warning}
+      "5": {text: Activating, level: warning}
+      "6": {text: Health check failed, level: critical}
+      "7": {text: Disconnected manually, level: ok}
+      "8": {text: Standby, level: ok}
+    attrs:
+      health_check: {col: 4, format: map, map: {"0": Fail, "1": Success}}
+      cell_id: {col: 6}
+  - id: peplink-cellular
+    kind: wireless_link
+    subtype: cellular
+    table: 1.3.6.1.4.1.23695.200.1.12.1.1.1
+    name: "Cellular {index}"
+    value: 3 # cellularSignalRssi
+    unit: dBm
+    interval: 60
+    attrs:
+      wan_id: {col: 2}
+      snr_db: {col: 4}
+      sinr_db: {col: 5}
+      ecio_db: {col: 6}
+      rsrp_dbm: {col: 7}
+      rsrq_db: {col: 8}
+      network: {col: 9}
+      band: {col: 10}
+  - id: peplink-speedfusion
+    kind: vpn_tunnel
+    subtype: speedfusion
+    table: 1.3.6.1.4.1.23695.200.1.10.1.1.2.1
+    name: "{2} {8}"
+    interval: 60
+    state: 3
+    states:
+      "0": {text: Starting, level: warning}
+      "1": {text: Authenticating, level: warning}
+      "2": {text: Building tunnel, level: warning}
+      "3": {text: Exchanging routes, level: warning}
+      "4": {text: Connected, level: ok}
+    attrs:
+      remote: {col: 8}
+      encryption: {col: 4, format: map, map: {"0": "N/A", "1": "Off", "2": AES-256}}
+  # One row for each WAN link a SpeedFusion tunnel runs over.
+  - id: peplink-speedfusion-wan
+    kind: sla
+    table: 1.3.6.1.4.1.23695.200.1.10.1.1.3.1
+    name: "SpeedFusion {index} via {2}"
+    value: 6
+    unit: ms
+    interval: 60
+    attrs:
+      dropped_packets: {col: 5}
+      tx_bytes: {col: 3}
+      rx_bytes: {col: 4}

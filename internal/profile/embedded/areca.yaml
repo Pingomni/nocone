@@ -1,0 +1,92 @@
+# Written from Areca's published ARECA-SNMP-MIB. Not yet checked against real hardware.
+# Covers Areca RAID controllers with their own network port. The MIB gives RAID set, volume set
+# and disk states as free text without listing the values, so those are shown as reported,
+# without an alarm level. Temperature and voltage readings are left out because the MIB does
+# not state their units.
+id: areca
+name: Areca RAID controller
+vendor: Areca
+type: storage
+extends: generic
+provenance: [ARECA-SNMP-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.18928]
+entities:
+  - id: areca-controller
+    kind: inventory
+    name: Controller
+    interval: 3600
+    scalar:
+      model: 1.3.6.1.4.1.18928.1.2.1.2.0 # siModel
+      serial: 1.3.6.1.4.1.18928.1.2.1.3.0 # siSerial
+      firmware: 1.3.6.1.4.1.18928.1.2.1.4.0 # siFirmVer
+      vendor: 1.3.6.1.4.1.18928.1.2.1.1.0 # siVendor
+  - id: areca-raid-set
+    kind: status
+    subtype: raid
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.18928.1.2.4.1.1 # raidInfoTable
+    interval: 120
+    state: 4 # raidState
+    attrs:
+      disks: {col: 3}
+      total_mb: {col: 5}
+      free_mb: {col: 6}
+  - id: areca-volume-set
+    kind: status
+    subtype: volume
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.18928.1.2.5.1.1 # volInfoTable
+    interval: 120
+    state: 5 # volState
+    attrs:
+      raid_set: {col: 3}
+      raid_level: {col: 11}
+      capacity_mb: {col: 4}
+      progress_percent: {col: 6}
+  - id: areca-disk
+    kind: status
+    subtype: disk
+    name: "Slot {index}"
+    table: 1.3.6.1.4.1.18928.1.2.3.1.4.1 # hddEnclosure01InfoTable, the controller's own slots
+    interval: 300
+    state: 8 # hddEnclosure01State
+    attrs:
+      model: {col: 3}
+      serial: {col: 4}
+      firmware: {col: 5}
+      capacity_mb: {col: 6}
+  - id: areca-power
+    kind: status
+    subtype: power supply
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.18928.1.2.2.1.7.1 # hwControllerBoardPowerTable
+    interval: 60
+    state: 3
+    states: &power
+      "0": {text: Failed, level: critical}
+      "1": {text: OK, level: ok}
+  - id: areca-enclosure-power
+    kind: status
+    subtype: power supply
+    name: "Enclosure {2|index}"
+    table: 1.3.6.1.4.1.18928.1.2.2.2.7.1 # hwEnclosure01PowerTable
+    interval: 60
+    state: 3
+    states: *power
+  - id: areca-fan
+    kind: sensor
+    subtype: fanspeed
+    name: "{2|index}"
+    table: 1.3.6.1.4.1.18928.1.2.2.1.9.1 # hwControllerBoardFanTable
+    value: 3
+    unit: rpm
+    interval: 60
+  - id: areca-enclosure-fan
+    kind: sensor
+    subtype: fanspeed
+    name: "Enclosure {2|index}"
+    table: 1.3.6.1.4.1.18928.1.2.2.2.9.1 # hwEnclosure01FanTable
+    value: 3
+    unit: rpm
+    interval: 60

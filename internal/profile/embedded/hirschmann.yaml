@@ -1,0 +1,132 @@
+# Written from Hirschmann's published HiOS MIBs. Not yet checked against real hardware.
+# Covers switches on HiOS (the HM2 tree, 1.3.6.1.4.1.248.11). Older Classic firmware keeps its
+# objects elsewhere and only reports the standard MIBs here.
+id: hirschmann
+name: Hirschmann HiOS
+vendor: Hirschmann (Belden)
+type: network
+extends: generic
+provenance: [HM2-DIAGNOSTIC-MIB, HM2-DEVMGMT-MIB, HM2-PWRMGMT-MIB, HM2-FAN-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.248]
+entities:
+  - id: hirschmann-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.248.11.22.1.8.10.1.0} # hm2DiagCpuUtilization
+  # hm2DiagMemoryRamAllocated (.1.0) and hm2DiagMemoryRamFree (.2.0), both in kB, sit side by side
+  # in this group, so walking it as a one-row table gives used memory as a share of the whole.
+  - id: hirschmann-memory
+    kind: memory
+    table: 1.3.6.1.4.1.248.11.22.1.8.11
+    name: Memory
+    value: 1
+    percent_free: 2
+    unit: "%"
+    interval: 120
+  - id: hirschmann-temperature
+    kind: sensor
+    subtype: temperature
+    name: Temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.248.11.10.1.5.1.0} # hm2DevMgmtTemperature
+  # Further temperature sensors on models that have them (hm2DevMgmtTemperatureExtTable).
+  - id: hirschmann-temperature-ext
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.248.11.10.1.5.10.1
+    name: "{where} {2}"
+    value: 3
+    unit: "°C"
+    interval: 60
+    attrs:
+      where: {col: 1, format: map, map: {"1": Mainboard, "2": Module, "3": Switch, "4": CPU, "5": PHY, "10": Other}}
+  - id: hirschmann-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.248.11.11.1.1.1.1 # hm2PSTable
+    name: "Power supply {index}"
+    interval: 60
+    state: 2
+    states:
+      "1": {text: Present, level: ok}
+      "2": {text: Defective, level: critical}
+      "3": {text: Not installed, level: ok}
+      "4": {text: Unknown, level: warning}
+    exclude: {2: ["3"]}
+  - id: hirschmann-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.248.11.13.1.1.3.1 # hm2FanMgmtTable
+    name: "Fan {index}"
+    interval: 60
+    state: 2
+    states: &fan
+      "1": {text: Not available, level: ok}
+      "2": {text: OK, level: ok}
+      "3": {text: Failure, level: critical}
+    exclude: {2: ["1"]}
+  - id: hirschmann-fan-module
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.248.11.13.1.1.2.1 # hm2FanModuleMgmtTable
+    name: "Fan module {index}"
+    interval: 60
+    state: 2
+    states: *fan
+    exclude: {2: ["1"]}
+  # The device-status monitor: it goes to error when any condition it is set to watch (power
+  # supply, temperature, fan, link, ring redundancy and so on) is in fault.
+  - id: hirschmann-device-status
+    kind: status
+    table: 1.3.6.1.4.1.248.11.22.1.3.2.1.1 # hm2DevMonCommonTable
+    name: "Device status {index}"
+    interval: 60
+    state: 5
+    states:
+      "1": {text: No error, level: ok}
+      "2": {text: Error, level: critical}
+  # SFP diagnostics, indexed by ifIndex. The dBm columns are text and hold "-" when the module
+  # has no diagnostics.
+  - id: hirschmann-sfp-rx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.248.11.10.1.7.2.1 # hm2SfpDiagTable
+    name: "{port} Rx"
+    value: 6
+    unit: dBm
+    interval: 120
+    state: 7
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Warning, level: warning}
+      "3": {text: Alarm, level: critical}
+      "4": {text: Unsupported, level: ok}
+    exclude: {6: ["-", ""]}
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: hirschmann-sfp-tx
+    kind: sensor
+    subtype: optical
+    table: 1.3.6.1.4.1.248.11.10.1.7.2.1
+    name: "{port} Tx"
+    value: 5
+    unit: dBm
+    interval: 120
+    exclude: {5: ["-", ""]}
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: hirschmann-sfp-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.248.11.10.1.7.2.1
+    name: "{port} SFP"
+    value: 2
+    unit: "°C"
+    interval: 120
+    exclude: {2: ["-1000"]}
+    attrs:
+      port: {index: 1, port_name: true}

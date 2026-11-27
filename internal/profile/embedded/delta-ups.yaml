@@ -1,0 +1,201 @@
+# Written from Delta's published DeltaUPS-MIB. Not yet checked against real hardware.
+# Three-phase models report each line as its own object; this profile reads line 1 of input and
+# output and the load on all three lines.
+id: delta-ups
+name: Delta UPS
+vendor: Delta
+type: power
+extends: generic
+provenance: [DeltaUPS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.2254]
+entities:
+  - id: delta-battery
+    kind: power
+    name: Battery charge
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.7.8.0} # dupsBatteryCapacity
+  - id: delta-runtime
+    kind: sensor
+    subtype: runtime
+    name: Runtime left
+    unit: min
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.7.5.0} # dupsBatteryEstimatedTime
+  - id: delta-battery-voltage
+    kind: sensor
+    subtype: voltage
+    name: Battery
+    unit: V
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.7.6.0} # dupsBatteryVoltage
+  - id: delta-battery-temperature
+    kind: sensor
+    subtype: temperature
+    name: Battery
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.7.9.0} # dupsTemperature
+  - id: delta-env-temperature
+    kind: sensor
+    subtype: temperature
+    name: Environment
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.10.1.0} # dupsEnvTemperature
+  - id: delta-env-humidity
+    kind: sensor
+    subtype: humidity
+    name: Environment
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.10.2.0} # dupsEnvHumidity
+  - id: delta-input-voltage
+    kind: sensor
+    subtype: voltage
+    name: Input line 1
+    unit: V
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.4.3.0} # dupsInputVoltage1
+  - id: delta-input-current
+    kind: sensor
+    subtype: current
+    name: Input line 1
+    unit: A
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.4.4.0} # dupsInputCurrent1
+  - id: delta-input-frequency
+    kind: sensor
+    subtype: frequency
+    name: Input line 1
+    unit: Hz
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.4.2.0} # dupsInputFrequency1
+  - id: delta-output-voltage
+    kind: sensor
+    subtype: voltage
+    name: Output line 1
+    unit: V
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.5.4.0} # dupsOutputVoltage1
+  - id: delta-output-current
+    kind: sensor
+    subtype: current
+    name: Output line 1
+    unit: A
+    scale: 0.1
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.5.5.0} # dupsOutputCurrent1
+  - id: delta-output-frequency
+    kind: sensor
+    subtype: frequency
+    name: Output
+    unit: Hz
+    scale: 0.1
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.5.2.0} # dupsOutputFrequency
+  - id: delta-load-1
+    kind: power
+    name: Output load line 1
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.5.7.0} # dupsOutputLoad1
+  - id: delta-load-2
+    kind: power
+    name: Output load line 2
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.5.11.0} # dupsOutputLoad2
+  - id: delta-load-3
+    kind: power
+    name: Output load line 3
+    unit: "%"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.2254.2.4.5.15.0} # dupsOutputLoad3
+  - id: delta-output-source
+    kind: status
+    subtype: ups
+    name: Output source
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.2254.2.4.5.1.0 # dupsOutputSource
+      model: 1.3.6.1.4.1.2254.2.4.1.2.0 # dupsIdentModel
+      firmware: 1.3.6.1.4.1.2254.2.4.1.3.0 # dupsIdentUPSSoftwareVersion
+      agent_firmware: 1.3.6.1.4.1.2254.2.4.1.4.0 # dupsIdentAgentSoftwareVersion
+    states:
+      "0": {text: Normal, level: ok}
+      "1": {text: On battery, level: critical}
+      "2": {text: Bypass, level: warning}
+      "3": {text: Reducing, level: warning}
+      "4": {text: Boosting, level: warning}
+      "5": {text: Manual bypass, level: warning}
+      "6": {text: Other, level: warning}
+      "7": {text: No output, level: critical}
+      "8": {text: Eco mode, level: ok}
+  - id: delta-battery-status
+    kind: status
+    subtype: battery
+    name: Battery
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.2254.2.4.7.2.0} # dupsBatteryStatus
+    states:
+      "0": {text: OK, level: ok}
+      "1": {text: Low, level: critical}
+      "2": {text: Depleted, level: critical}
+  - id: delta-battery-replace
+    kind: status
+    subtype: battery
+    name: Battery condition
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.2254.2.4.7.1.0 # dupsBatteryCondition
+      last_replaced: 1.3.6.1.4.1.2254.2.4.7.10.0 # dupsLastReplaceDate
+      next_replacement: 1.3.6.1.4.1.2254.2.4.7.11.0 # dupsNextReplaceDate
+    states:
+      "0": {text: Good, level: ok}
+      "1": {text: Weak, level: warning}
+      "2": {text: Replace the battery, level: critical}
+  - id: delta-self-test
+    kind: status
+    subtype: self-test
+    name: Self-test
+    interval: 3600
+    scalar:
+      state: 1.3.6.1.4.1.2254.2.4.8.2.0 # dupsTestResultsSummary
+      detail: 1.3.6.1.4.1.2254.2.4.8.3.0 # dupsTestResultsDetail
+    states:
+      "0": {text: No test run, level: ok}
+      "1": {text: Passed, level: ok}
+      "2": {text: In progress, level: ok}
+      "3": {text: General test failed, level: critical}
+      "4": {text: Battery test failed, level: critical}
+      "5": {text: Deep battery test failed, level: critical}
+  - id: delta-alarm-overload
+    kind: status
+    subtype: ups
+    name: Output overload
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.2254.2.4.9.12.0} # dupsAlarmOutputOverload
+    states: &onoff
+      "0": {text: "No", level: ok}
+      "1": {text: "Yes", level: critical}
+  - id: delta-alarm-inverter
+    kind: status
+    subtype: ups
+    name: Inverter fault
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2254.2.4.9.14.0} # dupsAlarmInverterAbnormal
+    states: *onoff
+  - id: delta-alarm-temperature
+    kind: status
+    subtype: ups
+    name: Temperature out of range
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.2254.2.4.9.18.0} # dupsAlarmTemperature
+    states: *onoff

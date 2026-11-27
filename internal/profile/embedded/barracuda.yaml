@@ -1,0 +1,80 @@
+# Written from Barracuda's published PHION-MIB, used by the CloudGen Firewall (formerly NG
+# Firewall). Not yet checked against real hardware.
+id: barracuda
+name: Barracuda CloudGen Firewall
+vendor: Barracuda
+type: firewall
+extends: generic
+provenance: [PHION-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.10704]
+entities:
+  - id: barracuda-sessions
+    kind: sessions
+    table: 1.3.6.1.4.1.10704.1.10.1 # fwStats
+    name: Firewall sessions
+    value: 1 # firewallSessions
+    interval: 60
+    attrs:
+      packet_throughput: {col: 2}
+      data_throughput: {col: 3}
+  - id: barracuda-vpn-users
+    kind: sessions
+    subtype: vpn
+    name: VPN users
+    unit: users
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.10704.1.11.0} # vpnUsers
+  - id: barracuda-vpn-tunnel
+    kind: vpn_tunnel
+    table: 1.3.6.1.4.1.10704.1.6.1 # vpnTunnels
+    name: "{1|index}"
+    interval: 60
+    state: 2 # vpnState
+    states:
+      "-1": {text: Down, level: critical}
+      "0": {text: Disabled, level: ok}
+      "1": {text: Active, level: ok}
+  - id: barracuda-box-service
+    kind: status
+    subtype: service
+    table: 1.3.6.1.4.1.10704.1.0.1 # boxServices
+    name: "{1|index}"
+    interval: 120
+    state: 2 # boxServiceState
+    states: &service
+      "-1": {text: Unknown, level: warning}
+      "0": {text: Stopped, level: warning}
+      "1": {text: Started, level: ok}
+      "2": {text: Blocked, level: critical}
+      "4": {text: Removed, level: ok}
+  - id: barracuda-server-service
+    kind: status
+    subtype: service
+    table: 1.3.6.1.4.1.10704.1.1.1 # serverServices
+    name: "{1|index}"
+    interval: 120
+    state: 2 # serverServiceState
+    states: *service
+  # hwSensors lists every sensor together; column 2 gives its type. The MIB states no units, so
+  # readings are shown as reported.
+  - id: barracuda-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.10704.1.4.1 # hwSensors
+    name: "{1|index}"
+    value: 3
+    unit: "°C"
+    interval: 120
+    require:
+      2: ["2"]
+  - id: barracuda-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.10704.1.4.1
+    name: "{1|index}"
+    value: 3
+    unit: rpm
+    interval: 120
+    require:
+      2: ["1"]

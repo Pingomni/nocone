@@ -1,9 +1,134 @@
-# Identifies the family. No vendor tables yet, so collection comes from standard MIBs.
+# Written from Nokia's published TIMETRA-SYSTEM-MIB, TIMETRA-CHASSIS-MIB and TIMETRA-PORT-MIB.
+# Not yet checked against real hardware.
 id: nokia
 name: Nokia SR OS
 vendor: Nokia
 type: network
 extends: generic
-provenance: ["Nokia enterprise number; standard MIBs provide the data"]
+provenance: [TIMETRA-SYSTEM-MIB, TIMETRA-CHASSIS-MIB, TIMETRA-PORT-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.6527]
+entities:
+  - id: nokia-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.6527.3.1.2.1.1.1.0} # sgiCpuUsage
+  # The system scalars walked as one row (index 0): sgiKbMemoryUsed (column 9) against
+  # sgiKbMemoryAvailable (10). Pool memory allocated but not in use counts as used here, so this
+  # reads slightly above the true share.
+  - id: nokia-memory
+    kind: memory
+    table: 1.3.6.1.4.1.6527.3.1.2.1.1
+    name: Memory
+    value: 9
+    percent_free: 10
+    unit: "%"
+    interval: 60
+    exclude_index: {1: ["1", "2"]}
+  - id: nokia-over-temperature
+    kind: status
+    table: 1.3.6.1.4.1.6527.3.1.2.2.1.3.1
+    name: "Chassis {3|index} temperature"
+    interval: 120
+    state: 24
+    states:
+      "1": {text: Normal, level: ok}
+      "2": {text: Over temperature, level: critical}
+  # tmnxHwTable: every component; chassis, power, fans, cards, MDAs, flash and fabric are kept
+  - id: nokia-hardware
+    kind: status
+    table: 1.3.6.1.4.1.6527.3.1.2.2.1.8.1
+    name: "{8|index}"
+    interval: 120
+    state: 16
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: In service, level: ok}
+      "3": {text: Out of service, level: warning}
+      "4": {text: Diagnosing, level: warning}
+      "5": {text: Failed, level: critical}
+      "6": {text: Booting, level: warning}
+      "8": {text: Provisioned, level: warning}
+      "10": {text: Upgrading, level: warning}
+      "11": {text: Downgrading, level: warning}
+      "12": {text: In-service upgrade, level: warning}
+      "13": {text: In-service downgrade, level: warning}
+      "14": {text: Reset pending, level: warning}
+      "15": {text: Soft reset, level: warning}
+      "16": {text: Pre-extension, level: warning}
+      "17": {text: Downloading, level: warning}
+      "18": {text: Power save, level: ok}
+    require: {7: ["3", "5", "6", "8", "9", "10", "11", "12", "20", "21", "24"]}
+    exclude: {16: ["7", "9"]}
+    attrs:
+      class:
+        col: 7
+        format: map
+        map: {"3": chassis, "5": power supply, "6": fan, "8": IO module, "9": CPM, "10": fabric, "11": MDA, "12": flash disk, "20": PCM, "21": power shelf, "24": XIOM}
+      alarm: {col: 24, format: map, map: {"0": unknown, "1": active, "2": cleared}}
+      serial: {col: 5}
+      failure: {col: 30}
+  - id: nokia-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6527.3.1.2.2.1.8.1
+    name: "{8|index}"
+    value: 18
+    unit: "°C"
+    interval: 120
+    require: {17: ["1"]}
+    exclude: {18: ["-128"]}
+    attrs:
+      threshold: {col: 19}
+  # tmnxPhysChassisFanTable
+  - id: nokia-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.6527.3.1.2.2.1.24.1.1
+    name: "Fan tray {index}"
+    interval: 120
+    state: 2
+    states: &device
+      "1": {text: Unknown, level: warning}
+      "3": {text: OK, level: ok}
+      "4": {text: Failed, level: critical}
+      "5": {text: Out of service, level: warning}
+      "6": {text: Not provisioned, level: warning}
+      "8": {text: Formatting, level: warning}
+      "9": {text: Secure erase, level: warning}
+    exclude: {2: ["2", "7"]}
+    attrs:
+      speed_percent: {col: 5}
+  # tmnxPhysChassisPowerSupplyTable: input feed and output of each supply
+  - id: nokia-psu-input
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.6527.3.1.2.2.1.24.2.1
+    name: "Power supply {index} input"
+    interval: 120
+    state: 9
+    states: *device
+    exclude: {9: ["2", "7"]}
+  - id: nokia-psu-output
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.6527.3.1.2.2.1.24.2.1
+    name: "Power supply {index} output"
+    interval: 120
+    state: 10
+    states: *device
+    exclude: {10: ["2", "7"]}
+  # tmnxDigitalDiagMonitorTable: transceiver temperature in 1/256 °C (internally calibrated)
+  - id: nokia-optical-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.6527.3.1.2.2.4.31.1
+    name: "{port} transceiver"
+    value: 1
+    scale: 0.00390625
+    unit: "°C"
+    interval: 300
+    attrs:
+      port: {index: 2, port_name: true}

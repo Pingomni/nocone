@@ -1,0 +1,110 @@
+# Written from Qtech's published QTECH-SYSTEM-MIB, QTECH-PROCESS-MIB, QTECH-MEMORY-MIB and
+# QTECH-FIBER-MIB. Not yet checked against real hardware.
+id: qtech
+name: Qtech switch
+vendor: Qtech
+type: network
+extends: generic
+provenance: [QTECH-SYSTEM-MIB, QTECH-PROCESS-MIB, QTECH-MEMORY-MIB, QTECH-FIBER-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.27514]
+entities:
+  - id: qtech-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    scalar: {value: 1.3.6.1.4.1.27514.1.1.10.2.36.1.1.3.0} # CPUUtilization5Min
+  - id: qtech-node-cpu
+    kind: processor
+    table: 1.3.6.1.4.1.27514.1.1.10.2.36.1.2.1
+    name: "{2|index}"
+    value: 5
+    unit: "%"
+  - id: qtech-memory
+    kind: memory
+    table: 1.3.6.1.4.1.27514.1.1.10.2.35.1.1.1
+    name: "{2|index}"
+    value: 3
+    unit: "%"
+  - id: qtech-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.27514.1.1.10.2.1.1.23.1
+    name: "{2|index}"
+    value: 3
+    unit: "°C"
+    interval: 60
+    exclude: {3: ["0"]} # 0 means the reading isn't supported
+  - id: qtech-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.27514.1.1.10.2.1.1.21.1
+    name: "{3|index}"
+    interval: 60
+    state: 2
+    states: &normal
+      "1": {text: Not present, level: ok}
+      "2": {text: Present without power, level: critical}
+      "3": {text: Ready, level: ok}
+      "4": {text: Normal, level: ok}
+      "5": {text: Abnormal, level: critical}
+      "6": {text: Unknown, level: warning}
+  - id: qtech-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.27514.1.1.10.2.1.1.18.1
+    name: "{3|index}"
+    interval: 60
+    state: 2
+    states: *normal
+  # Transceivers: only ports whose module supports diagnostics (column 15 true).
+  - id: qtech-optics-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.27514.1.1.10.2.105.1.1.1
+    name: "{port}"
+    value: 17
+    unit: "°C"
+    require: {15: ["1"]}
+    state: 18
+    states: &ddm
+      "1": {text: Unknown, level: ok}
+      "2": {text: OK, level: ok}
+      "3": {text: Warning, level: warning}
+      "4": {text: Alarm, level: critical}
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: qtech-optics-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.27514.1.1.10.2.105.1.1.1
+    name: "{port}"
+    value: 19
+    scale: 0.001 # millivolts
+    unit: V
+    require: {15: ["1"]}
+    state: 20
+    states: *ddm
+    attrs:
+      port: {index: 1, port_name: true}
+  # Optical power comes as separate whole and fraction columns, so only its alarm state is kept.
+  - id: qtech-optics-rx
+    kind: status
+    subtype: optical
+    table: 1.3.6.1.4.1.27514.1.1.10.2.105.1.1.1
+    name: "{port} Rx power"
+    require: {15: ["1"]}
+    state: 34
+    states: *ddm
+    attrs:
+      port: {index: 1, port_name: true}
+  - id: qtech-optics-tx
+    kind: status
+    subtype: optical
+    table: 1.3.6.1.4.1.27514.1.1.10.2.105.1.1.1
+    name: "{port} Tx power"
+    require: {15: ["1"]}
+    state: 53
+    states: *ddm
+    attrs:
+      port: {index: 1, port_name: true}

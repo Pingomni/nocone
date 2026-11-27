@@ -194,6 +194,13 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	value, ok := res[s.Scalar["value"]]
 	state, hasState := res[s.Scalar["state"]]
+	if freeOID, hasFree := s.Scalar["free"]; hasFree && !ok {
+		// Only total and free are reported, as memory often is: what's used is the difference.
+		total, free := res[s.Scalar["total"]], res[freeOID]
+		if total.Exists() && free.Exists() && numeric(total) > 0 {
+			value, ok = snmp.Var{Type: gosnmp.OpaqueDouble, Value: numeric(total) - numeric(free)}, true
+		}
+	}
 	if (!ok || !value.Exists()) && (!hasState || !state.Exists()) {
 		return nil, nil
 	}
@@ -203,6 +210,12 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	if ok && value.Exists() {
 		v := numeric(value)*orOne(s.Scale) + s.Offset
+		if s.ToDBm {
+			if v <= 0 {
+				return []Entity{e}, nil
+			}
+			v = 10 * math.Log10(v)
+		}
 		e.Value = &v
 		e.Counter = s.Rate
 		if oid, hasTotal := s.Scalar["total"]; hasTotal {
@@ -219,7 +232,7 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	// Any other key is kept as an attribute, such as the date a battery was last replaced.
 	for key, oid := range s.Scalar {
-		if key == "value" || key == "state" || key == "total" {
+		if key == "value" || key == "state" || key == "total" || key == "free" {
 			continue
 		}
 		if v, ok := res[oid]; ok && v.Exists() {
@@ -326,6 +339,11 @@ func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNa
 					n = n / total * 100
 					e.Value = &n
 				}
+			} else if s.ToDBm {
+				if n > 0 { // no light has no dBm figure
+					n = 10 * math.Log10(n)
+					e.Value = &n
+				}
 			} else {
 				e.Value = &n
 				e.Counter = s.Rate
@@ -401,6 +419,10 @@ func numeric(v snmp.Var) float64 {
 		}
 		return n
 	case int:
+		return float64(val)
+	case float64:
+		return val
+	case float32:
 		return float64(val)
 	}
 	return float64(v.Uint64())

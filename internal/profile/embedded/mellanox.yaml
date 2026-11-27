@@ -1,0 +1,48 @@
+# Written from Mellanox's published MELLANOX-ENTITY-STATE-MIB and MELLANOX-MIB. Not yet checked
+# against real hardware. Onyx and MLNX-OS switches report temperatures, fans, power, CPU and
+# memory through the standard MIBs the generic profile reads; this adds the state of each module.
+id: mellanox
+name: Mellanox (NVIDIA) Onyx switch
+vendor: Mellanox (NVIDIA)
+type: network
+extends: generic
+provenance: [MELLANOX-ENTITY-STATE-MIB, MELLANOX-MIB, MELLANOX-PRODUCTS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.33049]
+entities:
+  # State of every module (power supplies, fan trays, line and management boards), indexed by
+  # entPhysicalIndex, so the name comes from the ENTITY-MIB.
+  - id: mellanox-module-state
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.33049.7.1.1.1.1 # mellanoxEntStateTable
+    name: "{107|index}"
+    interval: 60
+    state: 1
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Disabled, level: ok}
+      "3": {text: Reset, level: warning}
+      "4": {text: Missing, level: warning}
+      "5": {text: Critical fault, level: critical}
+      "6": {text: Non-critical fault, level: warning}
+      "7": {text: Unknown, level: warning}
+    join:
+      - {table: 1.3.6.1.2.1.47.1.1.1.1, from: 100}
+    attrs:
+      detail: {col: 3}
+  # InfiniBand channel adapters, on systems that carry them.
+  - id: mellanox-ib-adapter
+    kind: status
+    subtype: module
+    table: 1.3.6.1.4.1.33049.2.5.1.2.1 # mlxIBCAInfoTable
+    name: "{2|index}"
+    interval: 120
+    state: 16
+    states:
+      "1": {text: Healthy, level: ok}
+      "0": {text: Unhealthy, level: critical}
+    attrs:
+      model: {col: 9}
+      serial: {col: 10}
+      firmware: {col: 14}

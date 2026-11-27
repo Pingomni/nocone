@@ -1,0 +1,217 @@
+# Written from HW group's published POSEIDON-MIB, DAMOCLES-MIB, STE-MIB and STE2-MIB. Not yet checked
+# against real hardware. Each product has its own subtree; sensor values are tenths, and each row's
+# unit (sensUnit) picks Celsius, Fahrenheit or humidity. The STE and STE2 MIBs number their units and
+# sensor states differently from Poseidon and Damocles, so each product has its own entities.
+id: hwgroup
+name: HW group sensor monitor
+vendor: HW group
+type: power
+extends: generic
+provenance: [POSEIDON-MIB, DAMOCLES-MIB, STE-MIB, STE2-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.21796]
+entities:
+  # ---- Poseidon (POSEIDON-MIB) ----
+  - id: poseidon-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.3.3.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 6 # sensValue, tenths
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 4 # sensState
+    states: &hwgA
+      "0": {text: Invalid, level: warning}
+      "1": {text: Normal, level: ok}
+      "2": {text: Out of range, level: warning}
+      "3": {text: Alarm, level: critical}
+    require: {9: ["0"]} # sensUnit
+  - id: poseidon-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.3.3.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 6 # sensValue, tenths
+    scale: 0.0555555556 # tenths of °F to °C
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4 # sensState
+    states: *hwgA
+    require: {9: ["1"]} # sensUnit
+  - id: poseidon-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21796.3.3.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 6 # sensValue, tenths
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 4 # sensState
+    states: *hwgA
+    require: {9: ["3"]} # sensUnit
+  - id: poseidon-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.21796.3.3.1.1 # inpEntry
+    name: "{3|index}" # inpName
+    interval: 60
+    state: 5 # inpAlarmState
+    states: &hwgI
+      "0": {text: Normal, level: ok}
+      "1": {text: Alarm, level: critical}
+    attrs:
+      input: {col: 2, format: map, map: {"0": "Off", "1": "On"}} # inpValue
+  # ---- Damocles (DAMOCLES-MIB) ----
+  - id: damocles-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.3.4.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 6 # sensValue, tenths
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 4 # sensState
+    states: *hwgA
+    require: {9: ["0"]} # sensUnit
+  - id: damocles-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.3.4.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 6 # sensValue, tenths
+    scale: 0.0555555556 # tenths of °F to °C
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 4 # sensState
+    states: *hwgA
+    require: {9: ["1"]} # sensUnit
+  - id: damocles-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21796.3.4.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 6 # sensValue, tenths
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 4 # sensState
+    states: *hwgA
+    require: {9: ["3"]} # sensUnit
+  - id: damocles-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.21796.3.4.1.1 # inpEntry
+    name: "{3|index}" # inpName
+    interval: 60
+    state: 5 # inpAlarmState
+    states: *hwgI
+    attrs:
+      input: {col: 2, format: map, map: {"0": "Off", "1": "On"}} # inpValue
+  # ---- STE (STE-MIB) ----
+  - id: ste-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.4.1.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 5 # sensValue, tenths
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 3 # sensState
+    states: &hwgB
+      "0": {text: Invalid, level: warning}
+      "1": {text: Normal, level: ok}
+      "2": {text: Below range, level: warning}
+      "3": {text: Above range, level: warning}
+      "4": {text: Low alarm, level: critical}
+      "5": {text: High alarm, level: critical}
+    require: {7: ["1"]} # sensUnit
+  - id: ste-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.4.1.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 5 # sensValue, tenths
+    scale: 0.0555555556 # tenths of °F to °C
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 3 # sensState
+    states: *hwgB
+    require: {7: ["2"]} # sensUnit
+  - id: ste-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21796.4.1.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 5 # sensValue, tenths
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 3 # sensState
+    states: *hwgB
+    require: {7: ["4"]} # sensUnit
+  - id: ste-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.21796.4.1.1.1 # inpEntry
+    name: "{3|index}" # inpName
+    interval: 60
+    state: 4 # inpAlarmState
+    states: *hwgI
+    attrs:
+      input: {col: 2, format: map, map: {"0": "Off", "1": "On"}} # inpValue
+  # ---- STE2 (STE2-MIB) ----
+  - id: ste2-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.4.9.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 5 # sensValue, tenths
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 3 # sensState
+    states: *hwgB
+    require: {7: ["1"]} # sensUnit
+  - id: ste2-temperature-f
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.21796.4.9.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 5 # sensValue, tenths
+    scale: 0.0555555556 # tenths of °F to °C
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    state: 3 # sensState
+    states: *hwgB
+    require: {7: ["2"]} # sensUnit
+  - id: ste2-humidity
+    kind: sensor
+    subtype: humidity
+    table: 1.3.6.1.4.1.21796.4.9.3.1 # sensEntry
+    name: "{2|index}" # sensName
+    value: 5 # sensValue, tenths
+    scale: 0.1
+    unit: "%"
+    interval: 120
+    state: 3 # sensState
+    states: *hwgB
+    require: {7: ["4"]} # sensUnit
+  - id: ste2-input
+    kind: status
+    subtype: contact
+    table: 1.3.6.1.4.1.21796.4.9.1.1 # inpEntry
+    name: "{3|index}" # inpName
+    interval: 60
+    state: 4 # inpAlarmState
+    states: *hwgI
+    attrs:
+      input: {col: 2, format: map, map: {"0": "Off", "1": "On"}} # inpValue

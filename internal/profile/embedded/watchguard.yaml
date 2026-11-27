@@ -1,0 +1,119 @@
+# Written from WatchGuard's published WATCHGUARD-SYSTEM-STATISTICS-MIB, WATCHGUARD-HA-MIB and
+# WATCHGUARD-IPSEC-TUNNEL-MIB. Not yet checked against real hardware.
+id: watchguard
+name: WatchGuard Firebox
+vendor: WatchGuard
+type: firewall
+extends: generic
+provenance: [WATCHGUARD-SYSTEM-STATISTICS-MIB, WATCHGUARD-HA-MIB, WATCHGUARD-IPSEC-TUNNEL-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.3097]
+entities:
+  - id: watchguard-cpu
+    kind: processor
+    name: CPU (1 minute)
+    unit: "%"
+    interval: 60
+    scale: 0.01 # hundredths of a percent
+    scalar: {value: 1.3.6.1.4.1.3097.6.3.77.0} # wgSystemCpuUtil1
+  - id: watchguard-cpu-5min
+    kind: processor
+    name: CPU (5 minutes)
+    unit: "%"
+    interval: 300
+    scale: 0.01
+    scalar: {value: 1.3.6.1.4.1.3097.6.3.78.0} # wgSystemCpuUtil5
+  - id: watchguard-connections
+    kind: sessions
+    name: Active connections
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.3097.6.3.80.0} # wgSystemCurrActiveConns
+  - id: watchguard-ha-status
+    kind: status
+    subtype: ha
+    name: FireCluster member
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.3097.6.6.1.1.0} # wgHAStatus
+    states:
+      "0": {text: Disabled, level: ok}
+      "1": {text: Initialising, level: warning}
+      "2": {text: Active (primary), level: ok}
+      "3": {text: Active (secondary), level: ok}
+      "4": {text: Active-active (primary), level: ok}
+      "5": {text: Active-active (secondary), level: ok}
+      "6": {text: Takeover (primary), level: warning}
+      "7": {text: Takeover (secondary), level: warning}
+      "8": {text: Standby, level: ok}
+      "9": {text: Admin, level: ok}
+      "10": {text: Failed, level: critical}
+      "11": {text: Unavailable, level: warning}
+  - id: watchguard-ha-peer
+    kind: status
+    subtype: ha
+    name: FireCluster peer
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.3097.6.6.1.2.0 # wgHAPeerStatus
+      serial: 1.3.6.1.4.1.3097.6.6.2.1.0 # wgHAPeerSerialNumber
+    states:
+      "0": {text: Unavailable, level: warning}
+      "1": {text: Active, level: ok}
+      "2": {text: Standby, level: ok}
+      "3": {text: Admin, level: ok}
+      "4": {text: Failed, level: critical}
+  - id: watchguard-ha-error
+    kind: status
+    subtype: ha
+    name: FireCluster error
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.3097.6.6.1.4.0} # wgHAError
+    states:
+      "0": {text: No error, level: ok}
+      "1": {text: Mismatched cluster ID, level: critical}
+      "2": {text: Mismatched software, level: critical}
+      "3": {text: Mismatched database, level: warning}
+      "4": {text: Mismatched hardware, level: critical}
+      "5": {text: Forced fail, level: warning}
+      "6": {text: Invalid role, level: critical}
+      "7": {text: Link down, level: critical}
+      "8": {text: Lost heartbeat, level: critical}
+      "9": {text: Management interface not responding, level: warning}
+      "10": {text: Admin command failed, level: warning}
+      "11": {text: Cluster error detected, level: critical}
+      "12": {text: Unavailable, level: ok}
+      "13": {text: Hot sync failed, level: warning}
+      "14": {text: Configuration sync failed, level: warning}
+  - id: watchguard-ha-peer-link
+    kind: status
+    subtype: ha link
+    table: 1.3.6.1.4.1.3097.6.6.2.3.2.1 # wgHAPeerIfTable
+    name: "Peer link {peer_address|index}"
+    interval: 60
+    state: 9 # wgHAPeerIfLinkStatus
+    states:
+      "0": {text: Down, level: critical}
+      "1": {text: Up, level: ok}
+      "2": {text: Other, level: ok}
+    attrs:
+      peer_address: {col: 4, format: ip}
+  - id: watchguard-ipsec-count
+    kind: sessions
+    subtype: vpn
+    name: IPsec tunnels
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.3097.6.5.1.1.0} # wgIpsecTunnelNum
+  # One row per IPsec tunnel that is up.
+  - id: watchguard-ipsec-tunnel
+    kind: vpn_tunnel
+    subtype: ipsec
+    table: 1.3.6.1.4.1.3097.6.5.1.2.1 # wgIpsecTunnelTable
+    name: "{peer} {remote_net}"
+    interval: 120
+    attrs:
+      peer: {col: 3, format: ip}
+      local: {col: 2, format: ip}
+      remote_net: {col: 20, format: ip}
+      local_net: {col: 24, format: ip}
+      rekeys: {col: 27}
+      in_kbytes: {col: 28}
+      out_kbytes: {col: 29}

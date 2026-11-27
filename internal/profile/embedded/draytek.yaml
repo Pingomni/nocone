@@ -1,0 +1,29 @@
+# Written from DrayTek's published DRAYTEK-MIB. Not yet checked against real hardware.
+# temperValue, humiValue and memoryUsage are left out: the MIB gives them as text or without a unit.
+id: draytek
+name: DrayTek Vigor
+vendor: DrayTek
+type: network
+extends: generic
+provenance: [DRAYTEK-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.7367]
+entities:
+  - id: draytek-vpn-tunnels
+    kind: sessions
+    name: Connected VPN tunnels
+    unit: tunnels
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.7367.2.1.1.0} # connectedTunnels
+  - id: draytek-lan-to-lan-tunnels
+    kind: sessions
+    name: LAN-to-LAN VPN tunnels
+    unit: tunnels
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.7367.2.2.1.0} # connectedL2LTunnels
+  - id: draytek-dial-in-tunnels
+    kind: sessions
+    name: Remote dial-in VPN tunnels
+    unit: tunnels
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.7367.2.3.1.0} # connectedRDinTunnels

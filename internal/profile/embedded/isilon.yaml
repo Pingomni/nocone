@@ -1,0 +1,86 @@
+# Written from Dell EMC's published ISILON-MIB. Not yet checked against real hardware.
+# Covers Isilon / PowerScale OneFS: each node answers for the cluster and for itself.
+id: isilon
+name: Dell PowerScale (Isilon)
+vendor: Dell
+type: storage
+extends: generic
+provenance: [ISILON-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.12124]
+entities:
+  - id: isilon-cluster-health
+    kind: status
+    name: Cluster health
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.12124.1.1.2.0 # clusterHealth
+      cluster: 1.3.6.1.4.1.12124.1.1.1.0 # clusterName
+      nodes: 1.3.6.1.4.1.12124.1.1.4.0 # nodeCount
+      online_nodes: 1.3.6.1.4.1.12124.1.1.6.0 # onlineNodes
+      offline_nodes: 1.3.6.1.4.1.12124.1.1.7.0 # offlineNodes
+    states: &health
+      "0": {text: OK, level: ok}
+      "1": {text: Needs attention, level: warning}
+      "2": {text: Down, level: critical}
+      "3": {text: Invalid, level: warning}
+  - id: isilon-node-health
+    kind: status
+    name: Node health
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.12124.2.1.2.0 # nodeHealth
+      node: 1.3.6.1.4.1.12124.2.1.1.0 # nodeName
+    states: *health
+  - id: isilon-node-read-only
+    kind: status
+    name: Node read-only
+    interval: 300
+    scalar: {state: 1.3.6.1.4.1.12124.2.1.4.0} # readOnly
+    states:
+      "0": {text: Writable, level: ok}
+      "1": {text: Read-only, level: warning}
+  - id: isilon-ifs
+    kind: storage
+    name: /ifs
+    unit: "%"
+    interval: 300
+    scalar:
+      value: 1.3.6.1.4.1.12124.1.3.2.0 # ifsUsedBytes
+      total: 1.3.6.1.4.1.12124.1.3.1.0 # ifsTotalBytes
+      available_bytes: 1.3.6.1.4.1.12124.1.3.3.0 # ifsAvailableBytes
+  - id: isilon-temperature
+    kind: sensor
+    subtype: temperature
+    name: "{3|2|index}"
+    table: 1.3.6.1.4.1.12124.2.54.1 # tempSensorTable
+    value: 4
+    unit: "°C"
+    interval: 60
+  - id: isilon-fan
+    kind: sensor
+    subtype: fanspeed
+    name: "{3|2|index}"
+    table: 1.3.6.1.4.1.12124.2.53.1 # fanTable
+    value: 4
+    unit: rpm
+    interval: 60
+  - id: isilon-disk
+    kind: status
+    subtype: disk
+    name: "Bay {1|index}"
+    table: 1.3.6.1.4.1.12124.2.52.1 # diskTable
+    interval: 300
+    state: 5 # diskStatus, text
+    states:
+      "HEALTHY": {text: Healthy, level: ok}
+      "L3": {text: L3 cache, level: ok}
+      "DEAD": {text: Dead, level: critical}
+      "SMARTFAIL": {text: Smartfailed, level: critical}
+    attrs:
+      device: {col: 4}
+      model: {col: 6}
+      serial: {col: 7}
+      firmware: {col: 8}
+      size_bytes: {col: 9}
+      chassis: {col: 3}

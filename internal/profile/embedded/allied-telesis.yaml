@@ -1,0 +1,104 @@
+# Written from Allied Telesis' published AT-SYSINFO-MIB, AT-ENVMONv2-MIB, AT-VCSTACK-MIB and
+# AT-PLUGGABLE-DIAGNOSTICS-MIB. Not yet checked against real hardware.
+# Covers AlliedWare Plus switches and routers. Environment tables are indexed by stack member,
+# board and sensor.
+id: allied-telesis
+name: Allied Telesis AlliedWare Plus
+vendor: Allied Telesis
+type: network
+extends: generic
+provenance: [AT-SYSINFO-MIB, AT-ENVMONv2-MIB, AT-VCSTACK-MIB, AT-PLUGGABLE-DIAGNOSTICS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.207]
+entities:
+  - id: alliedware-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.207.8.4.4.3.3.3.0} # cpuUtilisationAvgLastMinute
+  # atEnvMonv2TemperatureTable: tenths of a degree
+  - id: alliedware-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.207.8.4.4.3.12.3.1
+    name: "{4|index}"
+    value: 5
+    scale: 0.1
+    unit: "°C"
+    interval: 120
+    state: 7
+    states: &range
+      "1": {text: Out of range, level: critical}
+      "2": {text: In range, level: ok}
+    attrs:
+      member: {col: 1}
+      threshold: {col: 6}
+  - id: alliedware-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.207.8.4.4.3.12.1.1
+    name: "{4|index}"
+    value: 5
+    unit: rpm
+    interval: 120
+    state: 7
+    states:
+      "1": {text: Failed, level: critical}
+      "2": {text: Good, level: ok}
+    attrs:
+      member: {col: 1}
+      lower_threshold: {col: 6}
+  # atEnvMonv2VoltageTable: millivolts
+  - id: alliedware-voltage
+    kind: sensor
+    subtype: voltage
+    table: 1.3.6.1.4.1.207.8.4.4.3.12.2.1
+    name: "{4|index}"
+    value: 5
+    scale: 0.001
+    unit: V
+    interval: 300
+    state: 8
+    states: *range
+    attrs:
+      member: {col: 1}
+  # atEnvMonv2PsbSensorTable: power supply bay sensors (fan, temperature, voltage, presence)
+  - id: alliedware-psu
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.207.8.4.4.3.12.4.2.1
+    name: "{5|index}"
+    interval: 120
+    state: 6
+    states:
+      "1": {text: Failed, level: critical}
+      "2": {text: Good, level: ok}
+      "3": {text: No input power, level: critical}
+    exclude: {6: ["4"]}
+    attrs:
+      member: {col: 1}
+  - id: alliedware-stack
+    kind: status
+    name: Stack
+    interval: 120
+    scalar: {state: 1.3.6.1.4.1.207.8.4.4.3.13.1.0} # vcstackStatus
+    states:
+      "1": {text: Normal, level: ok}
+      "2": {text: Failover, level: warning}
+      "3": {text: Standalone, level: ok}
+      "4": {text: Ring broken, level: warning}
+      "5": {text: Stacking disabled, level: ok}
+      "6": {text: Stack ports not all up, level: warning}
+  # atPluggableDiagTempTable, indexed by ifIndex and channel: thousandths of a degree
+  - id: alliedware-optical-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.207.8.4.4.3.28.1.1.1
+    name: "{port} transceiver"
+    value: 3
+    scale: 0.001
+    unit: "°C"
+    interval: 300
+    attrs:
+      port: {index: 1, port_name: true}

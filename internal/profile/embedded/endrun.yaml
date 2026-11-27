@@ -1,0 +1,131 @@
+# Written from EndRun Technologies' published SONOMA-MIB (Sonoma GPS, 13827.12) and
+# TEMPUSLXUNISON-MIB (Tempus LX GPS, 13827.6). Not yet checked against real hardware. Each model
+# answers only its own sub-tree, so the other model's entities find nothing. These servers run
+# Linux and may report Net-SNMP's ID; the probe recognises a Sonoma GPS by its NTP version string.
+id: endrun
+name: EndRun time server
+vendor: EndRun Technologies
+type: server
+extends: linux
+provenance: [SONOMA-MIB, TEMPUSLXUNISON-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.13827]
+  probe: 1.3.6.1.4.1.13827.12.1.16.0 # Sonoma gntpVersion
+entities:
+  # Sonoma GPS
+  - id: endrun-sonoma-stratum
+    kind: status
+    name: NTP stratum
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.13827.12.1.15.0 # gntpStratum
+      sync_source: 1.3.6.1.4.1.13827.12.1.13.0 # gntpSyncSource
+      time_mode: 1.3.6.1.4.1.13827.12.1.19.0 # gntpTimeMode
+    states: &stratum
+      "1": {text: Stratum 1, level: ok}
+      "2": {text: Stratum 2, level: warning}
+      "16": {text: Unsynchronised, level: critical}
+  - id: endrun-sonoma-ntp-tfom
+    kind: status
+    name: NTP time figure of merit
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.13827.12.1.11.0} # gntpTimeFigureOfMerit
+    states: &tfom
+      "3": {text: Under 100 ns, level: ok}
+      "4": {text: Under 1 µs, level: ok}
+      "5": {text: Under 10 µs, level: ok}
+      "6": {text: Under 100 µs, level: ok}
+      "7": {text: Under 1 ms, level: warning}
+      "8": {text: Under 10 ms, level: warning}
+      "9": {text: Over 10 ms, level: critical}
+  - id: endrun-sonoma-gps-tfom
+    kind: status
+    name: GPS time figure of merit
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.13827.12.2.3.0 # gpsTimeFigureOfMerit
+      lock: 1.3.6.1.4.1.13827.12.2.4.0 # gpsSigProcState: WRM, ACQ, LKG or LKD
+      carrier_to_noise_db: 1.3.6.1.4.1.13827.12.2.6.0 # gpsAvgCarrierToNoiseRatiodB
+    states: *tfom
+  - id: endrun-sonoma-gps-lock
+    kind: status
+    name: GPS lock
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.13827.12.2.4.0} # gpsSigProcState
+    states:
+      "LKD": {text: Locked, level: ok}
+      "LKG": {text: Locking, level: warning}
+      "ACQ": {text: Acquiring, level: critical}
+      "WRM": {text: Oscillator warming up, level: warning}
+  - id: endrun-sonoma-satellites
+    kind: sessions
+    name: GPS satellites tracked
+    unit: satellites
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.13827.12.2.5.0} # gpsNumTrackSats
+  - id: endrun-sonoma-offset
+    kind: sla
+    name: NTP offset to GPS
+    unit: ms
+    scale: 1000
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.13827.12.1.14.0} # gntpOffsetToGPSReference, text in seconds
+  - id: endrun-sonoma-cpu
+    kind: processor
+    name: CPU load
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.13827.12.1.29.0} # gntpCPULoadAveragePerCent
+  - id: endrun-sonoma-cpu-temperature
+    kind: sensor
+    subtype: temperature
+    name: CPU temperature
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.13827.12.1.27.0} # gntpCPUDieTemperature, text
+  - id: endrun-sonoma-chassis-temperature
+    kind: sensor
+    subtype: temperature
+    name: Chassis temperature
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.13827.12.2.43.0} # gpsInternalTemperature, OCXO or rubidium only
+  # Tempus LX GPS
+  - id: endrun-tempuslx-stratum
+    kind: status
+    name: NTP stratum
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.13827.6.0.10.0 # gntpStratum
+      sync_source: 1.3.6.1.4.1.13827.6.0.8.0 # gntpSyncSource
+    states: *stratum
+  - id: endrun-tempuslx-gps-tfom
+    kind: status
+    name: GPS time figure of merit
+    interval: 60
+    scalar:
+      state: 1.3.6.1.4.1.13827.6.1.2.0 # gpsTimeFigureOfMerit
+      carrier_to_noise_db: 1.3.6.1.4.1.13827.6.1.6.0 # gpsAvgCarrierToNoiseRatiodB
+    states: *tfom
+  - id: endrun-tempuslx-gps-lock
+    kind: status
+    name: GPS lock
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.13827.6.1.3.0} # gpsSigProcState
+    states:
+      "0": {text: Acquiring, level: critical}
+      "1": {text: Locking, level: warning}
+      "2": {text: Locked, level: ok}
+  - id: endrun-tempuslx-satellites
+    kind: sessions
+    name: GPS satellites tracked
+    unit: satellites
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.13827.6.1.4.0} # gpsNumTrackSats
+  - id: endrun-tempuslx-offset
+    kind: sla
+    name: NTP offset to GPS
+    unit: ms
+    scale: 1000
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.13827.6.0.9.0} # gntpOffsetToGPSReference, text in seconds

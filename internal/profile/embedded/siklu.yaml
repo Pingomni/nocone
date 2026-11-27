@@ -1,0 +1,83 @@
+# Written from Siklu's published RADIO-BRIDGE-MIB. Not yet checked against real hardware.
+# The MIB gives no units for RSSI, CINR or temperature. They're taken as whole dBm, dB and degrees
+# Celsius, which needs checking on a real radio.
+id: siklu
+name: Siklu EtherHaul
+vendor: Siklu
+type: wireless
+extends: generic
+provenance: [RADIO-BRIDGE-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.31926]
+entities:
+  # rbCurrentAlarmMostSevere: the worst alarm now raised on the radio.
+  - id: siklu-alarm
+    kind: status
+    name: Most severe alarm
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.31926.11.1.2.0}
+    states:
+      "1": {text: Critical, level: critical}
+      "2": {text: Major, level: critical}
+      "3": {text: Minor, level: warning}
+      "4": {text: Warning, level: warning}
+      "5": {text: No alarm, level: ok}
+  # rbCurrentAlarmTable: each alarm now raised, with its own severity.
+  - id: siklu-active-alarm
+    kind: status
+    subtype: alarm
+    table: 1.3.6.1.4.1.31926.11.2.1
+    name: "{3|index} {4}"
+    state: 5
+    interval: 60
+    states:
+      "1": {text: Critical, level: critical}
+      "2": {text: Major, level: critical}
+      "3": {text: Minor, level: warning}
+      "4": {text: Warning, level: warning}
+      "5": {text: No alarm, level: ok}
+    attrs:
+      description: {col: 7}
+  - id: siklu-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    interval: 120
+    scalar: {value: 1.3.6.1.4.1.31926.1.2.0}
+  # rbRfTable: one row for each radio, with the link's received signal and whether it's working.
+  - id: siklu-rf-link
+    kind: wireless_link
+    table: 1.3.6.1.4.1.31926.2.1.1
+    name: "RF {index}"
+    value: 19
+    unit: dBm
+    interval: 60
+    state: 17
+    states:
+      "1": {text: Operational, level: ok}
+      "2": {text: Not operational, level: critical}
+    attrs:
+      cinr: {col: 18}
+      tx_power: {col: 42}
+      frequency: {col: 4}
+      air_capacity: {col: 50}
+      modulation: {col: 46}
+      rx_state: {col: 25, format: map, map: {"1": sync, "2": search countdown, "3": found countdown, "4": normal}}
+      tx_state: {col: 24, format: map, map: {"1": sync, "2": search countdown, "3": found countdown, "4": normal}}
+  - id: siklu-rf-cinr
+    kind: wireless_link
+    subtype: cinr
+    table: 1.3.6.1.4.1.31926.2.1.1
+    name: "RF {index} CINR"
+    value: 18
+    unit: dB
+    interval: 60
+  - id: siklu-rf-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.31926.2.1.1
+    name: "RF {index} temperature"
+    value: 26
+    unit: "°C"
+    interval: 120
