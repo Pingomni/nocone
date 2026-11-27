@@ -17,12 +17,16 @@ export const ifTypeName = (type: number) => IF_TYPE_NAMES[type] ?? (type ? `Type
 // Devices often report these as Ethernet, so their type can't be trusted to say what they are.
 const VLAN_INTERFACE = /^(irb(\.\d+)?$|(vlan|vlanif|vl|bd|bdi|bvi)[-_ ]?\d)/i
 const SUB_INTERFACE = /\.\d+$|\.SI\.\d+$/i
+// Interfaces a Linux host builds in software: container and VM bridges, veth pairs, tunnels and
+// bonds. Linux reports most of them as Ethernet, so they'd otherwise be drawn as jacks.
+const LINUX_VIRTUAL = /^(br-[0-9a-f]+|br\d+|docker\d+|veth|virbr|vnet\d|tap|tun\d|cali|flannel|cni\d|kube-|vxlan|wg\d|bond\d|team\d|dummy|lo$)/i
 
 export type PortKind = 'physical' | 'vlan' | 'sub' | 'virtual'
 
 export function portKind(port: Pick<Port, 'if_type' | 'name'>): PortKind {
   if (VLAN_INTERFACE.test(port.name)) return 'vlan'
   if (port.if_type === 135 || SUB_INTERFACE.test(port.name)) return 'sub'
+  if (LINUX_VIRTUAL.test(port.name)) return 'virtual'
   return PHYSICAL_TYPES.has(port.if_type) ? 'physical' : 'virtual'
 }
 
