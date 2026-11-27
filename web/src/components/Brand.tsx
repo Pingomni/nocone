@@ -26,15 +26,8 @@ export function BrandIcon() {
       </svg>
     )
   }
-  return (
-    <svg viewBox="0 0 64 64" aria-hidden="true">
-      <defs><linearGradient id="nocone-icon-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#0D7F78" /><stop offset="1" stopColor="#155E75" /></linearGradient></defs>
-      <rect width="64" height="64" rx="14" fill={brand.accent ? 'var(--accent-solid)' : 'url(#nocone-icon-fill)'} />
-      <circle cx="32" cy="32" r="19" fill="none" stroke="#fff" strokeOpacity=".35" strokeWidth="5" />
-      <path d={PULSE} fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="55" cy="33" r="4.5" fill={brand.accent ? '#fff' : '#5EEAD4'} />
-    </svg>
-  )
+  // NOCOne's own logo is the bare mark, with no tile behind it.
+  return <BrandMark />
 }
 
 export function Wordmark() {
