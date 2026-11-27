@@ -12,9 +12,10 @@
   "junipernetworks": {"title": "Juniper Networks", "hex": "84B135", "profiles": ["juniper"], "guidelines": true},
   "linux": {"title": "Linux", "hex": "FCC624", "profiles": ["linux"]},
   "mikrotik": {"title": "MikroTik", "hex": "293239", "profiles": ["mikrotik"]},
+  "netgear": {"title": "NETGEAR", "hex": "2C262D", "profiles": ["netgear-readynas"], "guidelines": true},
   "nokia": {"title": "Nokia", "hex": "005AFF", "profiles": ["nokia"]},
   "paloaltonetworks": {"title": "Palo Alto Networks", "hex": "F04E23", "profiles": ["paloalto"], "guidelines": true},
-  "qnap": {"title": "QNAP", "hex": "0C2E82", "profiles": ["qnap"], "guidelines": true},
+  "qnap": {"title": "QNAP", "hex": "0C2E82", "profiles": ["qnap", "qnap-legacy"], "guidelines": true},
   "synology": {"title": "Synology", "hex": "B5B5B6", "profiles": ["synology"], "guidelines": true},
   "ubiquiti": {"title": "Ubiquiti", "hex": "0559C9", "profiles": ["ubiquiti"]},
   "vmware": {"title": "VMware", "hex": "607078", "profiles": ["vmware"]}

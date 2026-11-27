@@ -21,13 +21,23 @@ func TestChassisModelIsReadFromTheChassisRow(t *testing.T) {
 		gets: map[string]snmp.Var{model + ".46": {OID: model + ".46", Type: gosnmp.OctetString, Value: []byte("FS-VMW-SW-K9 ")}},
 	}
 	c := NewCollector(time.Second, 1, nil)
-	if got := c.chassisModel(w, "d1"); got != "FS-VMW-SW-K9" {
+	if got := c.identityOf(w, "d1", nil).model; got != "FS-VMW-SW-K9" {
 		t.Fatalf("got %q", got)
 	}
-	if got := c.chassisModel(addressWalker{}, "d1"); got != "FS-VMW-SW-K9" {
+	if got := c.identityOf(addressWalker{}, "d1", nil).model; got != "FS-VMW-SW-K9" {
 		t.Fatalf("read again within the hour: %q", got)
 	}
-	if got := c.chassisModel(addressWalker{}, "d2"); got != "" {
+	if got := c.identityOf(addressWalker{}, "d2", nil).model; got != "" {
 		t.Fatalf("a device without a chassis gave %q", got)
+	}
+}
+
+// A vendor MIB that answers is noted; one that doesn't isn't.
+func TestProbesThatAnswerAreNoted(t *testing.T) {
+	const qnap, netgear = "1.3.6.1.4.1.55062.1.12.3.0", "1.3.6.1.4.1.4526.22.1.0"
+	w := addressWalker{gets: map[string]snmp.Var{qnap: {OID: qnap, Type: gosnmp.OctetString, Value: []byte("TS-873A")}, netgear: {OID: netgear, Type: gosnmp.NoSuchObject}}}
+	seen := NewCollector(time.Second, 1, nil).identityOf(w, "d1", []string{qnap, netgear})
+	if !seen.answers[qnap] || seen.answers[netgear] {
+		t.Fatalf("got %v", seen.answers)
 	}
 }

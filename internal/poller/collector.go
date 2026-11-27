@@ -134,13 +134,15 @@ type Collector struct {
 	// extrasRun and bridges are for the larger port tables, read less often than each poll.
 	extrasRun map[string]time.Time
 	bridges   map[string]map[int]int
-	// chassis is the model each device's chassis reports, read hourly where it can change the profile.
-	chassis map[string]chassisSeen
+	// identity is what each device's chassis model and vendor MIBs say, read hourly where it can
+	// change the profile.
+	identity map[string]identitySeen
 }
 
-type chassisSeen struct {
-	model string
-	at    time.Time
+type identitySeen struct {
+	model   string
+	answers map[string]bool // probe OIDs that answered
+	at      time.Time
 }
 
 // NewCollector creates a Collector. Without a library, only system and port data is collected.
@@ -151,7 +153,7 @@ func NewCollector(timeout time.Duration, retries int, lib *profile.Library) *Col
 	if retries == 0 {
 		retries = 1
 	}
-	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, chassis: map[string]chassisSeen{}, lastRun: map[string]map[string]time.Time{}}
+	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, identity: map[string]identitySeen{}, lastRun: map[string]map[string]time.Time{}}
 }
 
 // Collect polls a device. An unreachable device gives a result saying so, which is a normal outcome.
@@ -241,7 +243,8 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	}
 	chosen := c.lib.Identify(data.SysObjectID, data.SysDescr)
 	if c.lib.HasRefinements(chosen) {
-		chosen = c.lib.Refine(chosen, c.chassisModel(client, deviceID))
+		seen := c.identityOf(client, deviceID, c.lib.Probes(chosen))
+		chosen = c.lib.Refine(chosen, seen.model, func(oid string) bool { return seen.answers[oid] })
 	}
 	result.ProfileID, result.Vendor, result.Type = chosen.ID, chosen.Vendor, chosen.Type
 	portNames := make(map[int]string, len(data.Ports))
@@ -384,16 +387,16 @@ const (
 	classChassis     = 3
 )
 
-// chassisModel is the model name of the device's first chassis, read once an hour. A device
-// without one gives "", and so does a failed read, which is tried again next hour.
-func (c *Collector) chassisModel(client profile.Walker, deviceID string) string {
+// identityOf reads the model name of the device's first chassis and which probe OIDs answer,
+// once an hour. A failed read counts as no answer and is tried again next hour.
+func (c *Collector) identityOf(client profile.Walker, deviceID string, probes []string) identitySeen {
 	c.mu.Lock()
-	seen, ok := c.chassis[deviceID]
+	seen, ok := c.identity[deviceID]
 	c.mu.Unlock()
 	if ok && time.Since(seen.at) < time.Hour {
-		return seen.model
+		return seen
 	}
-	model := ""
+	seen = identitySeen{answers: map[string]bool{}, at: time.Now()}
 	if classes, err := client.Walk(entPhysicalClass); err == nil {
 		for _, v := range classes {
 			if v.Uint64() != classChassis {
@@ -401,16 +404,21 @@ func (c *Collector) chassisModel(client profile.Walker, deviceID string) string 
 			}
 			oid := entPhysicalModel + strings.TrimPrefix(strings.TrimPrefix(v.OID, "."), entPhysicalClass)
 			if got, err := client.Get(oid); err == nil {
-				model, _, _ = profile.Reading(got[oid])
-				model = strings.TrimSpace(model)
+				seen.model, _, _ = profile.Reading(got[oid])
+				seen.model = strings.TrimSpace(seen.model)
 			}
 			break
 		}
 	}
+	for _, oid := range probes {
+		if got, err := client.Get(oid); err == nil && got[oid].Exists() {
+			seen.answers[oid] = true
+		}
+	}
 	c.mu.Lock()
-	c.chassis[deviceID] = chassisSeen{model: model, at: time.Now()}
+	c.identity[deviceID] = seen
 	c.mu.Unlock()
-	return model
+	return seen
 }
 
 func (c *Collector) dueSpecs(deviceID string, specs []profile.Spec, now time.Time) []profile.Spec {

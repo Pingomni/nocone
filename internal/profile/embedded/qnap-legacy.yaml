@@ -1,0 +1,90 @@
+# Written from QNAP's published NAS-MIB (enterprise 24681), using its numeric "Ex" tables, for QNAP
+# firmware older than the QTS-MIB. Not yet checked against real hardware.
+id: qnap-legacy
+name: QNAP (older firmware)
+vendor: QNAP
+type: storage
+extends: linux
+provenance: [NAS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.24681]
+  probe: 1.3.6.1.4.1.24681.1.3.12.0 # modelNameEX
+entities:
+  - id: qnap-legacy-cpu-temperature
+    kind: sensor
+    subtype: temperature
+    name: CPU temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.24681.1.3.5.0}
+  - id: qnap-legacy-system-temperature
+    kind: sensor
+    subtype: temperature
+    name: System temperature
+    unit: "°C"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.24681.1.3.6.0}
+  - id: qnap-legacy-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.24681.1.3.15.1
+    name: "{2|index}"
+    value: 3
+    unit: rpm
+    interval: 60
+  - id: qnap-legacy-disk
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.24681.1.3.11.1
+    name: "{2|index}"
+    interval: 120
+    state: 4
+    states:
+      "0": {text: Ready, level: ok}
+      "-4": {text: Unknown, level: warning}
+      "-6": {text: Invalid, level: critical}
+      "-9": {text: Read/write error, level: critical}
+    exclude:
+      4: ["-5"] # empty bay
+    attrs:
+      model: {col: 5}
+      capacity_bytes: {col: 6}
+      smart: {col: 7}
+  - id: qnap-legacy-disk-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.24681.1.3.11.1
+    name: "{2|index}"
+    value: 3
+    unit: "°C"
+    interval: 120
+    exclude:
+      4: ["-5"]
+  - id: qnap-legacy-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.24681.1.4.1.1.1.1.3.2.1
+    name: "Power supply {2|index}"
+    interval: 60
+    state: 4
+    states:
+      "0": {text: OK, level: ok}
+      "-1": {text: Failed, level: critical}
+  - id: qnap-legacy-volume
+    kind: status
+    subtype: volume
+    table: 1.3.6.1.4.1.24681.1.3.17.1
+    name: "{2|index}"
+    interval: 120
+    state: 6
+    states:
+      "Ready": {text: Ready, level: ok}
+      "Warning": {text: Warning, level: warning}
+      "Degraded": {text: Degraded, level: warning}
+      "Rebuilding": {text: Rebuilding, level: warning}
+      "Not active": {text: Not active, level: critical}
+      "Unmounted": {text: Unmounted, level: critical}
+    attrs:
+      file_system: {col: 3}
+      capacity_bytes: {col: 4}
+      free_bytes: {col: 5}

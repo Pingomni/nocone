@@ -574,11 +574,58 @@ func TestChassisModelRefinesLinux(t *testing.T) {
 		t.Fatalf("got %s", linux.ID)
 	}
 	for model, want := range map[string]string{"FS-VMW-SW-K9": "cisco-fmc", "FMC1600-K9": "cisco-fmc", "FS-KVM-SW-K9": "cisco-fmc", "": "linux", "PowerEdge R640": "linux"} {
-		if got := lib.Refine(linux, model).ID; got != want {
+		if got := lib.Refine(linux, model, nil).ID; got != want {
 			t.Errorf("%q: got %s, want %s", model, got, want)
 		}
 	}
 	if lib.HasRefinements(lib.Identify("1.3.6.1.4.1.9.1.1", "")) {
 		t.Error("cisco has no refinements")
+	}
+}
+
+// A NAS that reports itself as Linux is found by its vendor MIB answering, and the newer QNAP
+// MIB wins where both answer.
+func TestProbeRefinesLinux(t *testing.T) {
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux := lib.Identify("1.3.6.1.4.1.8072.3.2.10", "Linux nas 4.14.24-qnap")
+	answering := func(oids ...string) func(string) bool {
+		return func(oid string) bool { return slices.Contains(oids, oid) }
+	}
+	for want, oids := range map[string][]string{
+		"qnap":             {"1.3.6.1.4.1.55062.1.12.3.0", "1.3.6.1.4.1.24681.1.3.12.0"},
+		"qnap-legacy":      {"1.3.6.1.4.1.24681.1.3.12.0"},
+		"netgear-readynas": {"1.3.6.1.4.1.4526.22.1.0"},
+		"linux":            nil,
+	} {
+		if got := lib.Refine(linux, "", answering(oids...)).ID; got != want {
+			t.Errorf("%v: got %s, want %s", oids, got, want)
+		}
+	}
+	if p := lib.Identify("1.3.6.1.4.1.4526.100.16", ""); p.ID != "netgear-readynas" {
+		t.Errorf("ReadyNAS OS matched %s", p.ID)
+	}
+}
+
+// ReadyNAS reports °F; it's shown in °C. Its states come in either case.
+func TestReadyNASTemperatureAndStates(t *testing.T) {
+	const disks = "1.3.6.1.4.1.4526.22.3.1"
+	vars := []snmp.Var{strVar(disks+".3.1", "1"), strVar(disks+".9.1", "Online"), intVar(disks+".10.1", 104)}
+	w := fakeWalker{tables: map[string][]snmp.Var{disks: vars}}
+	temps, err := Run(w, specOf(t, "netgear-readynas", "readynas-disk-temperature"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(temps) != 1 || math.Abs(*temps[0].Value-40) > 0.01 {
+		t.Fatalf("104 °F read as %+v", temps)
+	}
+	states, err := Run(w, specOf(t, "netgear-readynas", "readynas-disk"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != 1 || states[0].State != "ok" || states[0].Name != "Disk 1" {
+		t.Fatalf("got %+v", states)
 	}
 }

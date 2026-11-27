@@ -1,0 +1,99 @@
+# Written from Netgear's published READYNASOS-MIB. Not yet checked against real hardware.
+# ReadyNAS reports temperatures in °F, so they're turned into °C here.
+id: netgear-readynas
+name: Netgear ReadyNAS
+vendor: Netgear
+type: storage
+extends: linux
+provenance: [READYNASOS-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.4526.100.12, 1.3.6.1.4.1.4526.100.15, 1.3.6.1.4.1.4526.100.16]
+  probe: 1.3.6.1.4.1.4526.22.1.0 # nasMgrSoftwareVersion, for a ReadyNAS that reports itself as Linux
+entities:
+  - id: readynas-disk
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.4526.22.3.1
+    name: "Disk {3|index}"
+    interval: 120
+    state: 9
+    states:
+      "ONLINE": {text: Online, level: ok}
+      "0": {text: Online, level: ok}
+      "OFFLINE": {text: Offline, level: critical}
+      "1": {text: Offline, level: critical}
+    attrs:
+      model: {col: 5}
+      serial: {col: 4}
+      capacity: {col: 7}
+      interface: {col: 8}
+      ata_errors: {col: 6}
+  - id: readynas-disk-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.4526.22.3.1
+    name: "Disk {3|index}"
+    value: 10
+    scale: 0.5555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 120
+    exclude:
+      10: ["0", "-1"]
+  - id: readynas-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.4526.22.5.1
+    name: "{3|index}"
+    value: 2
+    scale: 0.5555555556
+    offset: -17.7777777778
+    unit: "°C"
+    interval: 60
+  - id: readynas-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.4526.22.4.1
+    name: "Fan {4|index}"
+    value: 2
+    unit: rpm
+    interval: 60
+    state: 3
+    states: &ok
+      "ok": {text: OK, level: ok}
+      "fail": {text: Failed, level: critical}
+      "failed": {text: Failed, level: critical}
+      "warn": {text: Warning, level: warning}
+      "warning": {text: Warning, level: warning}
+  - id: readynas-volume
+    kind: status
+    subtype: volume
+    table: 1.3.6.1.4.1.4526.22.7.1
+    name: "{2|index}"
+    interval: 120
+    state: 4
+    states:
+      "REDUNDANT": {text: Redundant, level: ok}
+      "1": {text: Redundant, level: ok}
+      "UNPROTECTED": {text: Unprotected, level: warning}
+      "2": {text: Unprotected, level: warning}
+      "DEGRADED": {text: Degraded, level: warning}
+      "3": {text: Degraded, level: warning}
+      "DEAD": {text: Dead, level: critical}
+      "4": {text: Dead, level: critical}
+      "INACTIVE": {text: Inactive, level: warning}
+      "5": {text: Inactive, level: warning}
+      "UNKNOWN": {text: Unknown, level: warning}
+      "6": {text: Unknown, level: warning}
+    attrs:
+      raid: {col: 3}
+      size_mb: {col: 5}
+      free_mb: {col: 6}
+  - id: readynas-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.4526.22.8.1
+    name: "{2|index}"
+    interval: 60
+    state: 3
+    states: *ok

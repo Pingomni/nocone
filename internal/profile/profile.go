@@ -38,6 +38,9 @@ type Match struct {
 	SysObjectID  []string `yaml:"sys_object_id"`
 	SysDescr     string   `yaml:"sys_descr"`
 	ChassisModel string   `yaml:"chassis_model"`
+	// Probe narrows down the profile this one extends too: it applies when this OID answers, as
+	// a vendor's own MIB does on a NAS that otherwise reports itself as plain Linux.
+	Probe string `yaml:"probe"`
 }
 
 // Spec collects one kind of entity from one SNMP table.
@@ -60,6 +63,7 @@ type Spec struct {
 	Value       int                 `yaml:"value"`        // the column holding the number
 	Rate        bool                `yaml:"rate"`         // the value is a counter: keep its change per second
 	Scale       float64             `yaml:"scale"`        // multiply the value by this
+	Offset      float64             `yaml:"offset"`       // then add this, as turning °F into °C needs
 	UnitCol     int                 `yaml:"unit_col"`     // multiply by this column too, as with hrStorageAllocationUnits
 	Percent     int                 `yaml:"percent"`      // show value as a percentage of this column
 	PercentFree int                 `yaml:"percent_free"` // as Percent, where this column holds what's left
@@ -273,24 +277,39 @@ func (l *Library) Identify(sysObjectID, sysDescr string) *Profile {
 // the model is worth reading.
 func (l *Library) HasRefinements(p *Profile) bool {
 	for _, child := range l.All() {
-		if child.chassis != nil && child.Extends == p.ID {
+		if (child.chassis != nil || child.Match.Probe != "") && child.Extends == p.ID {
 			return true
 		}
 	}
 	return false
 }
 
-// Refine returns the child of p whose chassis model matches, or p itself.
-func (l *Library) Refine(p *Profile, chassisModel string) *Profile {
-	if chassisModel == "" {
-		return p
-	}
+// Refine returns the first child of p, by ID, whose chassis model matches or whose probe OID
+// answers, or p itself. answers is only asked about probes.
+func (l *Library) Refine(p *Profile, chassisModel string, answers func(oid string) bool) *Profile {
 	for _, child := range l.All() {
-		if child.chassis != nil && child.Extends == p.ID && child.chassis.MatchString(chassisModel) {
+		if child.Extends != p.ID {
+			continue
+		}
+		if child.chassis != nil && chassisModel != "" && child.chassis.MatchString(chassisModel) {
+			return child
+		}
+		if child.Match.Probe != "" && answers != nil && answers(child.Match.Probe) {
 			return child
 		}
 	}
 	return p
+}
+
+// Probes lists the OIDs whose answers can refine p.
+func (l *Library) Probes(p *Profile) []string {
+	var out []string
+	for _, child := range l.All() {
+		if child.Extends == p.ID && child.Match.Probe != "" {
+			out = append(out, child.Match.Probe)
+		}
+	}
+	return out
 }
 
 var oidPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+$`)
@@ -318,6 +337,9 @@ func (l *Library) Lint() []error {
 		}
 		if p.ID != "generic" && p.Extends == "" {
 			report("must extend another profile, so that standard MIBs still apply")
+		}
+		if p.Match.Probe != "" && !oidPattern.MatchString(p.Match.Probe) {
+			report("probe %q is not an OID", p.Match.Probe)
 		}
 		for _, prefix := range p.Match.SysObjectID {
 			if !oidPattern.MatchString(prefix) {

@@ -201,7 +201,7 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 		e.Attrs["type"] = s.Subtype
 	}
 	if ok && value.Exists() {
-		v := numeric(value) * orOne(s.Scale)
+		v := numeric(value)*orOne(s.Scale) + s.Offset
 		e.Value = &v
 		e.Counter = s.Rate
 	}
@@ -278,7 +278,7 @@ func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNa
 	}
 	if s.Value > 0 {
 		if v := cell(s.Value); v.Exists() && v.Value != nil {
-			n := numeric(v) * orOne(s.Scale)
+			n := numeric(v)*orOne(s.Scale) + s.Offset
 			if s.UnitCol > 0 {
 				n *= orOne(numeric(cell(s.UnitCol)))
 			}
@@ -332,6 +332,14 @@ func applyState(e *Entity, s Spec, v snmp.Var) {
 	if def, ok := s.States[code]; ok {
 		e.State, e.StateText = def.Level, def.Text
 		return
+	}
+	// Text states are matched without regard to case: NAS firmware says ONLINE in one version and
+	// Online in the next.
+	for key, def := range s.States {
+		if strings.EqualFold(key, strings.TrimSpace(code)) {
+			e.State, e.StateText = def.Level, def.Text
+			return
+		}
 	}
 	e.StateText = code
 }
