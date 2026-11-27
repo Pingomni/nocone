@@ -335,7 +335,7 @@ func runServer(ctx context.Context) error {
 	apiServer.UseOIDReader(localPoller)
 	apiServer.UseSyslogManager(syslogManager)
 	apiServer.ExposeMetrics(cfg.MetricsToken, pool)
-	finder := discovery.New(ctx, pool, devices, poller.Test)
+	finder := discovery.New(ctx, pool, devices, poller.Addresses)
 	finder.UseSecrets(box)
 	defer finder.Wait()
 	start(true, func() { finder.RunSchedules(ctx) })

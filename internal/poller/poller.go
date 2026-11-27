@@ -9,6 +9,7 @@ import (
 	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"math"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -1329,6 +1330,38 @@ func Test(ctx context.Context, host string, port int, creds snmp.Credentials) (s
 		return "", err
 	}
 	return res[oidSysName].String(), nil
+}
+
+// Addresses answers SNMP at host and lists the IPv4 addresses the device reports as its own, so
+// that one device reached on two of its addresses can be recognised. Loopback and unset addresses
+// are left out. A device that won't list its addresses still counts as answering.
+func Addresses(ctx context.Context, host string, port int, creds snmp.Credentials) ([]string, error) {
+	if creds.Version == snmp.VersionNone {
+		_, err := Test(ctx, host, port, creds)
+		return nil, err
+	}
+	client, err := snmp.Dial(ctx, host, port, creds, snmp.Options{Timeout: 3 * time.Second, Retries: 1})
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	if _, err := client.Get(oidSysName); err != nil {
+		return nil, err
+	}
+	const ipAdEntAddr = "1.3.6.1.2.1.4.20.1.1"
+	rows, err := client.Walk(ipAdEntAddr)
+	if err != nil {
+		return nil, nil
+	}
+	var out []string
+	for _, row := range rows {
+		addr, err := netip.ParseAddr(strings.TrimPrefix(row.OID, ipAdEntAddr+"."))
+		if err != nil || !addr.Is4() || addr.IsLoopback() || addr.IsUnspecified() {
+			continue
+		}
+		out = append(out, addr.String())
+	}
+	return out, nil
 }
 
 // PortCounters is one reading of a port, taken on demand.

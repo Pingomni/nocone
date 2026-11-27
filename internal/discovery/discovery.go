@@ -8,6 +8,7 @@ import (
 	"github.com/Pingomni/nocone/internal/netguard"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,8 +52,9 @@ type Request struct {
 	PollInterval int                `json:"poll_interval_s"`
 }
 
-// Tester checks whether a host answers SNMP with some credentials.
-type Tester func(ctx context.Context, host string, port int, creds snmp.Credentials) (string, error)
+// Tester checks whether a host answers SNMP with some credentials, and returns the addresses the
+// device reports as its own.
+type Tester func(ctx context.Context, host string, port int, creds snmp.Credentials) ([]string, error)
 
 // Service runs discovery in the background.
 type Service struct {
@@ -62,6 +64,9 @@ type Service struct {
 	box     *secret.Box
 	base    context.Context
 	wg      sync.WaitGroup
+	// mu makes checking for a device and adding it one step, so two workers can't add the same
+	// device at once through two of its addresses.
+	mu sync.Mutex
 }
 
 // New creates a Service. Jobs stop when base is cancelled.
@@ -174,6 +179,7 @@ func (s *Service) begin(ctx context.Context, user auth.User, ip, target string, 
 
 func (s *Service) run(user auth.User, ip, id string, hosts []string, req Request) {
 	var scanned, found, added atomic.Int64
+	seen := newSeen()
 	jobs := make(chan string)
 	var wg sync.WaitGroup
 	for range min(workers, len(hosts)) {
@@ -181,7 +187,7 @@ func (s *Service) run(user auth.User, ip, id string, hosts []string, req Request
 		go func() {
 			defer wg.Done()
 			for host := range jobs {
-				if s.probeAndAdd(user, ip, host, req, &found, &added) {
+				if s.probeAndAdd(user, ip, host, req, seen, &found, &added) {
 					slog.Debug("discovered device", "host", host)
 				}
 				if n := scanned.Add(1); n%16 == 0 {
@@ -226,14 +232,15 @@ func (s *Service) progress(tenantID, id string, scanned, found, added int) {
 	}
 }
 
-func (s *Service) probeAndAdd(user auth.User, ip, host string, req Request, found, added *atomic.Int64) bool {
+func (s *Service) probeAndAdd(user auth.User, ip, host string, req Request, seen *seenDevices, found, added *atomic.Int64) bool {
 	for _, creds := range req.Credentials {
 		if s.base.Err() != nil {
 			return false
 		}
-		ctx, cancel := context.WithTimeout(netguard.ForTenant(s.base, user.TenantID), 5*time.Second)
-		_, err := s.test(ctx, host, req.Port, creds)
+		ctx, cancel := context.WithTimeout(netguard.ForTenant(s.base, user.TenantID), 10*time.Second)
+		addrs, err := s.test(ctx, host, req.Port, creds)
 		cancel()
+		addrs = addressSet(addrs)
 		if err != nil {
 			continue
 		}
@@ -241,6 +248,18 @@ func (s *Service) probeAndAdd(user auth.User, ip, host string, req Request, foun
 		n := device.NewDevice{Host: host, Port: req.Port, PollInterval: req.PollInterval, SNMP: creds}
 		if err := n.Normalize(); err != nil {
 			return false
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if seen.has(host, addrs) {
+			return true
+		}
+		if known, err := s.monitored(user.TenantID, host, addrs); err != nil || known {
+			if err != nil {
+				slog.Error("check discovered device", "host", host, "error", err)
+			}
+			seen.add(host, addrs)
+			return true
 		}
 		_, err = s.devices.Add(s.base, user, ip, n)
 		switch {
@@ -251,9 +270,60 @@ func (s *Service) probeAndAdd(user auth.User, ip, host string, req Request, foun
 		default:
 			slog.Error("add discovered device", "host", host, "error", err)
 		}
+		seen.add(host, addrs)
 		return true
 	}
 	return false
+}
+
+// monitored reports whether the device at host is already monitored: at this address, or at
+// another address of a device that reports exactly the same set of addresses. One shared address
+// isn't enough, since a gateway address can move between two devices.
+func (s *Service) monitored(tenantID, host string, addrs []string) (bool, error) {
+	var known bool
+	err := db.InTenant(s.base, s.pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(s.base, `
+			SELECT EXISTS (SELECT 1 FROM devices WHERE host = $1)
+			    OR (cardinality($2::text[]) > 0 AND EXISTS (
+			        SELECT 1 FROM entities e
+			        WHERE e.kind = 'ip_address' AND e.name ~ '^[0-9]+(\.[0-9]+){3}$' AND e.name !~ '^127\.' AND e.name <> '0.0.0.0'
+			          AND e.device_id IN (SELECT device_id FROM entities WHERE kind = 'ip_address' AND name = ANY($2))
+			        GROUP BY e.device_id
+			        HAVING array_agg(DISTINCT e.name COLLATE "C" ORDER BY e.name COLLATE "C") = $2::text[]))`,
+			host, addrs).Scan(&known)
+	})
+	return known, err
+}
+
+// seenDevices remembers the devices found so far in one scan: the addresses they were found at,
+// and the set of addresses each reports as its own.
+type seenDevices struct {
+	hosts map[string]bool
+	sets  map[string]bool
+}
+
+func newSeen() *seenDevices {
+	return &seenDevices{hosts: map[string]bool{}, sets: map[string]bool{}}
+}
+
+// addressSet is a device's own addresses, sorted and without repeats, so that the same device
+// gives the same set whichever of its addresses answered.
+func addressSet(addrs []string) []string {
+	out := slices.Clone(addrs)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// has reports whether the device at host was already found in this scan under another address.
+func (d *seenDevices) has(host string, addrs []string) bool {
+	return d.hosts[host] || (len(addrs) > 0 && d.sets[strings.Join(addrs, ",")])
+}
+
+func (d *seenDevices) add(host string, addrs []string) {
+	d.hosts[host] = true
+	if len(addrs) > 0 {
+		d.sets[strings.Join(addrs, ",")] = true
+	}
 }
 
 // Jobs lists recent discovery runs.

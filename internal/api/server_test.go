@@ -63,7 +63,7 @@ func testServerWith(t *testing.T, configure func(*Server, *pgxpool.Pool)) *httpt
 	devices := device.NewStore(pool, box)
 	server := New(svc, devices, metrics.New(os.Getenv("NOCONE_VM_URL")), alert.NewStore(pool, box, alert.NewSender()), false, ui)
 	discoveryCtx, stop := context.WithCancel(ctx)
-	disc := discovery.New(discoveryCtx, pool, devices, poller.Test)
+	disc := discovery.New(discoveryCtx, pool, devices, poller.Addresses)
 	lib, err := profile.Load()
 	if err != nil {
 		t.Fatal(err)
