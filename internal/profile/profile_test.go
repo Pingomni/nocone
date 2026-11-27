@@ -3,7 +3,9 @@ package profile
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -484,5 +486,79 @@ func TestAddressesInTheIndexAreRead(t *testing.T) {
 		if names[name] != port {
 			t.Fatalf("got %v, want %v", names, want)
 		}
+	}
+}
+
+// iLO temperatures are named by where they sit unless the iLO gives its own label, and sensors
+// that aren't fitted are left out.
+func TestILOTemperaturesAreNamedByPlace(t *testing.T) {
+	spec := specOf(t, "hpe-ilo", "ilo-temperature")
+	const table = "1.3.6.1.4.1.232.6.2.6.8.1"
+	row := func(n, locale, celsius, condition int, label string) []snmp.Var {
+		index := "0." + strconv.Itoa(n)
+		vars := []snmp.Var{intVar(table+".2."+index, n), intVar(table+".3."+index, locale), intVar(table+".4."+index, celsius), intVar(table+".6."+index, condition)}
+		if label != "" {
+			vars = append(vars, strVar(table+".8."+index, label))
+		}
+		return vars
+	}
+	var vars []snmp.Var
+	vars = append(vars, row(1, 11, 22, 2, "01-Inlet Ambient")...)
+	vars = append(vars, row(2, 6, 40, 3, "")...)
+	vars = append(vars, row(3, 6, -99, 1, "")...)
+	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{table: vars}}, spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d sensors, want 2: %+v", len(got), got)
+	}
+	if got[0].Name != "01-Inlet Ambient" || *got[0].Value != 22 || got[0].State != "ok" {
+		t.Fatalf("first sensor %+v", got[0])
+	}
+	if got[1].Name != "CPU 2" || got[1].State != "warning" || got[1].StateText != "Degraded" {
+		t.Fatalf("second sensor %+v", got[1])
+	}
+}
+
+// A Fabric OS sensor table holds temperatures, fans and power supplies; each spec takes its own.
+func TestFabricOSSensorsAreSplitByType(t *testing.T) {
+	lib, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const table = "1.3.6.1.4.1.1588.2.1.1.1.1.22.1"
+	row := func(i, kind, status, value int, info string) []snmp.Var {
+		n := strconv.Itoa(i)
+		return []snmp.Var{intVar(table+".2."+n, kind), intVar(table+".3."+n, status), intVar(table+".4."+n, value), strVar(table+".5."+n, info)}
+	}
+	var vars []snmp.Var
+	vars = append(vars, row(1, 1, 4, 35, "SLOT #0: TEMP #1")...)
+	vars = append(vars, row(2, 2, 2, 0, "FAN #1")...)
+	vars = append(vars, row(3, 3, 4, 1, "Power Supply #1")...)
+	vars = append(vars, row(4, 3, 6, 0, "Power Supply #2")...)
+	w := fakeWalker{tables: map[string][]snmp.Var{table: vars}}
+	for id, want := range map[string][]string{
+		"fos-temperature":  {"SLOT #0: TEMP #1 ok"},
+		"fos-fan":          {"FAN #1 critical"},
+		"fos-power-supply": {"Power Supply #1 ok"},
+	} {
+		got, err := Run(w, specOf(t, "brocade", id), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range got {
+			names = append(names, e.Name+" "+e.State)
+		}
+		if !slices.Equal(names, want) {
+			t.Fatalf("%s: got %v, want %v", id, names, want)
+		}
+	}
+	if p := lib.Identify("1.3.6.1.4.1.1588.2.1.1.170", ""); p == nil || p.ID != "brocade" {
+		t.Fatalf("a Connectrix DS-6610B matched %v", p)
+	}
+	if p := lib.Identify("1.3.6.1.4.1.232.9.4.11", ""); p == nil || p.ID != "hpe-ilo" {
+		t.Fatalf("an iLO 5 matched %v", p)
 	}
 }

@@ -1,0 +1,141 @@
+# Written from HPE's published ProLiant MIBs (health, system information and Smart Array).
+# Not yet checked against real hardware. The server's own health is read through its iLO.
+id: hpe-ilo
+name: HPE iLO
+vendor: HPE
+type: server
+extends: generic
+provenance: [CPQHLTH-MIB, CPQSTDEQ-MIB, CPQIDA-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.232]
+entities:
+  - id: ilo-health
+    kind: status
+    name: Server health
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.232.6.1.3.0} # cpqHeMibCondition, the worst of everything below
+    states: &condition
+      "1": {text: Not reported, level: ok}
+      "2": {text: OK, level: ok}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Failed, level: critical}
+  - id: ilo-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.232.6.2.6.8.1 # cpqHeTemperatureTable
+    name: "{locale} {2}"
+    name_attr: location
+    value: 4
+    unit: "°C"
+    interval: 60
+    state: 6
+    states: *condition
+    exclude:
+      # Sensors that aren't fitted read -1, 0 or -99.
+      4: ["-1", "0", "-99"]
+    attrs:
+      location: {col: 8}
+      limit: {col: 5}
+      locale:
+        col: 3
+        format: map
+        map: &locale
+          "1": Other
+          "2": Unknown
+          "3": System
+          "4": System board
+          "5": I/O board
+          "6": CPU
+          "7": Memory
+          "8": Storage
+          "9": Removable media
+          "10": Power supply
+          "11": Ambient
+          "12": Chassis
+          "13": Bridge card
+          "14": Management board
+          "15": Backplane
+          "16": Network slot
+          "17": Blade slot
+          "18": Virtual
+  - id: ilo-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.232.6.2.6.7.1 # cpqHeFltTolFanTable
+    name: "Fan {2}"
+    name_attr: location
+    interval: 60
+    state: 9
+    states: *condition
+    require:
+      4: ["3"] # present
+    attrs:
+      location: {col: 11}
+      speed: {col: 6, format: map, map: {"2": Normal, "3": High}}
+      redundant: {col: 7, format: map, map: {"2": "No", "3": "Yes"}}
+  - id: ilo-power-supply
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.232.6.2.9.3.1 # cpqHeFltTolPowerSupplyTable
+    name: "Power supply {2}"
+    value: 7
+    unit: W
+    interval: 60
+    state: 4
+    states: *condition
+    require:
+      3: ["3"] # present
+    attrs:
+      capacity_w: {col: 8}
+      model: {col: 10}
+      serial: {col: 11}
+      redundant: {col: 9, format: map, map: {"2": "No", "3": "Yes"}}
+  - id: ilo-processor
+    kind: status
+    subtype: processor
+    table: 1.3.6.1.4.1.232.1.2.2.1.1 # cpqSeCpuTable
+    name: "Processor {1}"
+    state: 6
+    states:
+      "1": {text: Unknown, level: warning}
+      "2": {text: OK, level: ok}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Failed, level: critical}
+      "5": {text: Disabled, level: warning}
+    attrs:
+      model: {col: 3}
+      speed_mhz: {col: 4}
+  - id: ilo-logical-drive
+    kind: status
+    subtype: logical drive
+    table: 1.3.6.1.4.1.232.3.2.3.1.1 # cpqDaLogDrvTable
+    name: "Logical drive {2}"
+    interval: 120
+    state: 11
+    states: *condition
+    attrs:
+      size_mb: {col: 9}
+      raid:
+        col: 3
+        format: map
+        map: {"2": RAID 0, "3": RAID 1, "4": RAID 4, "5": RAID 5, "7": RAID 6, "8": RAID 50, "9": RAID 60, "10": RAID 1 ADM, "11": RAID 10 ADM}
+      detail:
+        col: 4
+        format: map
+        map: {"2": OK, "3": Failed, "4": Unconfigured, "5": Recovering, "6": Ready for rebuild, "7": Rebuilding, "8": Wrong drive, "9": Bad connection, "10": Overheating, "11": Shut down, "12": Expanding, "13": Not available}
+  - id: ilo-physical-drive
+    kind: status
+    subtype: disk
+    table: 1.3.6.1.4.1.232.3.2.5.1.1 # cpqDaPhyDrvTable
+    name: "Disk {64|index}"
+    interval: 120
+    state: 37
+    states: *condition
+    attrs:
+      model: {col: 3}
+      serial: {col: 51}
+      size_mb: {col: 45}
+      detail:
+        col: 6
+        format: map
+        map: {"2": OK, "3": Failed, "4": Predicted to fail, "5": Erasing, "8": SSD worn out, "9": Not authenticated}

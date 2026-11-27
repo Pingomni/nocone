@@ -276,10 +276,6 @@ func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNa
 			e.Unit = unit
 		}
 	}
-	e.Name = fillTemplate(s.Name, index, func(col int) string { return rawText(cell(col)) })
-	if e.Name == "" {
-		e.Name = index
-	}
 	if s.Value > 0 {
 		if v := cell(s.Value); v.Exists() && v.Value != nil {
 			n := numeric(v) * orOne(s.Scale)
@@ -320,6 +316,10 @@ func build(s Spec, index string, parts []string, cell func(int) snmp.Var, portNa
 		if text := attrText(attr, parts, cell, portNames); text != "" {
 			e.Attrs[name] = text
 		}
+	}
+	e.Name = fillTemplate(s.Name, index, func(col int) string { return rawText(cell(col)) }, func(name string) string { return e.Attrs[name] })
+	if e.Name == "" {
+		e.Name = index
 	}
 	if text := e.Attrs[s.NameAttr]; text != "" {
 		e.Name = text

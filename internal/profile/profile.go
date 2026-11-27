@@ -51,7 +51,7 @@ type Spec struct {
 	// Builtin names a reader written in Go, for what a table spec can't express: routes, BGP prefixes.
 	Builtin string `yaml:"builtin"`
 
-	Name        string              `yaml:"name"`         // template such as "{1} {index}", where {N} is a column
+	Name        string              `yaml:"name"`         // template such as "{1} {index}", where {N} is a column and {word} an attribute
 	Value       int                 `yaml:"value"`        // the column holding the number
 	Rate        bool                `yaml:"rate"`         // the value is a counter: keep its change per second
 	Scale       float64             `yaml:"scale"`        // multiply the value by this
@@ -351,7 +351,7 @@ func (l *Library) Lint() []error {
 }
 
 // Template fills {N}, {index} and {subtype} placeholders.
-func fillTemplate(template, index string, cell func(int) string) string {
+func fillTemplate(template, index string, cell func(int) string, attr func(string) string) string {
 	var b strings.Builder
 	for i := 0; i < len(template); i++ {
 		if template[i] != '{' {
@@ -364,13 +364,15 @@ func fillTemplate(template, index string, cell func(int) string) string {
 			break
 		}
 		token := template[i+1 : i+end]
-		// {7|2|index} uses the first alternative that has a value.
+		// {7|2|index} uses the first alternative that has a value. A name stands for an attribute.
 		for _, option := range strings.Split(token, "|") {
 			value := ""
 			if option == "index" {
 				value = index
 			} else if n, err := strconv.Atoi(option); err == nil {
 				value = strings.TrimSpace(cell(n))
+			} else if attr != nil {
+				value = strings.TrimSpace(attr(option)) // {locale} is the row's locale attribute
 			}
 			if value != "" {
 				b.WriteString(value)

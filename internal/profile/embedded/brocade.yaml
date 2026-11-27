@@ -1,0 +1,79 @@
+# Written from Brocade's published Fabric OS MIB (SW-MIB). Fibre Channel switches sold under other
+# names, such as Connectrix, run the same software. Not yet checked against real hardware.
+id: brocade
+name: Brocade Fabric OS
+vendor: Brocade
+type: storage
+extends: generic
+provenance: [SW-MIB]
+match:
+  sys_object_id: [1.3.6.1.4.1.1588]
+entities:
+  - id: fos-switch-status
+    kind: status
+    name: Switch status
+    interval: 60
+    scalar: {state: 1.3.6.1.4.1.1588.2.1.1.1.1.7.0} # swOperStatus
+    states:
+      "1": {text: Online, level: ok}
+      "2": {text: Offline, level: critical}
+      "3": {text: Testing, level: warning}
+      "4": {text: Faulty, level: critical}
+  - id: fos-cpu
+    kind: processor
+    name: CPU
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.1588.2.1.1.1.26.1.0} # swCpuUsage
+  - id: fos-memory
+    kind: memory
+    name: Memory
+    unit: "%"
+    interval: 60
+    scalar: {value: 1.3.6.1.4.1.1588.2.1.1.1.26.6.0} # swMemUsage
+  # swSensorTable lists temperatures, fans and power supplies together; column 2 says which.
+  - id: fos-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.1588.2.1.1.1.1.22.1
+    name: "{5|index}"
+    value: 4
+    unit: "°C"
+    interval: 60
+    state: 3
+    states: &sensor
+      "1": {text: Unknown, level: warning}
+      "2": {text: Faulty, level: critical}
+      "3": {text: Below minimum, level: warning}
+      "4": {text: Normal, level: ok}
+      "5": {text: Above maximum, level: warning}
+    require:
+      2: ["1"]
+    exclude:
+      3: ["6"] # absent
+  - id: fos-fan
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.1588.2.1.1.1.1.22.1
+    name: "{5|index}"
+    value: 4
+    unit: rpm
+    interval: 60
+    state: 3
+    states: *sensor
+    require:
+      2: ["2"]
+    exclude:
+      3: ["6"]
+  - id: fos-power-supply
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.1588.2.1.1.1.1.22.1
+    name: "{5|index}"
+    interval: 60
+    state: 3
+    states: *sensor
+    require:
+      2: ["3"]
+    exclude:
+      3: ["6"]
