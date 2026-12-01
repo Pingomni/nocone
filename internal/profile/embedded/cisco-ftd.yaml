@@ -1,13 +1,20 @@
 # Cisco Secure Firewall Threat Defense (formerly Firepower Threat Defense), and the ASA it grew from.
 # It answers under Cisco's IDs, so it's told apart from other Cisco equipment by its system
 # description, and keeps everything the Cisco profile reads (CPU, memory, VPN tunnels, sessions).
-# Written from Cisco's published CISCO-FIREWALL-MIB. Not yet checked against real hardware.
+# Written from Cisco's published CISCO-FIREWALL-MIB. Connections, failover, CPU, model and software
+# version are confirmed on a Firepower 2110.
+#
+# The chassis itself (fans, power supplies, temperatures, faults and memory) comes from the
+# Firepower chassis manager's own MIBs, under 1.3.6.1.4.1.9.9.826. Written from Cisco's published
+# CISCO-FIREPOWER-EQUIPMENT-MIB, -FAULT-MIB, -SM-MIB and -TC-MIB; not yet checked against real
+# hardware. A firewall that doesn't answer them gives no rows, and nothing is shown. The 2100 series
+# fills the "Env" tables, the 4100 and 9300 the fan and power supply tables, so both are asked.
 id: cisco-ftd
 name: Cisco Secure Firewall Threat Defense
 vendor: Cisco
 type: firewall
 extends: cisco
-provenance: [CISCO-FIREWALL-MIB]
+provenance: [CISCO-FIREWALL-MIB, CISCO-FIREPOWER-EQUIPMENT-MIB, CISCO-FIREPOWER-FAULT-MIB, CISCO-FIREPOWER-SM-MIB]
 match:
   sys_descr: "(?i)(Firepower|Secure Firewall) Threat Defense|Adaptive Security Appliance"
 entities:
@@ -55,3 +62,256 @@ entities:
       4: ["(?i)failover off", "(?i)not configured"]
     attrs:
       detail: {col: 4}
+  # ---- The chassis, from the Firepower chassis manager ----
+  - id: fpr-chassis
+    kind: status
+    subtype: chassis
+    table: 1.3.6.1.4.1.9.9.826.1.20.21.1 # cfprEquipmentChassisTable
+    name: "Chassis {21|index}" # cfprEquipmentChassisId
+    interval: 300
+    state: 31 # cfprEquipmentChassisOperability
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Operable, level: ok}
+      "2": {text: Inoperable, level: critical}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Powered off, level: warning}
+      "5": {text: Power problem, level: critical}
+      "6": {text: Not fitted, level: ok}
+      "7": {text: Voltage problem, level: critical}
+      "8": {text: Thermal problem, level: critical}
+      "9": {text: Performance problem, level: warning}
+      "10": {text: Can't be reached, level: warning}
+      "11": {text: Can't be identified, level: warning}
+      "12": {text: BIOS start timed out, level: critical}
+      "13": {text: Disabled, level: ok}
+      "14": {text: Bad part data, level: warning}
+      "15": {text: Fan speed raised, level: warning}
+      "16": {text: Firmware upgrading, level: ok}
+      "82": {text: Equipment problem, level: critical}
+      "100": {text: Not supported, level: ok}
+      "104": {text: Self-test failed, level: critical}
+      "105": {text: Upgrade problem, level: warning}
+    attrs:
+      model: {col: 27}
+      serial: {col: 37}
+      reason: {col: 29}
+  - id: fpr-chassis-thermal
+    kind: status
+    subtype: temperature
+    table: 1.3.6.1.4.1.9.9.826.1.20.21.1
+    name: "Chassis {21|index} temperature"
+    interval: 300
+    state: 38 # cfprEquipmentChassisThermal
+    exclude:
+      38: ["0", "100"] # unknown or not supported says nothing
+    states:
+      "1": {text: OK, level: ok}
+      "2": {text: Far too hot, level: critical}
+      "3": {text: Too hot, level: critical}
+      "4": {text: Warm, level: warning}
+      "5": {text: Cool, level: warning}
+      "6": {text: Too cold, level: critical}
+      "7": {text: Far too cold, level: critical}
+  # The MIB gives no units for these. The chassis manager shows them in degrees Celsius and watts.
+  - id: fpr-cpu-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.9.9.826.1.20.149.1 # cfprEquipmentChassisEnvTable
+    name: CPU temperature
+    value: 4 # cfprEquipmentChassisEnvCpuTemp
+    unit: "°C"
+    interval: 300
+    exclude:
+      4: ["0"]
+  - id: fpr-inlet-temperature
+    kind: sensor
+    subtype: temperature
+    table: 1.3.6.1.4.1.9.9.826.1.20.149.1
+    name: Inlet temperature
+    value: 5 # cfprEquipmentChassisEnvInletTemp
+    unit: "°C"
+    interval: 300
+    exclude:
+      5: ["0"]
+  - id: fpr-power
+    kind: sensor
+    subtype: power
+    table: 1.3.6.1.4.1.9.9.826.1.20.149.1
+    name: Power drawn
+    value: 10 # cfprEquipmentChassisEnvTotalPower
+    unit: W
+    interval: 300
+    exclude:
+      10: ["0"]
+  - id: fpr-fan-env
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.9.9.826.1.20.153.1 # cfprEquipmentFanEnvTable
+    name: "Fan {9|index}" # cfprEquipmentFanEnvId
+    value: 7 # cfprEquipmentFanEnvFanSpeed
+    unit: rpm
+    interval: 300
+    state: 8 # cfprEquipmentFanEnvFanStatus
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Operable, level: ok}
+      "2": {text: Inoperable, level: critical}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Powered off, level: warning}
+      "5": {text: Power problem, level: critical}
+      "6": {text: Not fitted, level: ok}
+      "7": {text: Voltage problem, level: critical}
+      "8": {text: Thermal problem, level: critical}
+      "9": {text: Performance problem, level: warning}
+      "10": {text: Can't be reached, level: warning}
+      "11": {text: Can't be identified, level: warning}
+      "12": {text: BIOS start timed out, level: critical}
+      "13": {text: Disabled, level: ok}
+      "14": {text: Bad part data, level: warning}
+      "15": {text: Fan speed raised, level: warning}
+      "16": {text: Firmware upgrading, level: ok}
+      "82": {text: Equipment problem, level: critical}
+      "100": {text: Not supported, level: ok}
+      "104": {text: Self-test failed, level: critical}
+      "105": {text: Upgrade problem, level: warning}
+  - id: fpr-psu-env
+    kind: status
+    subtype: power_supply
+    table: 1.3.6.1.4.1.9.9.826.1.20.157.1 # cfprEquipmentPsuEnvTable
+    name: "Power supply {4|index}" # cfprEquipmentPsuEnvId
+    interval: 300
+    state: 5 # cfprEquipmentPsuEnvOperStatus
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Operable, level: ok}
+      "2": {text: Inoperable, level: critical}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Powered off, level: warning}
+      "5": {text: Power problem, level: critical}
+      "6": {text: Not fitted, level: ok}
+      "7": {text: Voltage problem, level: critical}
+      "8": {text: Thermal problem, level: critical}
+      "9": {text: Performance problem, level: warning}
+      "10": {text: Can't be reached, level: warning}
+      "11": {text: Can't be identified, level: warning}
+      "12": {text: BIOS start timed out, level: critical}
+      "13": {text: Disabled, level: ok}
+      "14": {text: Bad part data, level: warning}
+      "15": {text: Fan speed raised, level: warning}
+      "16": {text: Firmware upgrading, level: ok}
+      "82": {text: Equipment problem, level: critical}
+      "100": {text: Not supported, level: ok}
+      "104": {text: Self-test failed, level: critical}
+      "105": {text: Upgrade problem, level: warning}
+  - id: fpr-fan
+    kind: status
+    subtype: fan
+    table: 1.3.6.1.4.1.9.9.826.1.20.34.1 # cfprEquipmentFanTable
+    name: "Fan {8}-{5}" # module and fan number
+    interval: 300
+    state: 11 # cfprEquipmentFanOperability
+    exclude:
+      14: ["1"] # an empty bay
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Operable, level: ok}
+      "2": {text: Inoperable, level: critical}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Powered off, level: warning}
+      "5": {text: Power problem, level: critical}
+      "6": {text: Not fitted, level: ok}
+      "7": {text: Voltage problem, level: critical}
+      "8": {text: Thermal problem, level: critical}
+      "9": {text: Performance problem, level: warning}
+      "10": {text: Can't be reached, level: warning}
+      "11": {text: Can't be identified, level: warning}
+      "12": {text: BIOS start timed out, level: critical}
+      "13": {text: Disabled, level: ok}
+      "14": {text: Bad part data, level: warning}
+      "15": {text: Fan speed raised, level: warning}
+      "16": {text: Firmware upgrading, level: ok}
+      "82": {text: Equipment problem, level: critical}
+      "100": {text: Not supported, level: ok}
+      "104": {text: Self-test failed, level: critical}
+      "105": {text: Upgrade problem, level: warning}
+    attrs:
+      model: {col: 7}
+      serial: {col: 16}
+  - id: fpr-fan-speed
+    kind: sensor
+    subtype: fanspeed
+    table: 1.3.6.1.4.1.9.9.826.1.20.40.1 # cfprEquipmentFanStatsTable
+    name: "Fan {index}"
+    value: 5 # cfprEquipmentFanStatsSpeed
+    unit: rpm
+    interval: 300
+    attrs:
+      path: {col: 2}
+  - id: fpr-psu
+    kind: status
+    subtype: power_supply
+    table: 1.3.6.1.4.1.9.9.826.1.20.109.1 # cfprEquipmentPsuTable
+    name: "Power supply {6|index}" # cfprEquipmentPsuId
+    interval: 300
+    state: 10 # cfprEquipmentPsuOperability
+    exclude:
+      15: ["1"] # an empty bay
+    states:
+      "0": {text: Unknown, level: ok}
+      "1": {text: Operable, level: ok}
+      "2": {text: Inoperable, level: critical}
+      "3": {text: Degraded, level: warning}
+      "4": {text: Powered off, level: warning}
+      "5": {text: Power problem, level: critical}
+      "6": {text: Not fitted, level: ok}
+      "7": {text: Voltage problem, level: critical}
+      "8": {text: Thermal problem, level: critical}
+      "9": {text: Performance problem, level: warning}
+      "10": {text: Can't be reached, level: warning}
+      "11": {text: Can't be identified, level: warning}
+      "12": {text: BIOS start timed out, level: critical}
+      "13": {text: Disabled, level: ok}
+      "14": {text: Bad part data, level: warning}
+      "15": {text: Fan speed raised, level: warning}
+      "16": {text: Firmware upgrading, level: ok}
+      "82": {text: Equipment problem, level: critical}
+      "100": {text: Not supported, level: ok}
+      "104": {text: Self-test failed, level: critical}
+      "105": {text: Upgrade problem, level: warning}
+    attrs:
+      model: {col: 7}
+      serial: {col: 21}
+      watts: {col: 19}
+      reason: {col: 8}
+  # What the chassis manager has wrong with it right now. A fault that clears goes away.
+  - id: fpr-fault
+    kind: status
+    subtype: fault
+    table: 1.3.6.1.4.1.9.9.826.1.1.1.1 # cfprFaultInstTable
+    name: "{11|5|index}" # the fault's own description, else what it affects
+    interval: 300
+    state: 20 # cfprFaultInstSeverity
+    exclude:
+      20: ["0"] # cleared
+    states:
+      "1": {text: Info, level: ok}
+      "2": {text: Condition, level: ok}
+      "3": {text: Warning, level: warning}
+      "4": {text: Minor, level: warning}
+      "5": {text: Major, level: critical}
+      "6": {text: Critical, level: critical}
+    attrs:
+      affects: {col: 5}
+      times: {col: 16}
+  # The security module the firewall software runs on.
+  - id: fpr-memory
+    kind: memory
+    table: 1.3.6.1.4.1.9.9.826.1.71.20.1 # cfprSmMonitorTable
+    name: Security module memory
+    value: 11 # cfprSmMonitorMemUsedKb
+    percent: 10 # cfprSmMonitorMemTotalKb
+    unit: "%"
+    interval: 300
+    exclude:
+      10: ["0"]
