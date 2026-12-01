@@ -81,3 +81,33 @@ func TestTimeLeftKeepsTimeToStore(t *testing.T) {
 		t.Fatal("plenty of time should be left")
 	}
 }
+
+// What a slow device's tables gave before a restart is remembered after it.
+func TestSeedKeepsSparingAcrossRestart(t *testing.T) {
+	c := NewCollector(time.Second, 1, nil)
+	now := time.Now()
+	if !c.NeedsSeed("dev") {
+		t.Fatal("a new device needs seeding")
+	}
+	c.Seed("dev", map[string]Part{
+		"empty-table":    {Kind: "sensor", At: now.Add(-10 * time.Minute).Unix()},
+		"timing-out":     {Kind: "vpn_tunnel", Failure: "timeout", At: now.Add(-5 * time.Minute).Unix()},
+		"has-rows":       {Kind: "processor", Rows: 4, At: now.Add(-time.Minute).Unix()},
+		"refused":        {Kind: "sensor", Failure: "refused", At: now.Add(-time.Minute).Unix()},
+		"empty-long-ago": {Kind: "sensor", At: now.Add(-3 * time.Hour).Unix()},
+	}, now)
+	if c.NeedsSeed("dev") {
+		t.Fatal("seeded twice")
+	}
+	c.slow["dev"] = true
+	specs := []profile.Spec{{ID: "empty-table"}, {ID: "timing-out"}, {ID: "has-rows"}, {ID: "refused"}, {ID: "empty-long-ago"}}
+	got := ids(c.dueSpecs("dev", specs, now))
+	if got["empty-table"] || got["timing-out"] || !got["has-rows"] || !got["refused"] || !got["empty-long-ago"] {
+		t.Fatalf("after restart asks %v", got)
+	}
+	// A later Seed changes nothing: what this process has seen since counts for more.
+	c.Seed("dev", map[string]Part{"has-rows": {At: now.Unix()}}, now)
+	if _, ok := c.empty["dev"]["has-rows"]; ok {
+		t.Fatal("seeded again")
+	}
+}

@@ -142,6 +142,8 @@ type Collector struct {
 	// for tables it doesn't have.
 	empty map[string]map[string]time.Time
 	slow  map[string]bool
+	// seeded is the devices whose last known empty tables have been taken over from before a restart.
+	seeded map[string]bool
 }
 
 const (
@@ -164,7 +166,7 @@ func NewCollector(timeout time.Duration, retries int, lib *profile.Library) *Col
 	if retries == 0 {
 		retries = 1
 	}
-	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, identity: map[string]identitySeen{}, lastRun: map[string]map[string]time.Time{}, empty: map[string]map[string]time.Time{}, slow: map[string]bool{}}
+	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, identity: map[string]identitySeen{}, lastRun: map[string]map[string]time.Time{}, empty: map[string]map[string]time.Time{}, slow: map[string]bool{}, seeded: map[string]bool{}}
 }
 
 // Collect polls a device. An unreachable device gives a result saying so, which is a normal outcome.
@@ -478,6 +480,34 @@ func (c *Collector) dueSpecs(deviceID string, specs []profile.Spec, now time.Tim
 		}
 	}
 	return due
+}
+
+// NeedsSeed says whether a device's earlier results still have to be handed over with Seed.
+func (c *Collector) NeedsSeed(deviceID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.seeded[deviceID]
+}
+
+// Seed takes over what a device's tables gave before this process started, so that a restart
+// doesn't make a slow device answer again for every table it lacks or times out on.
+func (c *Collector) Seed(deviceID string, parts map[string]Part, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seeded[deviceID] {
+		return
+	}
+	c.seeded[deviceID] = true
+	for id, part := range parts {
+		at := time.Unix(part.At, 0)
+		if (part.Rows > 0 && part.Failure == "") || (part.Failure != "" && part.Failure != "timeout") || now.Sub(at) >= emptyRecheck || at.After(now) {
+			continue
+		}
+		if c.empty[deviceID] == nil {
+			c.empty[deviceID] = map[string]time.Time{}
+		}
+		c.empty[deviceID][id] = at
+	}
 }
 
 // unmark makes readings that weren't reached due again on the next poll.

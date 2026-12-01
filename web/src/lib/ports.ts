@@ -33,12 +33,14 @@ const LOGICAL_TYPES = new Set([23, 24, 131, 135, 136, 161, 209])
 // their real ports with a type of "other", and this is what still tells them apart.
 const HARDWARE_NAME = /^((fast|gigabit|tengigabit|twentyfivegig|fortygigabit|hundredgig)?e(thernet)?|management|mgmt)\s?\d+(\/\d+)*$/i
 
-type Classified = Pick<Port, 'if_type' | 'name'> & { connector_present?: boolean }
+type Classified = Pick<Port, 'if_type' | 'name'> & { connector_present?: boolean; layer?: Port['layer'] }
 
 export function portKind(port: Classified): PortKind {
   if (VLAN_INTERFACE.test(port.name)) return 'vlan'
   if (port.if_type === 135 || SUB_INTERFACE.test(port.name)) return 'sub'
   if (LINUX_VIRTUAL.test(port.name) || INTERNAL.test(port.name)) return 'virtual'
+  // The server has worked it out from the device's ports as a whole, where one port alone can't say.
+  if (port.layer) return port.layer === 'lag' ? 'virtual' : port.layer
   if (PHYSICAL_TYPES.has(port.if_type)) return 'physical'
   if (LOGICAL_TYPES.has(port.if_type)) return 'virtual'
   if (HARDWARE_NAME.test(port.name)) return 'physical'
@@ -55,6 +57,7 @@ export const isPhysical = (port: Classified) => portKind(port) === 'physical'
 export function portTypeName(port: Classified): string {
   if (/^irb/i.test(port.name) && portKind(port) === 'vlan') return 'IRB (routed VLAN)'
   if (/^bd/i.test(port.name) && portKind(port) === 'vlan') return 'Bridge domain'
+  if (port.layer === 'lag') return 'Link aggregate'
   if (portKind(port) === 'vlan') return 'VLAN interface'
   if (portKind(port) === 'sub') return 'Sub-interface'
   // A real port whose device reports an odd type is still an Ethernet port to whoever reads this.

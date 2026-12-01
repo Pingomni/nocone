@@ -112,7 +112,10 @@ type Port struct {
 	InUnknown        int64      `json:"in_unknown"`
 	Promiscuous      bool       `json:"promiscuous"`
 	ConnectorPresent bool       `json:"connector_present"`
-	HasIPv6          bool       `json:"has_ipv6"`
+	// Layer is "physical", "sub" or "lag" where the device's own interface types can't say, and
+	// empty where they can.
+	Layer   string `json:"layer,omitempty"`
+	HasIPv6 bool   `json:"has_ipv6"`
 	// LastChangeAt is when the port last changed state, if the device says.
 	LastChangeAt *time.Time `json:"last_change_at"`
 }
@@ -557,6 +560,7 @@ func (s *Store) Ports(ctx context.Context, tenantID, deviceID string) ([]Port, e
 		}
 		return rows.Err()
 	})
+	markLayers(out)
 	return out, err
 }
 

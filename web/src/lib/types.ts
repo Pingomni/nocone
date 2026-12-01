@@ -111,6 +111,8 @@ export interface Port {
   in_unknown: number
   promiscuous: boolean
   connector_present: boolean
+  /** Set where the device's interface types can't tell a real port from what's built on it. */
+  layer?: 'physical' | 'sub' | 'lag'
   has_ipv6: boolean
   vlans: { id: number; tagged: boolean }[]
   ignored: boolean

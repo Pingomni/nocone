@@ -242,6 +242,17 @@ func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
 	}); err != nil {
 		slog.Warn("read custom OIDs", "device", job.ID, "error", err) // the rest of the poll still runs
 	}
+	if p.collector.NeedsSeed(job.ID) {
+		var raw []byte
+		parts := map[string]Part{}
+		err := db.AsSystem(ctx, p.pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT poll_parts FROM devices WHERE id = $1`, job.ID).Scan(&raw)
+		})
+		if err == nil {
+			_ = json.Unmarshal(raw, &parts)
+		}
+		p.collector.Seed(job.ID, parts, time.Now())
+	}
 	result := p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, DisabledKinds: job.Disabled, SNMP: creds, Custom: CustomReads(custom)})
 	// What was read is stored even when reading used up the poll's time: a slow device would
 	// otherwise lose every reading of that poll, ports included.
