@@ -117,6 +117,12 @@ type PortType struct {
 	Up        int    `json:"up"`
 	WithMAC   int    `json:"with_mac"`
 	WithSpeed int    `json:"with_speed"`
+	// SharedMAC is how many have a MAC address that another port of the device has too, as
+	// sub-interfaces and members of a bundle do. OwnMAC have one nobody else has.
+	SharedMAC int `json:"shared_mac"`
+	OwnMAC    int `json:"own_mac"`
+	// SpeedsMbps is the speeds seen, the commonest first, at most four.
+	SpeedsMbps []int64 `json:"speeds_mbps,omitempty"`
 }
 
 // DeviceReadings is the readings of one kind.
@@ -261,7 +267,8 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			return err
 		}
 
-		typeRows, err := tx.Query(ctx, `SELECT p.device_id::text, p.if_type, COALESCE(p.connector_present, false), p.name, p.admin_up AND p.oper_up, COALESCE(p.mac, '') <> '', COALESCE(p.speed_bps, 0) > 0 FROM ports p`)
+		typeRows, err := tx.Query(ctx, `SELECT p.device_id::text, p.if_type, COALESCE(p.connector_present, false), p.name, p.admin_up AND p.oper_up, COALESCE(p.mac, '') <> '', COALESCE(p.speed_bps, 0) > 0,
+			       COALESCE(p.mac, '') <> '' AND count(*) OVER (PARTITION BY p.device_id, p.mac) > 1, (COALESCE(p.speed_bps, 0) / 1000000)::bigint FROM ports p`)
 		if err != nil {
 			return err
 		}
@@ -273,8 +280,10 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 		types := map[typeKey]*PortType{}
 		var tk typeKey
 		var name string
-		var up, mac, speed bool
-		if _, err := pgx.ForEachRow(typeRows, []any{&tk.id, &tk.ifType, &tk.connector, &name, &up, &mac, &speed}, func() error {
+		var up, mac, speed, shared bool
+		var mbps int64
+		speeds := map[typeKey]map[int64]int{}
+		if _, err := pgx.ForEachRow(typeRows, []any{&tk.id, &tk.ifType, &tk.connector, &name, &up, &mac, &speed, &shared, &mbps}, func() error {
 			tk.shape = nameShape(name)
 			pt := types[tk]
 			if pt == nil {
@@ -287,6 +296,17 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			}
 			if mac {
 				pt.WithMAC++
+				if shared {
+					pt.SharedMAC++
+				} else {
+					pt.OwnMAC++
+				}
+			}
+			if mbps > 0 {
+				if speeds[tk] == nil {
+					speeds[tk] = map[int64]int{}
+				}
+				speeds[tk][mbps]++
 			}
 			if speed {
 				pt.WithSpeed++
@@ -296,6 +316,19 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			return err
 		}
 		for k, pt := range types {
+			for v := range speeds[k] {
+				pt.SpeedsMbps = append(pt.SpeedsMbps, v)
+			}
+			seen := speeds[k]
+			sort.Slice(pt.SpeedsMbps, func(a, b int) bool {
+				if seen[pt.SpeedsMbps[a]] != seen[pt.SpeedsMbps[b]] {
+					return seen[pt.SpeedsMbps[a]] > seen[pt.SpeedsMbps[b]]
+				}
+				return pt.SpeedsMbps[a] > pt.SpeedsMbps[b]
+			})
+			if len(pt.SpeedsMbps) > 4 {
+				pt.SpeedsMbps = pt.SpeedsMbps[:4]
+			}
 			if d := byID[k.id]; d != nil {
 				d.PortTypes = append(d.PortTypes, *pt)
 			}

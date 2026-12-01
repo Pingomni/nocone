@@ -38,8 +38,10 @@ export function portKind(port: Classified): PortKind {
   if (LINUX_VIRTUAL.test(port.name)) return 'virtual'
   if (PHYSICAL_TYPES.has(port.if_type)) return 'physical'
   if (LOGICAL_TYPES.has(port.if_type)) return 'virtual'
-  // A device that says the port has a connector, or names it as hardware, has a real port there.
-  return port.connector_present || HARDWARE_NAME.test(port.name) ? 'physical' : 'virtual'
+  if (HARDWARE_NAME.test(port.name)) return 'physical'
+  // Cisco firewalls report type 53 for everything and say every interface has a connector, named
+  // sub-interfaces and port-channels included, so there the connector says nothing.
+  return port.if_type !== 53 && port.connector_present ? 'physical' : 'virtual'
 }
 
 export const PORT_KIND_LABEL: Record<PortKind, string> = { physical: 'Physical', vlan: 'VLAN interfaces', sub: 'Sub-interfaces', virtual: 'Other virtual' }
