@@ -70,13 +70,14 @@ func (s *Server) handleHTTPSOwn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Cert string `json:"cert_pem"`
-		Key  string `json:"key_pem"`
+		Cert   string `json:"cert_pem"`
+		Key    string `json:"key_pem"`
+		Domain string `json:"domain"`
 	}
 	if !decodeLargeJSON(w, r, &in, 1<<20) {
 		return
 	}
-	cert, err := s.webTLS.UseOwn(r.Context(), in.Cert, in.Key)
+	cert, err := s.webTLS.UseOwn(r.Context(), in.Cert, in.Key, in.Domain)
 	if err != nil {
 		s.httpsError(w, "use own certificate", err)
 		return

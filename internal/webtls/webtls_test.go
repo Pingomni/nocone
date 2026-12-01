@@ -106,10 +106,10 @@ func TestParseOwn(t *testing.T) {
 
 func TestCleanName(t *testing.T) {
 	good := map[string]string{
-		"noc.example.com":                 "noc.example.com",
+		"noc.example.com":                  "noc.example.com",
 		" https://NOC.Example.com:8443/x ": "noc.example.com",
-		"noc.example.com.":                "noc.example.com",
-		"bücher.example":                  "xn--bcher-kva.example",
+		"noc.example.com.":                 "noc.example.com",
+		"bücher.example":                   "xn--bcher-kva.example",
 	}
 	for in, want := range good {
 		if got, err := cleanName(in, false); err != nil || got != want {
@@ -186,7 +186,11 @@ func TestManagerSwitches(t *testing.T) {
 	}
 
 	own := issue(t, "own.example.com", nil, now.Add(-time.Hour), now.AddDate(1, 0, 0), false)
-	if _, err := m.UseOwn(ctx, string(own.certPEM), string(own.keyPEM)); err != nil {
+	// A domain the certificate doesn't cover is refused, with the names it does cover.
+	if _, err := m.UseOwn(ctx, string(own.certPEM), string(own.keyPEM), "noc.other.com"); err == nil || !strings.Contains(err.Error(), "is for own.example.com, not noc.other.com") {
+		t.Fatalf("wrong domain: %v", err)
+	}
+	if _, err := m.UseOwn(ctx, string(own.certPEM), string(own.keyPEM), "https://own.example.com/"); err != nil {
 		t.Fatal(err)
 	}
 	if got := served(t, m).Subject.CommonName; got != "own.example.com" {
@@ -236,7 +240,7 @@ func TestManagerSwitches(t *testing.T) {
 	}
 
 	// Refusals leave things as they were.
-	if _, err := m.UseOwn(ctx, string(own.certPEM), string(installed.keyPEM)); err == nil {
+	if _, err := m.UseOwn(ctx, string(own.certPEM), string(installed.keyPEM), ""); err == nil {
 		t.Fatal("mismatched key accepted")
 	}
 	if err := m.LetsEncrypt(ctx, "10.1.1.1", ""); err == nil {

@@ -306,7 +306,7 @@ function HttpsForm({ info, onDone }: { info: HttpsInfo; onDone: (message: string
   const [key, setKey] = useState('')
   const act = useMutation({
     mutationFn: () => choice === 'letsencrypt' ? api.post<HttpsInfo>('/platform/https/letsencrypt', { domain, email })
-      : choice === 'own' ? api.post<HttpsInfo>('/platform/https/own', { cert_pem: cert, key_pem: key })
+      : choice === 'own' ? api.post<HttpsInfo>('/platform/https/own', { cert_pem: cert, key_pem: key, domain })
       : api.post<HttpsInfo>('/platform/https/self-signed', { domain }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['https'] })
@@ -343,6 +343,7 @@ function HttpsForm({ info, onDone }: { info: HttpsInfo; onDone: (message: string
         <>
           <p className="dim config-note">From your company's certificate authority or one you bought. Paste them in PEM form, or pick the files. Include the intermediate certificates after yours so every browser trusts it.</p>
           <div className="ipam-fields">
+            <Text label="Domain name" value={domain} onChange={setDomain} mono placeholder="noc.example.com" hint="The name people use to reach this server. The certificate must be made for it, or for a wildcard that covers it." />
             <Pem label="Certificate, with its chain" value={cert} onChange={setCert} placeholder="-----BEGIN CERTIFICATE-----" hint={<PemFile label="Load from file…" onLoad={setCert} />} />
             <Pem label="Private key" value={key} onChange={setKey} placeholder="-----BEGIN PRIVATE KEY-----" hint={<><PemFile label="Load from file…" onLoad={setKey} /> Stored encrypted, and never shown again. It can't have a password.</>} />
           </div>

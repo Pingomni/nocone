@@ -447,17 +447,31 @@ func (m *Manager) UseInstalled(ctx context.Context) error {
 }
 
 // UseOwn stores a certificate and key that someone brings. The key may also come in the certificate's
-// text. Intermediate certificates may follow, in any order.
-func (m *Manager) UseOwn(ctx context.Context, certText, keyText string) (*CertInfo, error) {
+// text. Intermediate certificates may follow, in any order. When a domain is given, the certificate
+// must cover it, so a certificate for another name is refused rather than served.
+func (m *Manager) UseOwn(ctx context.Context, certText, keyText, domain string) (*CertInfo, error) {
 	certPEM, key, err := ParseOwn(certText, keyText, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	pair, _ := tls.X509KeyPair(certPEM, key)
 	leaf, _ := x509.ParseCertificate(pair.Certificate[0])
-	domain := leaf.Subject.CommonName
-	if len(leaf.DNSNames) > 0 {
-		domain = leaf.DNSNames[0]
+	if strings.TrimSpace(domain) != "" {
+		if domain, err = cleanName(domain, true); err != nil {
+			return nil, err
+		}
+		if err := leaf.VerifyHostname(domain); err != nil {
+			names := describe(&pair).Names
+			if len(names) == 0 {
+				names = []string{leaf.Subject.CommonName}
+			}
+			return nil, UserError(fmt.Sprintf("This certificate is for %s, not %s. Use the certificate made for %s, or change the domain name.", strings.Join(names, ", "), domain, domain))
+		}
+	} else {
+		domain = leaf.Subject.CommonName
+		if len(leaf.DNSNames) > 0 {
+			domain = leaf.DNSNames[0]
+		}
 	}
 	if err := m.save(ctx, SourceUploaded, domain, "", string(certPEM), key); err != nil {
 		return nil, err

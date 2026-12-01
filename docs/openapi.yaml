@@ -329,7 +329,7 @@ paths:
   /platform/https/letsencrypt:
     post: {summary: "Ask Let's Encrypt for a certificate for domain, with an optional email. It runs in the background; the certificate changes only when one arrives (platform administrators)", responses: {'202': {description: Asking}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
   /platform/https/own:
-    post: {summary: "Serve your own certificate. cert_pem holds it and its chain, key_pem its private key, which is stored encrypted (platform administrators)", responses: {'200': {description: Success}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
+    post: {summary: "Serve your own certificate. cert_pem holds it and its chain, key_pem its private key, which is stored encrypted; domain, when given, must be a name the certificate covers (platform administrators)", responses: {'200': {description: Success}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
   /platform/https/self-signed:
     post: {summary: "Make and serve a self-signed certificate for domain, a name or address (platform administrators)", responses: {'200': {description: Success}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
   /platform/https/installed:

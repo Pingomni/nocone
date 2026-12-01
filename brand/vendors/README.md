@@ -6,7 +6,9 @@ The files come from [Simple Icons](https://simpleicons.org) 15.22.0, unchanged. 
 
 Two aren't from that collection: `hpe.svg` is HPE's 2025 logo as published on hpe.com (the copy on Wikimedia Commons, rebuilt as filled shapes), and `brocade.svg` is Brocade's logo from Wikimedia Commons, flattened to plain paths without the ® mark. Both are drawn in one color.
 
-Arista, Aruba, Extreme, Microsoft and APC have no logo here yet, so those devices show their initial instead. A related company's logo is never used in their place.
+The logos of Adtran, ADVA, Alcatel-Lucent Enterprise, Allied Telesis, Arista, HPE Aruba Networking, Avaya, Aviat, Axis, Barracuda, Blue Coat, Brother, Cambium, Canon, Dahua, Eaton, Hikvision, IBM, Lexmark, OKI, Oracle, Ricoh, Sharp, Vertiv, Windows and ZTE come from Wikimedia Commons, where each file is marked public domain (a plain text logo, or one too simple to be protected by copyright). They were flattened to plain paths in one color. Taglines and secondary lines, such as Ricoh's "imagine. change.", were left out. The trademarks still belong to their owners.
+
+A brand with no logo here shows its initial instead. A related company's logo is never used in its place.
 
 ## Add, replace or remove a logo
 
