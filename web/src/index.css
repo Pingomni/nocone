@@ -2481,3 +2481,53 @@ a.problem-title:hover{color:var(--accent);text-decoration:underline}
 .capture-running{display:inline-flex;align-items:center;gap:6px;color:var(--ink2)}
 .capture-failed{color:var(--danger)}
 .model-note{margin:0 0 14px;padding:9px 12px;border-left:3px solid var(--warning);border-radius:4px;background:var(--raise);font-size:13px;color:var(--ink2)}
+
+/* A UPS's page: supply in, battery, load out, with the path the power takes drawn between them. */
+.role-figure{color:var(--ink);text-decoration:none;font-variant-numeric:tabular-nums}
+.role-figure:hover{color:var(--accent);text-decoration:underline}
+.role-figure span{color:var(--ink2);margin-right:6px}
+.ups-flow{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1.15fr) 28px minmax(0,1fr);align-items:stretch}
+.ups-node{padding:12px 14px;border:1px solid var(--grid);border-radius:8px;min-width:0}
+.ups-node h3{display:flex;align-items:center;gap:7px;margin:0 0 8px;font-size:12.5px;font-weight:560;color:var(--ink2)}
+.ups-node h3 svg{flex:none}
+.ups-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:0 0 8px;font-size:26px;font-weight:650;line-height:1.1;letter-spacing:-.02em;color:var(--ink)}
+.ups-head .role-figure{font-size:inherit}
+.ups-state{font-size:13px;font-weight:500;letter-spacing:0;color:var(--ink2)}
+.ups-meter{height:8px;margin-bottom:10px}
+.ups-meter span{background:var(--good)}
+.ups-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.ups-lines li{display:flex;justify-content:space-between;gap:12px}
+.ups-lines li span{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ups-link{align-self:center;height:3px;background:var(--good);border-radius:2px}
+.ups-node.lost{border-style:dashed}
+.ups-node.lost .ups-head{color:var(--critical);font-size:20px}
+.ups-panel.battery .ups-link.in{background:none;border-top:3px dashed var(--base);height:0}
+.ups-panel.battery .ups-link.out{background:var(--serious)}
+.ups-panel.battery .ups-node.battery{border-color:var(--serious);box-shadow:inset 0 0 0 1px var(--serious)}
+.ups-alert{margin:0 0 12px}
+.role-states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 24px;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--grid);font-size:13px}
+.role-states div{display:flex;justify-content:space-between;gap:12px;min-width:0}
+.role-states dt{color:var(--ink2)}
+.role-states dd{margin:0;text-align:right}
+.role-sub{margin:14px 0 6px;font-size:13px;font-weight:600}
+@media (max-width:760px){
+  .ups-flow{grid-template-columns:minmax(0,1fr)}
+  .ups-link{width:3px;height:18px;justify-self:center}
+  .ups-panel.battery .ups-link.in{border-top:0;border-left:3px dashed var(--base);width:0;height:18px}
+}
+
+/* A printer's page: each supply in the colour of its ink. */
+.supply-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.supply{display:grid;grid-template-columns:14px minmax(90px,1.1fr) minmax(80px,2fr) 44px minmax(0,88px);align-items:center;gap:10px;font-size:13px;--ink-colour:var(--series-1)}
+.supply.black{--ink-colour:var(--ink)}.supply.cyan{--ink-colour:#00A4C7}.supply.magenta{--ink-colour:#D6338A}.supply.yellow{--ink-colour:#E3B505}
+.supply-ink{width:12px;height:12px;border-radius:3px;background:var(--ink-colour);box-shadow:0 0 0 1px var(--ring)}
+.supply-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.supply-track{height:12px;border-radius:3px;background:var(--track);overflow:hidden}
+.supply-track span{display:block;height:100%;min-width:2px;background:var(--ink-colour)}
+.supply-value{text-align:right;font-weight:600}
+.supply-flag{font-size:12px;color:var(--ink2);white-space:nowrap}
+.supply.warning .supply-flag{color:var(--serious);font-weight:600}
+.supply.critical .supply-flag,.supply.critical .supply-value{color:var(--critical);font-weight:650}
+.supply-none{grid-column:3 / -1}
+.printer-alerts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:13px}
+@media (max-width:560px){.supply{grid-template-columns:14px minmax(0,1fr) 44px}.supply-track{grid-column:1 / -1;order:5}.supply-flag{grid-column:1 / -1;order:6}.supply-none{grid-column:2 / -1}}

@@ -23,6 +23,8 @@ import { HealthPanel } from '../device/HealthPanel'
 import { HealthTab } from '../device/HealthTab'
 import { AppsTab } from '../device/AppsTab'
 import { PortsPanel } from '../device/PortsPanel'
+import { deviceRole, printerReadings, upsReadings } from '../device/role'
+import { PrinterGraphs, PrinterPanel, printerSummary, UpsGraphs, UpsPanel, upsSummary } from '../device/RolePanels'
 import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
 import { ago, bits, count, duration } from '../lib/format'
@@ -171,6 +173,9 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
   const inTotal = portList.reduce((sum, p) => sum + p.in_bps, 0)
   const outTotal = portList.reduce((sum, p) => sum + p.out_bps, 0)
   const openAlerts = alerts.data ?? []
+  // A UPS or a printer leads with what it's for, where a switch or router leads with its ports.
+  const role = d.snmp_version === 'none' ? null : deviceRole(entityList)
+  const roleFigures = role === 'ups' ? upsSummary(upsReadings(entityList)) : role === 'printer' ? printerSummary(printerReadings(entityList)) : []
   const has = (kinds: string[]) => entityList.some(e => kinds.includes(e.kind))
   const vlans = entityList.filter(e => e.kind === 'vlan')
   const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind) && !APP_KINDS.includes(e.kind))
@@ -203,7 +208,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
           <DeviceStatus device={d} />
         </div>
         <div className="device-actions">
-          {portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
+          {!role && portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
           {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           <Menu align="right" label="Actions">
@@ -237,9 +242,13 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
           </>
         ) : (
           <>
-            <div><span>Ports up</span><button type="button" className="ipam-link" onClick={() => openTab('ports')}><strong>{count(d.ports_up)} / {count(d.ports_total)}</strong></button></div>
-            <div><span>Traffic</span><strong>{bits(inTotal)} in, {bits(outTotal)} out</strong></div>
-            <div><span>CPU</span><strong>{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</strong></div>
+            {role ? roleFigures.map(([label, value, bad]) => <div key={label}><span>{label}</span><strong className={bad ? 'hero-bad' : undefined}>{value}</strong></div>) : (
+              <>
+                <div><span>Ports up</span><button type="button" className="ipam-link" onClick={() => openTab('ports')}><strong>{count(d.ports_up)} / {count(d.ports_total)}</strong></button></div>
+                <div><span>Traffic</span><strong>{bits(inTotal)} in, {bits(outTotal)} out</strong></div>
+                <div><span>CPU</span><strong>{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</strong></div>
+              </>
+            )}
             <div><span>Latency</span><strong>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</strong></div>
             <div><span>Uptime</span><strong>{d.status === 'up' ? duration(d.uptime_s) : '–'}</strong></div>
           </>
@@ -264,14 +273,19 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
         <div className="device-layout">
           <div className="device-main">
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
-            {portList.length > 0 && <PortsPanel ports={portList} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
-            {portList.length > 0 && (
+            {role === 'ups' && <UpsPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
+            {role === 'printer' && <PrinterPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
+            {/* Its network card's one port says little about a UPS or a printer, so ports keep to their tab. */}
+            {!role && portList.length > 0 && <PortsPanel ports={portList} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
+            {!role && portList.length > 0 && (
               <section className="panel">
                 <h2 className="panel-title">Traffic</h2>
                 <div className="chart"><UPlotChart data={traffic.data} colors={['--series-1', '--series-2']} fmt={bits} area label="Device traffic" compact history={{ src: `${base}/metrics?kind=traffic`, area: true }} /></div>
               </section>
             )}
             <div className="device-graphs">
+              {role === 'ups' && <UpsGraphs deviceId={id} entities={entityList} range={range} />}
+              {role === 'printer' && <PrinterGraphs deviceId={id} entities={entityList} range={range} />}
               {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
               {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}
               <MiniGraph title="Latency" data={latency.data} fmt={ms} src={`${base}/metrics?kind=latency`} />
