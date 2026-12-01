@@ -58,7 +58,9 @@ func Problems(devices []DeviceReport, models []Model, extra []Problem) []Problem
 			}
 			add("critical", "devices", statusLabel(d.Status)+": "+reason, "", d.ID, 1)
 		}
-		if snmp && d.SysObjectID == "" && d.Status == "up" {
+		// Some equipment answers without a system object ID: tables with rows show that it answered.
+		answered := d.SysObjectID != "" || len(d.Tables.WithRows) > 0
+		if snmp && !answered && d.Status == "up" {
 			add("warning", "devices", "Answers ping but has never answered SNMP", "Check the SNMP version, community or user, and that the device allows this server.", d.ID, 1)
 		}
 		if d.Poll.Late {
@@ -102,7 +104,7 @@ func Problems(devices []DeviceReport, models []Model, extra []Problem) []Problem
 		if polled && d.Ports.Stale > 0 && d.Ports.Stale == d.Ports.Total {
 			add("warning", "ports", "Ports stopped updating", "None of its ports were updated in the last three polls.", d.ID, d.Ports.Stale)
 		}
-		if snmp && d.SysObjectID != "" && d.Ports.Total == 0 && d.Type != "power" {
+		if snmp && d.SysObjectID != "" && d.Ports.Total == 0 && d.Type != "power" && d.Status == "up" {
 			add("info", "ports", "No ports read", "The interface table came back empty.", d.ID, 1)
 		}
 		if d.Ping != nil && d.Ping.Loss != nil && *d.Ping.Loss >= 5 && d.Status == "up" {

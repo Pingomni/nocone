@@ -320,6 +320,10 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 			slog.Debug("collect spec", "device", deviceID, "spec", spec.ID, "error", err)
 			if record {
 				result.Parts[spec.ID] = Part{Kind: spec.Kind, Failure: failureKind(err), At: specStarted.Unix()}
+				// A table that times out costs a slow device the most, so it's spared like an empty one.
+				if failureKind(err) == "timeout" {
+					c.noteEmpty(deviceID, spec.ID, true, specStarted)
+				}
 			}
 			continue
 		}

@@ -27,6 +27,7 @@ func TestProblems(t *testing.T) {
 			Poll:     DevicePoll{Late: true},
 			Readings: []DeviceReadings{{Kind: "sensor", Count: 3, Stale: 3}}},
 		{ID: "never", SNMPVersion: "2c", Status: "up"},
+		{ID: "no-oid", SNMPVersion: "2c", Status: "up", Profile: "tape-library", Tables: DeviceTables{WithRows: []TableRows{{Table: "sml-changer", Kind: "status", Rows: 1}}}},
 		{ID: "maint", SNMPVersion: "2c", Status: "down", InMaintenance: true},
 	}
 	models := []Model{{SysObjectID: "1.3.6.1.4.1.99999", Description: "Mystery box\nmore", Devices: 2}}
@@ -57,6 +58,9 @@ func TestProblems(t *testing.T) {
 	}
 	if p := find(got, "No profile knows 1.3.6.1.4.1.99999 (Mystery box)"); p == nil || p.Count != 2 {
 		t.Errorf("unsupported model: %+v", p)
+	}
+	if p := find(got, "never answered SNMP"); p == nil || len(p.Devices) != 1 {
+		t.Errorf("a device that gave rows has answered: %+v", p)
 	}
 	if find(got, "HTTPS certificate has expired") == nil {
 		t.Error("server checks missing")
