@@ -106,8 +106,21 @@ function SideGroup({ label, icon: Icon, items, badge, tight, onOpenMenu }: { lab
   const active = items.some(item => matches(pathname, item))
   const [wanted, setWanted] = useState<boolean | null>(null)
   const open = wanted ?? active
+  const group = useRef<HTMLDivElement>(null)
+  // A section opened near the bottom of the menu would add its links out of sight, so the menu
+  // scrolls just enough to show them, keeping the section's own heading in view.
+  useEffect(() => {
+    if (!wanted) return
+    const el = group.current
+    const menu = el?.closest<HTMLElement>('.side')
+    if (!el || !menu) return
+    const item = el.getBoundingClientRect()
+    const box = menu.getBoundingClientRect()
+    const below = item.bottom - box.bottom + 8
+    if (below > 0) menu.scrollBy({ top: Math.min(below, item.top - box.top - 8), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [wanted])
   return (
-    <div className="side-group">
+    <div className="side-group" ref={group}>
       <button type="button" className={`side-head${active && tight ? ' side-link active' : ''}`} title={tight ? label : undefined} aria-label={tight ? label : undefined} aria-expanded={!tight && open} onClick={() => { if (tight) { onOpenMenu(); setWanted(true) } else setWanted(!open) }}>
         <Icon size={17} aria-hidden="true" /><span className="side-text">{label}</span>{badge}<ChevronRight className="chev" size={14} aria-hidden="true" />
       </button>

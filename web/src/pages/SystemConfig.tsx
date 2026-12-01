@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ShieldAlert, Trash2 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Card, Status } from '../components/ui'
 import { api } from '../lib/api'
 import type { ListenerState, ListenerValues, ServiceView, SystemConfig } from '../lib/types'
@@ -380,6 +380,10 @@ function HttpsCard() {
   })
   const [open, setOpen] = useState(false)
   const [done, setDone] = useState('')
+  const form = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open) form.current?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [open])
   if (https.isPending) return null
   if (https.isError) return <Card title="HTTPS certificate"><div className="notice" role="alert">{https.error.message}</div></Card>
   const { managed, info } = https.data
@@ -409,7 +413,7 @@ function HttpsCard() {
       {info.error && !info.issuing && <div className="notice config-gap" role="alert">{info.error}</div>}
       {done && <div className="path-callout good config-gap" role="status"><Status kind="good">Done</Status><span>{done}</span></div>}
       {info.source === 'letsencrypt' && info.http && info.http !== 'open' && <p className="dim config-note">{info.http}</p>}
-      {open && <div className="config-gap https-form"><HttpsForm info={info} onDone={message => { setOpen(false); setDone(message) }} /></div>}
+      {open && <div className="config-gap https-form" ref={form}><HttpsForm info={info} onDone={message => { setOpen(false); setDone(message) }} /></div>}
     </Card>
   )
 }
@@ -419,6 +423,11 @@ const FORMS: Record<string, string> = { listeners: 'Receiving from devices', lda
 export function SystemServices() {
   const config = useQuery({ queryKey: ['system-config'], queryFn: () => api.get<SystemConfig>('/platform/config'), refetchInterval: 5_000 })
   const [open, setOpen] = useState('')
+  const panel = useRef<HTMLElement>(null)
+  // The form opens below the cards, so bring it into view instead of leaving it off screen.
+  useEffect(() => {
+    if (open) panel.current?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [open])
   if (config.isPending) return <p role="status" className="loading">Loading…</p>
   if (config.isError) return <div className="notice" role="alert">{config.error.message}</div>
   const c = config.data
@@ -461,7 +470,7 @@ export function SystemServices() {
         </Card>
       )}
       {open && (
-        <section className="card config-panel">
+        <section className="card config-panel" ref={panel}>
           <h2 className="panel-title">{FORMS[open]}</h2>
           {open === 'listeners' && <ListenersForm values={c.listeners} view={service('syslog_tls')} status={c.status} onClose={close} />}
           {open === 'ldap' && <LdapForm view={service('ldap')} onClose={close} />}
