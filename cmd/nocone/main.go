@@ -13,6 +13,7 @@ import (
 	"github.com/Pingomni/nocone/internal/buildinfo"
 	"github.com/Pingomni/nocone/internal/netguard"
 	"github.com/Pingomni/nocone/internal/update"
+	"github.com/Pingomni/nocone/internal/webtls"
 	"log/slog"
 	"net"
 	"net/http"
@@ -400,8 +401,15 @@ func runServer(ctx context.Context) error {
 	}
 	errc := make(chan error, 1)
 	if cfg.TLSCert != "" {
-		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-		go func() { errc <- srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey) }()
+		// The certificate can change from the settings page, so it's looked up on each connection.
+		certs, err := webtls.New(ctx, pool, box, webtls.Options{CertFile: cfg.TLSCert, KeyFile: cfg.TLSKey, Listen: cfg.Listen, ACMEDirectory: cfg.ACMEDirectory})
+		if err != nil {
+			return err
+		}
+		go certs.Run(ctx)
+		apiServer.UseWebTLS(certs)
+		srv.TLSConfig = certs.TLSConfig()
+		go func() { errc <- srv.ListenAndServeTLS("", "") }()
 	} else {
 		go func() { errc <- srv.ListenAndServe() }()
 	}

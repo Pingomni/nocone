@@ -50,6 +50,7 @@ import (
 	"github.com/Pingomni/nocone/internal/tracing"
 	"github.com/Pingomni/nocone/internal/update"
 	"github.com/Pingomni/nocone/internal/webpush"
+	"github.com/Pingomni/nocone/internal/webtls"
 )
 
 const maxBodyBytes = 1 << 20
@@ -92,6 +93,7 @@ type Server struct {
 	saml          atomic.Pointer[auth.SAML]
 	configs       atomic.Pointer[configbackup.Store]
 	system        *sysconfig.Reloader
+	webTLS        *webtls.Manager
 	settings      ServerSettings
 	portReader    PortReader
 	oidReader     OIDReader

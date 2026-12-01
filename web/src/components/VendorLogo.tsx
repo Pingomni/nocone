@@ -55,7 +55,7 @@ export function VendorLogo({ identity, size = 18, withInitial = false, decorativ
     return (
       <span className="logo-tile">
         <svg viewBox={viewBox ?? logo.viewBox} width={width} height={width / ratio} fill={color ?? 'var(--ink)'} role="img" aria-label={logo.title}>
-          <path ref={shape} d={logo.d} />
+          <path ref={shape} d={logo.d} fillRule={logo.evenodd ? 'evenodd' : undefined} />
         </svg>
       </span>
     )
@@ -63,7 +63,7 @@ export function VendorLogo({ identity, size = 18, withInitial = false, decorativ
   return (
     <span className="vendor-slot" style={{ width: size * WIDTH_RATIO, height: size }}>
       <svg className="vendor-logo" viewBox={viewBox ?? logo.viewBox} width={size * WIDTH_RATIO} height={size} preserveAspectRatio="xMinYMid meet" fill={color ?? 'var(--ink)'} role={decorative ? undefined : 'img'} aria-hidden={decorative ? true : undefined} aria-label={decorative ? undefined : logo.title}>
-        <path ref={shape} d={logo.d} />
+        <path ref={shape} d={logo.d} fillRule={logo.evenodd ? 'evenodd' : undefined} />
       </svg>
     </span>
   )

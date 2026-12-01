@@ -30,6 +30,7 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.Use(requirePlatformAdmin)
 		r.Get("/platform/settings", s.handleSettings)
 		s.systemConfigRoutes(r)
+		s.httpsRoutes(r)
 		s.updateRoutes(r)
 		s.healthRoutes(r)
 		r.Put("/platform/branding", s.handleSaveBranding)

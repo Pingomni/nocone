@@ -7,6 +7,8 @@ export interface VendorLogoData {
   /** The color in each theme. Null means the text color, because the brand's can't be seen against the page. */
   light: string | null
   dark: string | null
+  /** Shapes inside another shape are holes in it. */
+  evenodd?: boolean
 }
 
 export const VENDOR_LOGOS: Record<string, VendorLogoData> = {
@@ -233,6 +235,7 @@ export const PROFILE_LOGOS: Record<string, string> = {
   "brocade": "brocade",
   "cisco": "cisco",
   "cisco-fmc": "cisco",
+  "cisco-ftd": "cisco",
   "cisco-nxos": "cisco",
   "ciscosb": "cisco",
   "citrix-adc": "citrix",
@@ -244,6 +247,7 @@ export const PROFILE_LOGOS: Record<string, string> = {
   "f5": "f5",
   "fortinet": "fortinet",
   "freebsd": "freebsd",
+  "hp-aruba": "hpe",
   "hp-printer": "hp",
   "hpe-ilo": "hpe",
   "huawei": "huawei",

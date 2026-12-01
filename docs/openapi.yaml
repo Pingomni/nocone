@@ -324,6 +324,16 @@ paths:
     put: {summary: "Save a sign-in provider or integration. An empty secret keeps the stored one (platform administrators)", responses: {'204': {description: Success}, '400': {description: Refused}}}
   /platform/config/{kind}/test:
     post: {summary: "Try settings without saving them (platform administrators)", responses: {'200': {description: Success}}}
+  /platform/https:
+    get: {summary: "The certificate the web interface serves, and where it comes from. managed is false when something in front of NOCOne serves HTTPS (platform administrators)", responses: {'200': {description: Success}}}
+  /platform/https/letsencrypt:
+    post: {summary: "Ask Let's Encrypt for a certificate for domain, with an optional email. It runs in the background; the certificate changes only when one arrives (platform administrators)", responses: {'202': {description: Asking}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
+  /platform/https/own:
+    post: {summary: "Serve your own certificate. cert_pem holds it and its chain, key_pem its private key, which is stored encrypted (platform administrators)", responses: {'200': {description: Success}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
+  /platform/https/self-signed:
+    post: {summary: "Make and serve a self-signed certificate for domain, a name or address (platform administrators)", responses: {'200': {description: Success}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
+  /platform/https/installed:
+    post: {summary: "Go back to the certificate the server's config file names (platform administrators)", responses: {'200': {description: Success}, '400': {description: Refused}, '409': {description: HTTPS is served in front of NOCOne}}}
   /collector-sites:
     get: {summary: "Remote sites that have a collector", responses: {'200': {description: Success}}}
   /history/start:

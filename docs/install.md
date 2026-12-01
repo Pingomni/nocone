@@ -49,6 +49,24 @@ from Settings, Updates.
 Syslog, trap and flow listeners stay off until you turn them on in `/etc/nocone/nocone.env`, for
 your network equipment only.
 
+### Change the HTTPS certificate later
+
+Settings, System, **HTTPS certificate** shows the certificate being served and can replace it,
+with no restart:
+
+- **Let's Encrypt**: enter the domain name, and an email if you want warnings. NOCOne gets the
+  certificate itself and renews it before it runs out. The name must point at the server, and
+  Let's Encrypt must reach it on port 443, or on port 80 when NOCOne answers on another port.
+- **My own certificate**: paste or pick the certificate with its intermediate certificates, and its
+  private key, in PEM form. The key is stored encrypted with the server's key. A key with a
+  password is refused; save it without one first with `openssl pkey -in key.pem -out plain.pem`.
+- **Self-signed**: for a name only reachable inside your network. Browsers warn about it.
+
+**Go back to the installer's certificate** returns to the files `NOCONE_TLS_CERT` and
+`NOCONE_TLS_KEY` name. The card only appears when NOCOne serves HTTPS itself: behind nginx or
+another proxy, the certificate is set there. `NOCONE_ACME_DIRECTORY` points NOCOne at another ACME
+service, such as Let's Encrypt's staging one, `https://acme-staging-v02.api.letsencrypt.org/directory`.
+
 Syslog is kept in a log store that comes inside the package (VictoriaLogs), for 90 days;
 `--log-days N` changes that. See "Where syslog is kept" in [operations.md](operations.md).
 

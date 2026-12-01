@@ -45,6 +45,9 @@ def load(folder, listing):
         # A brand color that would vanish against the page gives way to the text color.
         colors = {theme: (f'#{hex_color}' if contrast(hex_color, surface) >= MIN_CONTRAST else None) for theme, surface in SURFACES.items()}
         logos[slug] = {'title': info['title'], 'viewBox': box, 'd': ' '.join(shapes), 'light': colors['light'], 'dark': colors['dark']}
+        if info.get('evenodd'):
+            # Shapes laid over another one cut a hole in it, as white parts of the original do.
+            logos[slug]['evenodd'] = True
         for profile in info['profiles']:
             if profile in profiles:
                 sys.exit(f'profile {profile} has two logos')
@@ -59,7 +62,8 @@ apps, _ = load('apps', 'apps.json')
 out = ['// Written by scripts/gen-vendor-logos.py from brand/vendors. Change the files there and run it again.', '',
        'export interface VendorLogoData {', '  title: string', '  viewBox: string', '  d: string',
        '  /** The color in each theme. Null means the text color, because the brand\'s can\'t be seen against the page. */',
-       '  light: string | null', '  dark: string | null', '}', '',
+       '  light: string | null', '  dark: string | null',
+       '  /** Shapes inside another shape are holes in it. */', '  evenodd?: boolean', '}', '',
        f'export const VENDOR_LOGOS: Record<string, VendorLogoData> = {json.dumps(logos, indent=2, ensure_ascii=False)}', '',
        f'export const PROFILE_LOGOS: Record<string, string> = {json.dumps(profiles, indent=2, sort_keys=True)}', '']
 (ROOT / 'web' / 'src' / 'lib' / 'vendorLogos.ts').write_text('\n'.join(out))

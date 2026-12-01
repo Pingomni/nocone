@@ -1,6 +1,6 @@
 {
   "brocade": {"title": "Brocade", "hex": "ED1F24", "profiles": ["brocade"], "guidelines": true},
-  "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos", "cisco-fmc", "ciscosb"]},
+  "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos", "cisco-fmc", "cisco-ftd", "ciscosb"]},
   "citrix": {"title": "Citrix", "hex": "452170", "profiles": ["citrix-adc"]},
   "dell": {"title": "Dell", "hex": "007DB8", "profiles": ["dell", "datadomain", "isilon", "equallogic"], "guidelines": true},
   "epson": {"title": "Epson", "hex": "003399", "profiles": ["epson"]},
@@ -9,7 +9,7 @@
   "fortinet": {"title": "Fortinet", "hex": "EE3124", "profiles": ["fortinet"]},
   "freebsd": {"title": "FreeBSD", "hex": "AB2B28", "profiles": ["freebsd"]},
   "hp": {"title": "HP", "hex": "0096D6", "profiles": ["hp-printer"], "guidelines": true},
-  "hpe": {"title": "Hewlett Packard Enterprise", "hex": "01A982", "profiles": ["hpe-ilo"], "guidelines": true},
+  "hpe": {"title": "Hewlett Packard Enterprise", "hex": "01A982", "profiles": ["hpe-ilo", "hp-aruba"], "guidelines": true},
   "huawei": {"title": "Huawei", "hex": "FF0000", "profiles": ["huawei"], "guidelines": true},
   "junipernetworks": {"title": "Juniper Networks", "hex": "84B135", "profiles": ["juniper"], "guidelines": true},
   "kyocera": {"title": "Kyocera", "hex": "DF0522", "profiles": ["kyocera"]},

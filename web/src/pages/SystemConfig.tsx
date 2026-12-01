@@ -265,6 +265,151 @@ function Row({ name, state, error, open, onToggle, disabled }: { name: string; s
   )
 }
 
+interface CertInfo { subject: string; names: string[] | null; issuer: string; not_before: string; not_after: string; self_signed: boolean; fingerprint: string }
+interface HttpsInfo { source: 'installed' | 'letsencrypt' | 'uploaded' | 'self_signed'; domain: string; email: string; certificate: CertInfo | null; issuing: boolean; issuing_domain?: string; error?: string; http?: string; port: string }
+
+const SOURCE_LABEL: Record<HttpsInfo['source'], string> = { installed: 'Set up by the installer', letsencrypt: 'Let\'s Encrypt', uploaded: 'Your own', self_signed: 'Self-signed, made here' }
+const DAY = 86_400_000
+const longDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+
+function certState(info: HttpsInfo): { kind: 'good' | 'warning' | 'critical'; label: string } {
+  const c = info.certificate
+  if (!c) return { kind: 'critical', label: 'No certificate' }
+  const days = Math.floor((new Date(c.not_after).getTime() - Date.now()) / DAY)
+  if (days < 0) return { kind: 'critical', label: 'Expired' }
+  if (info.source === 'letsencrypt') return days < 10 ? { kind: 'warning', label: `Renewal overdue, ${days} days left` } : { kind: 'good', label: 'Renews by itself' }
+  if (days < 14) return { kind: 'critical', label: `Expires in ${days} ${days === 1 ? 'day' : 'days'}` }
+  if (c.self_signed) return { kind: 'warning', label: 'Browsers warn about it' }
+  if (days < 30) return { kind: 'warning', label: `Expires in ${days} days` }
+  return { kind: 'good', label: 'Trusted' }
+}
+
+// A file picked from disk fills the box, as if pasted.
+function PemFile({ label, onLoad }: { label: string; onLoad: (text: string) => void }) {
+  return (
+    <label className="btn small https-file">{label}
+      <input type="file" accept=".pem,.crt,.cer,.key,.txt,.ca-bundle" onChange={e => { const f = e.target.files?.[0]; if (f) f.text().then(onLoad); e.target.value = '' }} />
+    </label>
+  )
+}
+
+type HttpsChoice = 'letsencrypt' | 'own' | 'self_signed'
+
+function HttpsForm({ info, onDone }: { info: HttpsInfo; onDone: (message: string) => void }) {
+  const queryClient = useQueryClient()
+  const host = window.location.hostname
+  const hostIsName = /[a-z]/i.test(host) && host.includes('.') && host !== 'localhost'
+  const [choice, setChoice] = useState<HttpsChoice>(info.source === 'uploaded' ? 'own' : info.source === 'self_signed' ? 'self_signed' : 'letsencrypt')
+  const [domain, setDomain] = useState(info.domain || (hostIsName ? host : ''))
+  const [email, setEmail] = useState(info.email)
+  const [cert, setCert] = useState('')
+  const [key, setKey] = useState('')
+  const act = useMutation({
+    mutationFn: () => choice === 'letsencrypt' ? api.post<HttpsInfo>('/platform/https/letsencrypt', { domain, email })
+      : choice === 'own' ? api.post<HttpsInfo>('/platform/https/own', { cert_pem: cert, key_pem: key })
+      : api.post<HttpsInfo>('/platform/https/self-signed', { domain }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['https'] })
+      onDone(choice === 'letsencrypt' ? '' : 'The new certificate is in use. Your browser shows it on its next connection, so reload the page to see it.')
+    },
+  })
+  const back = useMutation({
+    mutationFn: () => api.post<HttpsInfo>('/platform/https/installed'),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['https'] }); onDone('The installer\'s certificate is in use again.') },
+  })
+  const reach = info.port === '443'
+    ? 'Port 443 must be reachable from the internet.'
+    : `This server answers HTTPS on port ${info.port}, and Let's Encrypt only checks on ports 443 and 80, so port 80 must be reachable from the internet and free on this server.`
+  const choices: [HttpsChoice, string][] = [['letsencrypt', 'Let\'s Encrypt'], ['own', 'My own certificate'], ['self_signed', 'Self-signed']]
+  return (
+    <form onSubmit={e => { e.preventDefault(); act.mutate() }}>
+      <fieldset className="field monitor-mode">
+        <legend>Get the certificate from</legend>
+        <div className="segmented" role="radiogroup" aria-label="Get the certificate from">
+          {choices.map(([value, label]) => <label key={value} className={choice === value ? 'on' : ''}><input type="radio" name="https-choice" value={value} checked={choice === value} onChange={() => { setChoice(value); act.reset() }} />{label}</label>)}
+        </div>
+      </fieldset>
+      {choice === 'letsencrypt' && (
+        <>
+          <p className="dim config-note">A free certificate that every browser trusts, renewed by itself before it runs out. The name must already point at this server's public address in DNS. {reach}</p>
+          <div className="ipam-fields">
+            <Text label="Domain name" value={domain} onChange={setDomain} mono required placeholder="noc.example.com" />
+            <Text label="Email (optional)" type="email" value={email} onChange={setEmail} placeholder="you@example.com" hint="Let's Encrypt writes here only about problems with the certificate." />
+          </div>
+          <p className="dim config-note">By asking, you accept the <a href="https://letsencrypt.org/repository/" target="_blank" rel="noreferrer">Let's Encrypt subscriber agreement</a>.</p>
+        </>
+      )}
+      {choice === 'own' && (
+        <>
+          <p className="dim config-note">From your company's certificate authority or one you bought. Paste them in PEM form, or pick the files. Include the intermediate certificates after yours so every browser trusts it.</p>
+          <div className="ipam-fields">
+            <Pem label="Certificate, with its chain" value={cert} onChange={setCert} placeholder="-----BEGIN CERTIFICATE-----" hint={<PemFile label="Load from file…" onLoad={setCert} />} />
+            <Pem label="Private key" value={key} onChange={setKey} placeholder="-----BEGIN PRIVATE KEY-----" hint={<><PemFile label="Load from file…" onLoad={setKey} /> Stored encrypted, and never shown again. It can't have a password.</>} />
+          </div>
+        </>
+      )}
+      {choice === 'self_signed' && (
+        <>
+          <p className="dim config-note">For a name only reachable inside your network, where Let's Encrypt can't check it. Browsers warn about it until you trust it on each computer.</p>
+          <div className="ipam-fields">
+            <Text label="Name or address" value={domain} onChange={setDomain} mono required placeholder="noc.corp.local" />
+          </div>
+        </>
+      )}
+      {act.isError && <div className="notice config-gap" role="alert">{errorText(act.error)}</div>}
+      {back.isError && <div className="notice config-gap" role="alert">{errorText(back.error)}</div>}
+      <div className="ipam-buttons config-gap">
+        <button className="btn primary" disabled={act.isPending || info.issuing}>
+          {act.isPending ? 'Working…' : choice === 'letsencrypt' ? 'Get certificate' : choice === 'own' ? 'Use this certificate' : 'Make certificate'}
+        </button>
+        {info.source !== 'installed' && <button type="button" className="btn" disabled={back.isPending} onClick={() => back.mutate()}>Go back to the installer's certificate</button>}
+        <button type="button" className="btn" onClick={() => onDone('')}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function HttpsCard() {
+  const https = useQuery({
+    queryKey: ['https'],
+    queryFn: () => api.get<{ managed: boolean; info?: HttpsInfo }>('/platform/https'),
+    refetchInterval: q => (q.state.data?.info?.issuing ? 2_000 : 30_000),
+  })
+  const [open, setOpen] = useState(false)
+  const [done, setDone] = useState('')
+  if (https.isPending) return null
+  if (https.isError) return <Card title="HTTPS certificate"><div className="notice" role="alert">{https.error.message}</div></Card>
+  const { managed, info } = https.data
+  if (!managed || !info) {
+    return (
+      <Card title="HTTPS certificate">
+        <p className="dim" style={{ margin: 0 }}>Something in front of {brandName()} on this server, such as nginx, serves HTTPS, so its certificate is set there.</p>
+      </Card>
+    )
+  }
+  const c = info.certificate
+  const state = certState(info)
+  const names = c?.names?.length ? c.names.join(', ') : c?.subject
+  return (
+    <Card title="HTTPS certificate" note={SOURCE_LABEL[info.source]} action={!open && <button type="button" className="btn small" aria-expanded={open} onClick={() => { setOpen(true); setDone('') }}>Change <ChevronDown size={13} aria-hidden="true" /></button>}>
+      {c && (
+        <dl className="field-list">
+          <div><dt>State</dt><dd><Status kind={state.kind}>{state.label}</Status></dd></div>
+          <div><dt>For</dt><dd className="mono">{names}</dd></div>
+          <div><dt>Issued by</dt><dd>{c.self_signed ? 'Itself' : c.issuer}</dd></div>
+          <div><dt>Valid until</dt><dd>{longDate(c.not_after)}</dd></div>
+          <div><dt>SHA-256</dt><dd className="mono https-print">{c.fingerprint.match(/.{2}/g)?.join(':')}</dd></div>
+        </dl>
+      )}
+      {info.issuing && <div className="path-callout config-gap" role="status"><span>Asking Let's Encrypt for a certificate for <strong>{info.issuing_domain}</strong>. This usually takes under a minute.</span></div>}
+      {info.error && !info.issuing && <div className="notice config-gap" role="alert">{info.error}</div>}
+      {done && <div className="path-callout good config-gap" role="status"><Status kind="good">Done</Status><span>{done}</span></div>}
+      {info.source === 'letsencrypt' && info.http && info.http !== 'open' && <p className="dim config-note">{info.http}</p>}
+      {open && <div className="config-gap https-form"><HttpsForm info={info} onDone={message => { setOpen(false); setDone(message) }} /></div>}
+    </Card>
+  )
+}
+
 const FORMS: Record<string, string> = { listeners: 'Receiving from devices', ldap: 'LDAP or Active Directory', saml: 'SAML', oidc: 'OpenID Connect', oxidized: 'Configuration backup with Oxidized' }
 
 export function SystemServices() {
@@ -301,6 +446,7 @@ export function SystemServices() {
           <div className="config-rows">{svcRow('Configuration backup with Oxidized', 'oxidized')}</div>
         </Card>
       </div>
+      <HttpsCard />
       {!!c.status?.traps_refused?.length && (
         <Card title="Traps turned away" note="Since this server started">
           <p className="dim" style={{ marginTop: 0 }}>These addresses sent SNMP traps that weren't kept. A device's traps must come from the address it was added with, and carry the community or SNMPv3 user set on it.</p>

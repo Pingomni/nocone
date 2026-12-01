@@ -24,6 +24,8 @@ type Config struct {
 	// TrustedProxies are the load balancers whose X-Forwarded-For header can be believed.
 	TrustedProxies  []netip.Prefix
 	TLSCert, TLSKey string
+	// Where Let's Encrypt is asked. Empty means its real service; its staging service suits a trial.
+	ACMEDirectory string
 	// MetricsToken protects the Prometheus endpoint. Empty leaves the endpoint off.
 	MetricsToken string
 	// Listen addresses for receiving from devices. Empty leaves a listener off.
@@ -90,6 +92,7 @@ func Load() (Config, error) {
 	}
 	cfg.TLSCert = os.Getenv("NOCONE_TLS_CERT")
 	cfg.TLSKey = os.Getenv("NOCONE_TLS_KEY")
+	cfg.ACMEDirectory = os.Getenv("NOCONE_ACME_DIRECTORY")
 	cfg.MetricsToken = os.Getenv("NOCONE_METRICS_TOKEN")
 	cfg.SyslogUDP = os.Getenv("NOCONE_SYSLOG_UDP")
 	cfg.SyslogTCP = os.Getenv("NOCONE_SYSLOG_TCP")
