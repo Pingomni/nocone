@@ -128,6 +128,9 @@ type Options struct {
 	Recent []faults.Line
 	// StartedAt is when this server process started.
 	StartedAt time.Time
+	// Checks are problems the running server found about itself: its certificate, listeners,
+	// stores and disk.
+	Checks []Problem
 }
 
 const readme = `NOCOne support file
@@ -151,12 +154,23 @@ What is inside
                  times, outages in the last day and devices that only answer small requests.
                  "full" means a profile knows the model and ports, CPU and memory are read;
                  "partial" means one of those is missing; "unsupported" means no profile knows it.
+  problems.json  What looks wrong, worst first: devices down or not polled, polls near their time
+                 limit, tables that fail, readings that stopped updating, models no profile knows,
+                 and the server's own certificate, listeners, stores and disk. Devices are named by
+                 their ID, the same ID errors.json uses.
+  device-report.json
+                 Each device by its ID: model, profile, SNMP version, status, how long its polls
+                 take against their limit and which parts are slowest, what the poller had to fall
+                 back to, its ports (up, down, stale), its readings counted by kind, every table
+                 asked for with the rows it gave, came back empty or failed, outages in the last
+                 day, the errors that name it and its open alerts by severity.
   settings.json  Which features are switched on.
   log.json       The latest warnings and errors in the order they happened.
 
 What is not inside
   No passwords, SNMP communities, API tokens or keys.
-  No device names, no device addresses and no interface descriptions.
+  No device names, no device addresses, no interface descriptions and no names of readings.
+  Devices appear only by their ID, which means nothing outside this installation.
   No traffic data, no graphs, no configuration backups and no user list.
 
 IP addresses and e-mail addresses found in error messages are replaced. Error messages can still
@@ -197,6 +211,11 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 	if err != nil {
 		return fmt.Errorf("work out device compatibility: %w", err)
 	}
+	devices, err := Devices(ctx, pool)
+	if err != nil {
+		return fmt.Errorf("report on devices: %w", err)
+	}
+	problems := Problems(devices, models, opts.Checks)
 	// An empty list, not null: someone reading the file should see that nothing was logged.
 	recent := append([]faults.Line{}, opts.Recent...)
 	for i := range recent {
@@ -213,7 +232,7 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 	files := []struct {
 		name string
 		data any
-	}{{"about.json", about}, {"errors.json", all}, {"reports.json", reports}, {"devices.json", models}, {"compatibility.json", compat}, {"settings.json", opts.Settings}, {"log.json", recent}}
+	}{{"about.json", about}, {"problems.json", problems}, {"errors.json", all}, {"reports.json", reports}, {"devices.json", models}, {"compatibility.json", compat}, {"device-report.json", devices}, {"settings.json", opts.Settings}, {"log.json", recent}}
 	for _, file := range files {
 		if file.data == nil {
 			continue
