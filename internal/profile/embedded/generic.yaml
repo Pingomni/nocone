@@ -406,6 +406,8 @@ entities:
     scalar:
       value: 1.3.6.1.2.1.33.1.2.4.0
       state: 1.3.6.1.2.1.33.1.2.1.0
+      rated_va: 1.3.6.1.2.1.33.1.9.5.0 # upsConfigOutputVA
+      rated_w: 1.3.6.1.2.1.33.1.9.6.0 # upsConfigOutputPower
     states:
       "1": {text: Unknown, level: warning}
       "2": {text: Normal, level: ok}
@@ -448,6 +450,19 @@ entities:
       1: ["1", "2", "3", "4"]
     exclude:
       5: ["0"]
+  - id: ups-battery-current
+    kind: sensor
+    subtype: current
+    table: 1.3.6.1.2.1.33.1.2
+    name: UPS battery
+    value: 6 # upsBatteryCurrent, tenths of an amp
+    scale: 0.1
+    unit: A
+    interval: 120
+    require:
+      1: ["1", "2", "3", "4"]
+    exclude:
+      6: ["0"]
   - id: ups-battery-temperature
     kind: sensor
     subtype: temperature

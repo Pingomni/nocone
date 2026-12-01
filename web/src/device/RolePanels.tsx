@@ -29,6 +29,13 @@ function chargeLevel(e: Entity) {
   return ''
 }
 
+/** Energy in watt-hours, or kilowatt-hours once it's large. */
+export function energyText(wh: number) {
+  return wh >= 1000 ? `${(wh / 1000).toLocaleString('en-US', { maximumFractionDigits: wh >= 10000 ? 0 : 1 })} kWh` : `${Math.round(wh).toLocaleString('en-US')} Wh`
+}
+
+const power = (v: number, unit: string) => (v >= 1000 ? `${(v / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })} k${unit}` : `${Math.round(v).toLocaleString('en-US')} ${unit}`)
+
 /** Runtime in the units a person plans by. */
 export function runtimeText(minutes: number) {
   if (minutes >= 120) return `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`
@@ -38,8 +45,9 @@ export function runtimeText(minutes: number) {
 /** The headline figures for the strip under a device's name. */
 export function upsSummary(ups: UpsReadings): [string, string, boolean?][] {
   const load = ups.loads.length ? Math.max(...ups.loads.map(e => e.value ?? 0)) : null
+  const stored = ups.energy.storedWh ?? ups.energy.deliverableWh
   return [
-    ['Battery', ups.charge?.value != null ? `${Math.round(ups.charge.value)}%` : '–', ups.charge ? chargeLevel(ups.charge) === 'critical' : false],
+    ['Battery', ups.charge?.value != null ? `${Math.round(ups.charge.value)}%${stored ? ` · ${energyText(stored)}` : ''}` : '–', ups.charge ? chargeLevel(ups.charge) === 'critical' : false],
     ['Runtime left', ups.runtime?.value != null ? runtimeText(ups.runtime.value) : '–'],
     ['Load', load == null ? '–' : `${Math.round(load)}%`, load != null && load >= 95],
     ['Running on', ups.source ? ups.source.state_text : '–', ups.onBattery || ups.source?.state === 'critical'],
@@ -75,6 +83,7 @@ export function UpsPanel({ deviceId, entities, onOpenHealth }: { deviceId: strin
   const inputVolts = ups.input.filter(e => e.unit === 'V')
   const inputLost = inputVolts.length > 0 && inputVolts.every(e => (e.value ?? 0) < 10)
   const path = ups.onBattery ? 'battery' : 'mains'
+  const en = ups.energy
   return (
     <section className={`panel ups-panel ${path}`}>
       <h2 className="panel-title">Power<button type="button" className="btn small" onClick={onOpenHealth}>All readings</button></h2>
@@ -100,7 +109,12 @@ export function UpsPanel({ deviceId, entities, onOpenHealth }: { deviceId: strin
           ) : <p className="ups-head">–</p>}
           <ul className="ups-lines">
             {ups.runtime?.value != null && <li><span>Runtime left</span><Link className="role-figure" to={readingHistoryPath(deviceId, ups.runtime)}>{runtimeText(ups.runtime.value)}</Link></li>}
-            {ups.battery.slice(0, 4).map(e => <li key={e.id}><span>{e.unit === '°C' ? 'Temperature' : 'Voltage'}</span><Figure deviceId={deviceId} reading={e} /></li>)}
+            {/* The charge in real units: what the battery holds, and what it can still deliver. */}
+            {en.capacityAh && <li><span>Capacity</span><span className="ups-real"><Figure deviceId={deviceId} reading={en.capacityAh} />{en.capacityWh ? ` · ${energyText(en.capacityWh)}` : ''}</span></li>}
+            {en.storedWh != null && <li><span>Stored now</span><span className="ups-real">{energyText(en.storedWh)}</span></li>}
+            {en.deliverableWh != null && <li title="Runtime left times what the load draws now. It changes with the load."><span>Can deliver at this load</span><span className="ups-real">about {energyText(en.deliverableWh)}</span></li>}
+            {en.deliverableVAh != null && <li title="Runtime left times the apparent power drawn now (volt-amps). This UPS doesn't report watts."><span>Can deliver at this load</span><span className="ups-real">about {power(en.deliverableVAh, 'VAh')}</span></li>}
+            {ups.battery.slice(0, 4).map(e => <li key={e.id}><span>{e.unit === '°C' ? 'Temperature' : e.unit === 'A' ? 'Current' : 'Voltage'}</span><span className="ups-real"><Figure deviceId={deviceId} reading={e} />{e.unit === 'V' && en.nominalVolts ? <span className="dim"> of {en.nominalVolts} V nominal</span> : null}</span></li>)}
           </ul>
         </div>
         <div className="ups-link out" aria-hidden="true" />
@@ -108,11 +122,15 @@ export function UpsPanel({ deviceId, entities, onOpenHealth }: { deviceId: strin
           <h3><Zap size={15} aria-hidden="true" />Load</h3>
           {load != null ? (
             <>
-              <p className="ups-head"><Figure deviceId={deviceId} reading={ups.loads.reduce((a, b) => ((b.value ?? 0) > (a.value ?? 0) ? b : a))} /><span className="ups-state">of capacity</span></p>
+              <p className="ups-head"><Figure deviceId={deviceId} reading={ups.loads.reduce((a, b) => ((b.value ?? 0) > (a.value ?? 0) ? b : a))} /><span className="ups-state">{en.ratedW ? `of ${power(en.ratedW, 'W')}` : en.ratedVA ? `of ${power(en.ratedVA, 'VA')}` : 'of capacity'}</span></p>
               <div className={`meter ups-meter ${loadLevel(load)}`} role="meter" aria-label="Output load" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(load)}><span style={{ width: `${Math.max(0, Math.min(100, load))}%` }} /></div>
             </>
           ) : <p className="ups-head">{ups.output[0] ? <Figure deviceId={deviceId} reading={ups.output[0]} /> : '–'}</p>}
-          <ul className="ups-lines">{ups.output.filter(e => load != null || e !== ups.output[0]).slice(0, 6).map(e => <li key={e.id}><span>{e.name}</span><Figure deviceId={deviceId} reading={e} /></li>)}</ul>
+          <ul className="ups-lines">
+            {en.watts != null && en.wattsFrom !== 'measured' && <li title="The load's share of the UPS's rated power."><span>Power drawn</span><span className="ups-real">about {power(en.watts, 'W')}</span></li>}
+            {en.voltAmps != null && en.voltAmpsFrom !== 'measured' && <li title="Output volts times output amps."><span>Apparent power</span><span className="ups-real">{power(en.voltAmps, 'VA')}</span></li>}
+            {ups.output.filter(e => load != null || e !== ups.output[0]).slice(0, 6).map(e => <li key={e.id}><span>{e.name}</span><Figure deviceId={deviceId} reading={e} /></li>)}
+          </ul>
         </div>
       </div>
       {(ups.source || ups.statuses.length > 0) && (

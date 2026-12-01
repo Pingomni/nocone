@@ -58,3 +58,23 @@ func TestFirepowerChassis(t *testing.T) {
 		t.Fatalf("memory: %+v", memory)
 	}
 }
+
+// A UPS that doesn't measure something answers -1, and that isn't a reading.
+func TestScalarNotMeasured(t *testing.T) {
+	spec := specOf(t, "apc", "apc-battery-capacity")
+	oid := spec.Scalar["value"]
+	got, err := Run(fakeWalker{gets: map[string]snmp.Var{oid: intVar(oid, -1)}}, spec, nil)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("not measured: %+v %v", got, err)
+	}
+	got, err = Run(fakeWalker{gets: map[string]snmp.Var{oid: intVar(oid, 200)}}, spec, nil)
+	if err != nil || len(got) != 1 || *got[0].Value != 200 || got[0].Unit != "Ah" {
+		t.Fatalf("measured: %+v %v", got, err)
+	}
+	// The rating comes along as a detail of the load.
+	load := specOf(t, "apc", "apc-load")
+	got, err = Run(fakeWalker{gets: map[string]snmp.Var{load.Scalar["value"]: intVar(load.Scalar["value"], 34), load.Scalar["rated_va"]: strVar(load.Scalar["rated_va"], "3000")}}, load, nil)
+	if err != nil || len(got) != 1 || got[0].Attrs["rated_va"] != "3000" {
+		t.Fatalf("load: %+v %v", got, err)
+	}
+}

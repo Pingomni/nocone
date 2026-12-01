@@ -63,6 +63,8 @@ type Spec struct {
 	// Scalar reads a single row from these OIDs rather than walking a table: "value", "state", and
 	// "total", which shows the value as a percentage of it. Any other key becomes an attribute.
 	Scalar map[string]string `yaml:"scalar"`
+	// Positive drops a scalar reading of zero or less, which is how some devices say "not measured".
+	Positive bool `yaml:"positive"`
 	// Extend reads the lines a Net-SNMP "extend" command of this name printed. Only the
 	// nocone-service-states format is understood, giving systemd services.
 	Extend string `yaml:"extend"`

@@ -210,6 +210,9 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	if ok && value.Exists() {
 		v := numeric(value)*orOne(s.Scale) + s.Offset
+		if s.Positive && v <= 0 {
+			return nil, nil
+		}
 		if s.ToDBm {
 			if v <= 0 {
 				return []Entity{e}, nil

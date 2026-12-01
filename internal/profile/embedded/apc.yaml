@@ -21,7 +21,43 @@ entities:
     name: Output load
     unit: "%"
     interval: 120
-    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.2.3.0} # upsAdvOutputLoad
+    scalar:
+      value: 1.3.6.1.4.1.318.1.1.1.4.2.3.0 # upsAdvOutputLoad
+      rated_va: 1.3.6.1.4.1.318.1.1.1.1.2.9.0 # upsAdvIdentApparentPowerRating
+  # What the battery holds and what the load draws, in real units. A UPS that doesn't measure one
+  # answers -1 or nothing, and it isn't shown. Larger units give amp-hours; small ones often don't.
+  - id: apc-battery-capacity
+    kind: sensor
+    subtype: capacity
+    name: Battery capacity
+    unit: Ah
+    interval: 900
+    positive: true
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.2.25.0} # upsAdvBatteryTotalCapacity
+  - id: apc-battery-current
+    kind: sensor
+    subtype: current
+    name: Battery
+    unit: A
+    interval: 120
+    positive: true
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.2.2.9.0} # upsAdvBatteryCurrent
+  - id: apc-output-power
+    kind: sensor
+    subtype: power
+    name: Output
+    unit: W
+    interval: 120
+    positive: true
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.2.8.0} # upsAdvOutputActivePower
+  - id: apc-output-apparent-power
+    kind: sensor
+    subtype: apparent power
+    name: Output
+    unit: VA
+    interval: 120
+    positive: true
+    scalar: {value: 1.3.6.1.4.1.318.1.1.1.4.2.9.0} # upsAdvOutputApparentPower
   - id: apc-runtime
     kind: sensor
     subtype: runtime

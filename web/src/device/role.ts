@@ -28,6 +28,35 @@ export interface UpsReadings {
   statuses: Entity[]
   /** True when the UPS says it's feeding its load from the battery. */
   onBattery: boolean
+  /** What the battery holds, in the units it's sold by. Each is undefined when the UPS doesn't say. */
+  energy: UpsEnergy
+}
+
+export interface UpsEnergy {
+  /** The battery's capacity in amp-hours, as the UPS reports it. */
+  capacityAh?: Entity
+  nominalVolts?: number
+  /** Capacity as energy: amp-hours times the battery's nominal voltage. */
+  capacityWh?: number
+  /** That, scaled by the charge now. */
+  storedWh?: number
+  /** What the load draws now, in watts, and whether the UPS measured it or it was worked out. */
+  watts?: number
+  wattsFrom?: 'measured' | 'load and rating'
+  /** Apparent power now, in volt-amps: measured, or output volts times amps. */
+  voltAmps?: number
+  voltAmpsFrom?: 'measured' | 'volts times amps'
+  ratedVA?: number
+  ratedW?: number
+  /** Runtime left times what the load draws: the energy the battery can still deliver at this load. */
+  deliverableWh?: number
+  /** The same from apparent power, for a UPS that doesn't measure watts. */
+  deliverableVAh?: number
+}
+
+const num = (text: string | undefined) => {
+  const n = Number.parseFloat(text ?? '')
+  return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
 const INPUT = /\b(input|mains|line|utility|bypass)\b/i
@@ -46,14 +75,44 @@ export function upsReadings(entities: Entity[]): UpsReadings {
   const source = statuses.find(e => sub(e) === 'ups' && OUTPUT.test(e.name)) ?? statuses.find(e => sub(e) === 'ups' && !/last|transfer|switch/i.test(e.name))
   const charge = percents.find(e => /batter|charge|capacity/i.test(e.name) && !/load/i.test(e.name))
   const electrical = sensors.filter(e => ['V', 'A', 'W', 'Hz', 'VA'].includes(e.unit))
+  const runtime = minutes.find(e => e !== onBatteryFor && /left|remain|runtime/i.test(e.name)) ?? minutes.find(e => e !== onBatteryFor)
+  const loads = percents.filter(e => /load/i.test(e.name))
+  const output = electrical.filter(e => OUTPUT.test(e.name))
+
+  // Ratings and the battery's nominal voltage come as details of other readings.
+  const detail = (key: string) => list.map(e => num(e.attrs?.[key])).find(v => v != null)
+  const energy: UpsEnergy = { capacityAh: sensors.find(e => e.unit === 'Ah'), nominalVolts: detail('nominal_voltage'), ratedVA: detail('rated_va'), ratedW: detail('rated_w') }
+  if (energy.capacityAh?.value && energy.nominalVolts) {
+    energy.capacityWh = energy.capacityAh.value * energy.nominalVolts
+    if (charge?.value != null) energy.storedWh = (energy.capacityWh * charge.value) / 100
+  }
+  const sum = (unit: string) => {
+    const found = output.filter(e => e.unit === unit && (e.value ?? 0) > 0)
+    return found.length ? found.reduce((total, e) => total + (e.value ?? 0), 0) : undefined
+  }
+  const load = loads.length ? Math.max(...loads.map(e => e.value ?? 0)) : undefined
+  energy.watts = sum('W')
+  if (energy.watts) energy.wattsFrom = 'measured'
+  else if (load && energy.ratedW) { energy.watts = (energy.ratedW * load) / 100; energy.wattsFrom = 'load and rating' }
+  energy.voltAmps = sum('VA')
+  if (energy.voltAmps) energy.voltAmpsFrom = 'measured'
+  else {
+    // One phase only: with three, volts times amps of one line isn't the whole.
+    const volts = output.filter(e => e.unit === 'V'), amps = output.filter(e => e.unit === 'A')
+    if (volts.length === 1 && amps.length === 1 && volts[0].value && amps[0].value) { energy.voltAmps = volts[0].value * amps[0].value; energy.voltAmpsFrom = 'volts times amps' }
+  }
+  if (runtime?.value && energy.watts) energy.deliverableWh = (energy.watts * runtime.value) / 60
+  else if (runtime?.value && energy.voltAmps) energy.deliverableVAh = (energy.voltAmps * runtime.value) / 60
+
   return {
     charge,
-    runtime: minutes.find(e => e !== onBatteryFor && /left|remain|runtime/i.test(e.name)) ?? minutes.find(e => e !== onBatteryFor),
+    energy,
+    runtime,
     onBatteryFor,
-    loads: percents.filter(e => /load/i.test(e.name)),
+    loads,
     input: electrical.filter(e => INPUT.test(e.name)),
-    output: electrical.filter(e => OUTPUT.test(e.name)),
-    battery: sensors.filter(e => BATTERY.test(e.name) && ['V', '°C'].includes(e.unit)),
+    output,
+    battery: sensors.filter(e => BATTERY.test(e.name) && ['V', '°C', 'A'].includes(e.unit)),
     source,
     statuses: statuses.filter(e => e !== source),
     onBattery: !!source && /batter/i.test(source.state_text) && !/not on battery/i.test(source.state_text),
