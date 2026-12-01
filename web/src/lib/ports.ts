@@ -24,7 +24,8 @@ const LINUX_VIRTUAL = /^(br-[0-9a-f]+|br\d+|docker\d+|veth|virbr|vnet\d|tap|tun\
 export type PortKind = 'physical' | 'vlan' | 'sub' | 'virtual'
 
 // Types that are never hardware, whatever else the device says about them.
-const LOGICAL_TYPES = new Set([23, 24, 53, 131, 135, 136, 161, 209])
+// Type 53 ("proprietary virtual") isn't here: Cisco firewalls report their real ports with it.
+const LOGICAL_TYPES = new Set([23, 24, 131, 135, 136, 161, 209])
 // Names only hardware carries, such as Ethernet1/2 or TenGigabitEthernet0/0/1. Some firewalls report
 // their real ports with a type of "other", and this is what still tells them apart.
 const HARDWARE_NAME = /^((fast|gigabit|tengigabit|twentyfivegig|fortygigabit|hundredgig)?e(thernet)?|management|mgmt)\s?\d+(\/\d+)*$/i
@@ -46,11 +47,13 @@ export const PORT_KIND_LABEL: Record<PortKind, string> = { physical: 'Physical',
 export const isPhysical = (port: Classified) => portKind(port) === 'physical'
 
 // What a port is, in words. The name says more than the type for routed VLAN interfaces.
-export function portTypeName(port: Pick<Port, 'if_type' | 'name'>): string {
+export function portTypeName(port: Classified): string {
   if (/^irb/i.test(port.name) && portKind(port) === 'vlan') return 'IRB (routed VLAN)'
   if (/^bd/i.test(port.name) && portKind(port) === 'vlan') return 'Bridge domain'
   if (portKind(port) === 'vlan') return 'VLAN interface'
   if (portKind(port) === 'sub') return 'Sub-interface'
+  // A real port whose device reports an odd type is still an Ethernet port to whoever reads this.
+  if (portKind(port) === 'physical' && !PHYSICAL_TYPES.has(port.if_type)) return 'Ethernet'
   return ifTypeName(port.if_type)
 }
 
