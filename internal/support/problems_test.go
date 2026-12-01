@@ -74,6 +74,18 @@ func TestProblems(t *testing.T) {
 	}
 }
 
+func TestNameShape(t *testing.T) {
+	for in, want := range map[string]string{
+		"Ethernet1/2": "EthernetN/N", "GigabitEthernet0/0/1": "GigabitEthernetN/N/N", "ge-0/0/1.100": "ge-N/N/N.N",
+		"Port-channel12": "Port-channelN", "Internal-Data0/1": "Internal-DataN/N", "ether5": "etherN", "": "(no name)",
+		"ALBTELECOM-INTERNET": "(custom name)", "User_Zone": "(custom name)", "Voip_Printer": "(custom name)", "uplink to bank": "(custom name)",
+	} {
+		if got := nameShape(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestTablesOf(t *testing.T) {
 	now := time.Now().Unix()
 	raw, _ := json.Marshal(map[string]part{

@@ -920,7 +920,10 @@ func (p *Poller) store(ctx context.Context, job Job, data DeviceData, now time.T
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE devices SET status = 'up', status_reason = '', sys_name = COALESCE(NULLIF($2, ''), sys_name), sys_descr = COALESCE(NULLIF($3, ''), sys_descr), sys_location = COALESCE(NULLIF($4, ''), sys_location), sys_contact = COALESCE(NULLIF($5, ''), sys_contact),
-				uptime_s = $6, cpu_percent = $7, last_polled_at = $8, last_poll_ms = $9, latency_ms = $10, ping_jitter_ms = $11, ping_loss = $12,
+				uptime_s = $6,
+				-- A device without the standard CPU table still shows the load its own processor readings give.
+				cpu_percent = COALESCE($7::float8, (SELECT avg(e.value) FROM entities e WHERE e.device_id = $1 AND e.kind = 'processor' AND e.unit = '%' AND NOT e.ignored AND e.value BETWEEN 0 AND 100 AND e.last_seen > now() - interval '15 minutes')),
+				last_polled_at = $8, last_poll_ms = $9, latency_ms = $10, ping_jitter_ms = $11, ping_loss = $12,
 				ping_loss_avg = CASE WHEN $12::float8 IS NULL THEN NULL ELSE COALESCE(ping_loss_avg, $12::float8) * (1 - $13::float8) + $12::float8 * $13::float8 END
 			WHERE id = $1`, job.ID, data.SysName, data.SysDescr, data.SysLocation, data.SysContact, data.UptimeSec, data.CPU, now, elapsedMs, data.LatencyMs, data.PingJitterMs, data.PingLoss, pingLossWeight)
 		if err != nil {

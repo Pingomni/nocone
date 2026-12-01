@@ -21,6 +21,9 @@ type Problem struct {
 
 const maxListed = 25
 
+// physicalType is the interface types that are real hardware, as the port pages count them.
+var physicalType = map[int]bool{6: true, 7: true, 26: true, 39: true, 56: true, 62: true, 69: true, 71: true, 117: true, 250: true}
+
 var levelRank = map[string]int{"critical": 0, "warning": 1, "info": 2}
 
 type grouped struct {
@@ -106,6 +109,30 @@ func Problems(devices []DeviceReport, models []Model, extra []Problem) []Problem
 		}
 		if snmp && d.SysObjectID != "" && d.Ports.Total == 0 && d.Type != "power" && d.Status == "up" {
 			add("info", "ports", "No ports read", "The interface table came back empty.", d.ID, 1)
+		}
+		if snmp && d.Status == "up" && answered && d.CPU == nil && d.Type != "power" {
+			processors := 0
+			for _, r := range d.Readings {
+				if r.Kind == "processor" {
+					processors += r.Count
+				}
+			}
+			if processors > 0 {
+				add("warning", "readings", "No CPU shown for the device although it gives processor readings", "", d.ID, 1)
+			} else {
+				add("info", "readings", "No CPU read ("+d.Profile+")", "Neither the standard CPU table nor the profile gives one.", d.ID, 1)
+			}
+		}
+		if snmp && d.Status == "up" && d.Ports.Total > 0 {
+			hardware := 0
+			for _, pt := range d.PortTypes {
+				if pt.Connector || physicalType[pt.IfType] {
+					hardware += pt.Count
+				}
+			}
+			if hardware == 0 {
+				add("info", "ports", "No port is reported as hardware ("+d.Profile+")", "Every port has a virtual type and no connector, so the port map is empty.", d.ID, 1)
+			}
 		}
 		if d.Ping != nil && d.Ping.Loss != nil && *d.Ping.Loss >= 5 && d.Status == "up" {
 			add("warning", "devices", "Losing pings", "", d.ID, 1)

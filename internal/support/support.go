@@ -161,9 +161,21 @@ What is inside
   device-report.json
                  Each device by its ID: model, profile, SNMP version, status, how long its polls
                  take against their limit and which parts are slowest, what the poller had to fall
-                 back to, its ports (up, down, stale), its readings counted by kind, every table
+                 back to, whether a CPU load is shown, its ports (up, down, stale) and what kinds
+                 they are (reported type, connector, and the shape of the name such as
+                 "EthernetN/N"; names people chose are left out), its readings by kind, every table
                  asked for with the rows it gave, came back empty or failed, outages in the last
                  day, the errors that name it and its open alerts by severity.
+  environment.json
+                 The machine and database: operating system, load, memory, free space on the
+                 disks that hold NOCOne's data, the server process (memory, database connections
+                 and whether anything waited for one), database size and its largest tables.
+  usage.json     How the installation is used, in counts: how many of each feature exist, users
+                 by role (no names), alert rules and open alerts by kind and severity,
+                 notification channels by kind and whether sending fails, what happened to
+                 devices in the last day by kind, with names and numbers taken out of the
+                 messages, open problems, service checks, traps received, and the latest
+                 database changes.
   settings.json  Which features are switched on.
   log.json       The latest warnings and errors in the order they happened.
 
@@ -216,6 +228,8 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 		return fmt.Errorf("report on devices: %w", err)
 	}
 	problems := Problems(devices, models, opts.Checks)
+	environment := Environ(ctx, pool, opts.StartedAt)
+	usage := Use(ctx, pool)
 	// An empty list, not null: someone reading the file should see that nothing was logged.
 	recent := append([]faults.Line{}, opts.Recent...)
 	for i := range recent {
@@ -232,7 +246,7 @@ func Bundle(ctx context.Context, pool *pgxpool.Pool, w io.Writer, opts Options) 
 	files := []struct {
 		name string
 		data any
-	}{{"about.json", about}, {"problems.json", problems}, {"errors.json", all}, {"reports.json", reports}, {"devices.json", models}, {"compatibility.json", compat}, {"device-report.json", devices}, {"settings.json", opts.Settings}, {"log.json", recent}}
+	}{{"about.json", about}, {"problems.json", problems}, {"errors.json", all}, {"reports.json", reports}, {"devices.json", models}, {"compatibility.json", compat}, {"device-report.json", devices}, {"environment.json", environment}, {"usage.json", usage}, {"settings.json", opts.Settings}, {"log.json", recent}}
 	for _, file := range files {
 		if file.data == nil {
 			continue

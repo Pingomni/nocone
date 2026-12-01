@@ -23,16 +23,27 @@ const LINUX_VIRTUAL = /^(br-[0-9a-f]+|br\d+|docker\d+|veth|virbr|vnet\d|tap|tun\
 
 export type PortKind = 'physical' | 'vlan' | 'sub' | 'virtual'
 
-export function portKind(port: Pick<Port, 'if_type' | 'name'>): PortKind {
+// Types that are never hardware, whatever else the device says about them.
+const LOGICAL_TYPES = new Set([23, 24, 53, 131, 135, 136, 161, 209])
+// Names only hardware carries, such as Ethernet1/2 or TenGigabitEthernet0/0/1. Some firewalls report
+// their real ports with a type of "other", and this is what still tells them apart.
+const HARDWARE_NAME = /^((fast|gigabit|tengigabit|twentyfivegig|fortygigabit|hundredgig)?e(thernet)?|management|mgmt)\s?\d+(\/\d+)*$/i
+
+type Classified = Pick<Port, 'if_type' | 'name'> & { connector_present?: boolean }
+
+export function portKind(port: Classified): PortKind {
   if (VLAN_INTERFACE.test(port.name)) return 'vlan'
   if (port.if_type === 135 || SUB_INTERFACE.test(port.name)) return 'sub'
   if (LINUX_VIRTUAL.test(port.name)) return 'virtual'
-  return PHYSICAL_TYPES.has(port.if_type) ? 'physical' : 'virtual'
+  if (PHYSICAL_TYPES.has(port.if_type)) return 'physical'
+  if (LOGICAL_TYPES.has(port.if_type)) return 'virtual'
+  // A device that says the port has a connector, or names it as hardware, has a real port there.
+  return port.connector_present || HARDWARE_NAME.test(port.name) ? 'physical' : 'virtual'
 }
 
 export const PORT_KIND_LABEL: Record<PortKind, string> = { physical: 'Physical', vlan: 'VLAN interfaces', sub: 'Sub-interfaces', virtual: 'Other virtual' }
 
-export const isPhysical = (port: Pick<Port, 'if_type' | 'name'>) => portKind(port) === 'physical'
+export const isPhysical = (port: Classified) => portKind(port) === 'physical'
 
 // What a port is, in words. The name says more than the type for routed VLAN interfaces.
 export function portTypeName(port: Pick<Port, 'if_type' | 'name'>): string {

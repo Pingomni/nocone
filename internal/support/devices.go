@@ -3,7 +3,9 @@ package support
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,10 +36,18 @@ type DeviceReport struct {
 	StatusReason  string `json:"status_reason,omitempty"`
 	InMaintenance bool   `json:"in_maintenance"`
 
+	// CPU is the load shown for the device as a whole; nil means the device page shows none.
+	CPU *float64 `json:"cpu_percent"`
+	// UptimeKnown is false when the device gave no uptime.
+	UptimeKnown bool `json:"uptime_known"`
+
 	Poll DevicePoll `json:"poll"`
 	// Ping is the reachability measured beside SNMP.
 	Ping  *DevicePing `json:"ping,omitempty"`
 	Ports DevicePorts `json:"ports"`
+	// PortTypes says what kinds of port the device has: the interface type it reports, whether it
+	// says there's a connector, and the shape of the names, with anything site-specific left out.
+	PortTypes []PortType `json:"port_types"`
 	// Readings counts what the device gives, by kind (and sensor type), never by name.
 	Readings []DeviceReadings `json:"readings"`
 	// Tables is what each table asked for gave on its latest try.
@@ -91,6 +101,19 @@ type DevicePorts struct {
 	NoSpeed     int `json:"without_speed"`
 	// Stale is how many weren't updated in the last three polls.
 	Stale int `json:"stale"`
+}
+
+// PortType is the ports of a device that share a type, connector flag and shape of name.
+type PortType struct {
+	IfType    int  `json:"if_type"`
+	Connector bool `json:"connector_present"`
+	// Name is the port name with numbers replaced by N, such as "EthernetN/N". A name that isn't a
+	// well-known kind of interface is given as "(custom name)", since people choose those.
+	Name      string `json:"name_shape"`
+	Count     int    `json:"count"`
+	Up        int    `json:"up"`
+	WithMAC   int    `json:"with_mac"`
+	WithSpeed int    `json:"with_speed"`
 }
 
 // DeviceReadings is the readings of one kind.
@@ -147,7 +170,7 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			       CASE WHEN d.last_polled_at IS NULL THEN NULL ELSE extract(epoch FROM now() - d.last_polled_at)::int END,
 			       COALESCE(d.last_polled_at < now() - make_interval(secs => 3 * d.poll_interval_s + 60), false),
 			       d.poll_timings, d.snmp_tuning, d.poll_parts, d.disabled_kinds,
-			       d.latency_ms, d.ping_loss, d.ping_jitter_ms
+			       d.latency_ms, d.ping_loss, d.ping_jitter_ms, d.cpu_percent, COALESCE(d.uptime_s, 0) > 0
 			FROM devices d ORDER BY d.created_at LIMIT 5000`)
 		if err != nil {
 			return err
@@ -160,7 +183,7 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			if err := rows.Scan(&r.ID, &r.SysObjectID, &r.Description, &r.Profile, &r.Vendor, &r.Type, &r.SNMPVersion,
 				&port, &r.ByCollector, &r.Status, &r.StatusReason, &r.InMaintenance,
 				&r.Poll.IntervalS, &r.Poll.LastMs, &r.Poll.LastAgoS, &r.Poll.Late,
-				&timings, &tuning, &parts, &r.Disabled, &latency, &loss, &jitter); err != nil {
+				&timings, &tuning, &parts, &r.Disabled, &latency, &loss, &jitter, &r.CPU, &r.UptimeKnown); err != nil {
 				return err
 			}
 			r.Description = faults.Mask(r.Description)
@@ -195,6 +218,7 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			}
 			r.Tables = tablesOf(parts)
 			r.Readings = []DeviceReadings{}
+			r.PortTypes = []PortType{}
 			out = append(out, r)
 		}
 		if err := rows.Err(); err != nil {
@@ -225,6 +249,58 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			return nil
 		}); err != nil {
 			return err
+		}
+
+		typeRows, err := tx.Query(ctx, `SELECT p.device_id::text, p.if_type, COALESCE(p.connector_present, false), p.name, p.admin_up AND p.oper_up, COALESCE(p.mac, '') <> '', COALESCE(p.speed_bps, 0) > 0 FROM ports p`)
+		if err != nil {
+			return err
+		}
+		type typeKey struct {
+			id, shape string
+			ifType    int
+			connector bool
+		}
+		types := map[typeKey]*PortType{}
+		var tk typeKey
+		var name string
+		var up, mac, speed bool
+		if _, err := pgx.ForEachRow(typeRows, []any{&tk.id, &tk.ifType, &tk.connector, &name, &up, &mac, &speed}, func() error {
+			tk.shape = nameShape(name)
+			pt := types[tk]
+			if pt == nil {
+				pt = &PortType{IfType: tk.ifType, Connector: tk.connector, Name: tk.shape}
+				types[tk] = pt
+			}
+			pt.Count++
+			if up {
+				pt.Up++
+			}
+			if mac {
+				pt.WithMAC++
+			}
+			if speed {
+				pt.WithSpeed++
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for k, pt := range types {
+			if d := byID[k.id]; d != nil {
+				d.PortTypes = append(d.PortTypes, *pt)
+			}
+		}
+		for i := range out {
+			pts := out[i].PortTypes
+			sort.Slice(pts, func(a, b int) bool {
+				if pts[a].Count != pts[b].Count {
+					return pts[a].Count > pts[b].Count
+				}
+				if pts[a].Name != pts[b].Name {
+					return pts[a].Name < pts[b].Name
+				}
+				return pts[a].IfType < pts[b].IfType
+			})
 		}
 
 		readRows, err := tx.Query(ctx, `
@@ -311,6 +387,24 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return trouble(out[i]) > trouble(out[j]) })
 	return out, nil
+}
+
+var (
+	digits = regexp.MustCompile(`[0-9]+`)
+	// Words that makers, not people, give interfaces. Anything else in a name is someone's choice.
+	knownName = regexp.MustCompile(`(?i)^(((fast|gigabit|tengigabit|twentyfivegig|fortygigabit|hundredgig)?e(thernet)?|eth|ether|sfp|sfp-sfpplus|qsfp|qsfpplus|combo|ge-|xe-|et-|ae|irb|reth|fxp|em|me|vme|lo|loopback|vlan|vlanif|bdi?|bvi|tunnel|tun|gre|port-channel|po|bond|team|br|bridge|lag|trunk|management|mgmt|internal-data|internal-control|diagnostic|nlp_int_tap|null|virtual|serial|wan|lan|dmz|port|swp|ens|enp|eno|wlan|ppp|pppoe|veth|docker|cali|vnet|tap|vmk|vmnic|vswitch|fc|fcoe|cpu|stack|stackport|usb|console|aux|dialer|cellular|te|gi|fa|hu|fo|twe|mgmteth|bundle-ether|nve|vxlan|ssl|ipsec|l2tp|modem|npu|ha|fortilink)[-_ ./:N]*)+$`)
+)
+
+// nameShape is a port's name with what could identify the site taken out.
+func nameShape(name string) string {
+	shape := digits.ReplaceAllString(strings.TrimSpace(name), "N")
+	if shape == "" {
+		return "(no name)"
+	}
+	if len(shape) <= 40 && knownName.MatchString(shape) {
+		return shape
+	}
+	return "(custom name)"
 }
 
 func isCustom(name string) bool { return len(name) > 7 && name[:7] == "custom-" }
