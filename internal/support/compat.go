@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/faults"
 	"github.com/Pingomni/nocone/internal/snmp"
 )
@@ -273,7 +274,7 @@ func Compat(ctx context.Context, pool *pgxpool.Pool) (Compatibility, error) {
 			SELECT d.sys_object_id_seen, d.profile_id, d.vendor, d.sys_descr, count(*)
 			FROM devices d WHERE `+answered+` GROUP BY 1, 2, 3, 4`,
 			[]any{&n}, func(model *ModelSupport) {
-				os, version := software(name)
+				os, version := device.Software(name)
 				if model.OS == "" {
 					model.OS = os
 				}

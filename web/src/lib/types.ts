@@ -51,6 +51,10 @@ export interface Device {
   status_reason: string
   sys_name: string
   sys_descr: string
+  hardware: string
+  serial: string
+  os: string
+  os_version: string
   sys_location: string
   sys_contact: string
   uptime_s: number

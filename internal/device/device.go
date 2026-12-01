@@ -55,7 +55,12 @@ type Device struct {
 	ParentID     *string  `json:"parent_id"`
 	ProfileID    string   `json:"profile_id"`
 	Vendor       string   `json:"vendor"`
-	DeviceType   string   `json:"device_type"`
+	// Hardware and Serial come from what the chassis says; OS and OSVersion from the description.
+	Hardware   string `json:"hardware"`
+	Serial     string `json:"serial"`
+	OS         string `json:"os"`
+	OSVersion  string `json:"os_version"`
+	DeviceType string `json:"device_type"`
 	// CollectorSite names the remote site that polls this device. Empty means the server polls it.
 	CollectorSite string         `json:"collector_site"`
 	DisabledKinds []string       `json:"disabled_kinds"`
@@ -188,14 +193,38 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.oper_up),
 	(SELECT count(*) FROM ports p WHERE p.device_id = d.id AND p.admin_up AND NOT p.oper_up),
-	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings, d.ping_loss, d.ping_loss_avg, d.ping_jitter_ms, d.custom`
+	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings, d.ping_loss, d.ping_loss_avg, d.ping_jitter_ms, d.custom,
+	(SELECT jsonb_build_object('name', e.name, 'attrs', e.attrs) FROM entities e
+	 WHERE e.device_id = d.id AND e.kind = 'inventory' AND e.attrs->>'class' = 'chassis'
+	 ORDER BY (e.attrs->>'parent' = '0') DESC, e.key LIMIT 1)`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
+	var chassis []byte
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs, &d.Custom)
-	return d, err
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs, &d.Custom, &chassis)
+	if err != nil {
+		return d, err
+	}
+	d.OS, d.OSVersion = Software(d.SysDescr)
+	if len(chassis) > 0 {
+		var c struct {
+			Name  string            `json:"name"`
+			Attrs map[string]string `json:"attrs"`
+		}
+		if json.Unmarshal(chassis, &c) == nil {
+			d.Hardware, d.Serial = Hardware(d.Vendor, c.Name, c.Attrs), c.Attrs["serial"]
+			if d.OSVersion == "" {
+				d.OSVersion = c.Attrs["software_rev"]
+			}
+			// Some say the version only in the chassis's description, as MikroTik does.
+			if d.OSVersion == "" {
+				_, d.OSVersion = Software(c.Attrs["description"])
+			}
+		}
+	}
+	return d, nil
 }
 
 // switchMonitoring clears what no longer applies when a device changes how it's monitored. With ping

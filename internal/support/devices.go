@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Pingomni/nocone/internal/db"
+	"github.com/Pingomni/nocone/internal/device"
 	"github.com/Pingomni/nocone/internal/faults"
 	"github.com/Pingomni/nocone/internal/snmp"
 )
@@ -36,6 +37,8 @@ type DeviceReport struct {
 	StatusReason  string `json:"status_reason,omitempty"`
 	InMaintenance bool   `json:"in_maintenance"`
 
+	// Hardware is the model the chassis gives; empty means the device page shows none.
+	Hardware string `json:"hardware"`
 	// CPU is the load shown for the device as a whole; nil means the device page shows none.
 	CPU *float64 `json:"cpu_percent"`
 	// UptimeKnown is false when the device gave no uptime.
@@ -170,7 +173,9 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			       CASE WHEN d.last_polled_at IS NULL THEN NULL ELSE extract(epoch FROM now() - d.last_polled_at)::int END,
 			       COALESCE(d.last_polled_at < now() - make_interval(secs => 3 * d.poll_interval_s + 60), false),
 			       d.poll_timings, d.snmp_tuning, d.poll_parts, d.disabled_kinds,
-			       d.latency_ms, d.ping_loss, d.ping_jitter_ms, d.cpu_percent, COALESCE(d.uptime_s, 0) > 0
+			       d.latency_ms, d.ping_loss, d.ping_jitter_ms, d.cpu_percent, COALESCE(d.uptime_s, 0) > 0,
+			       COALESCE((SELECT e.name FROM entities e WHERE e.device_id = d.id AND e.kind = 'inventory' AND e.attrs->>'class' = 'chassis' ORDER BY (e.attrs->>'parent' = '0') DESC, e.key LIMIT 1), ''),
+			       (SELECT e.attrs FROM entities e WHERE e.device_id = d.id AND e.kind = 'inventory' AND e.attrs->>'class' = 'chassis' ORDER BY (e.attrs->>'parent' = '0') DESC, e.key LIMIT 1)
 			FROM devices d ORDER BY d.created_at LIMIT 5000`)
 		if err != nil {
 			return err
@@ -180,16 +185,21 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			var port int
 			var timings, tuning, parts []byte
 			var latency, loss, jitter *float64
+			var chassisName string
+			var chassisAttrs map[string]string
 			if err := rows.Scan(&r.ID, &r.SysObjectID, &r.Description, &r.Profile, &r.Vendor, &r.Type, &r.SNMPVersion,
 				&port, &r.ByCollector, &r.Status, &r.StatusReason, &r.InMaintenance,
 				&r.Poll.IntervalS, &r.Poll.LastMs, &r.Poll.LastAgoS, &r.Poll.Late,
-				&timings, &tuning, &parts, &r.Disabled, &latency, &loss, &jitter, &r.CPU, &r.UptimeKnown); err != nil {
+				&timings, &tuning, &parts, &r.Disabled, &latency, &loss, &jitter, &r.CPU, &r.UptimeKnown, &chassisName, &chassisAttrs); err != nil {
 				return err
 			}
 			r.Description = faults.Mask(r.Description)
 			r.StatusReason = faults.Mask(r.StatusReason)
 			r.StandardPort = port == 0 || port == 161
-			r.OS, r.Version = software(r.Description)
+			if chassisAttrs != nil {
+				r.Hardware = device.Hardware(r.Vendor, chassisName, chassisAttrs)
+			}
+			r.OS, r.Version = device.Software(r.Description)
 			// The same rule as the poller: nine tenths of the interval, and at least ten seconds.
 			r.Poll.DeadlineMs = max(r.Poll.IntervalS*900, 10_000)
 			if r.SNMPVersion != "none" {

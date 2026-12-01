@@ -46,6 +46,10 @@ function Facts({ d }: { d: Device }) {
   const pingOnly = d.snmp_version === 'none'
   const rows: [string, React.ReactNode, boolean?][] = [
     ['Vendor', d.vendor || 'Generic SNMP device'],
+    // What the device is, said plainly, before its own long description of itself.
+    ...(d.hardware ? [['Hardware', d.hardware]] as [string, React.ReactNode][] : []),
+    ...(d.os || d.os_version ? [['Operating system', [d.os, d.os_version].filter(Boolean).join(' ')]] as [string, React.ReactNode][] : []),
+    ...(d.serial ? [['Serial number', d.serial, true]] as [string, React.ReactNode, boolean][] : []),
     ['Type', d.device_type ? d.device_type.charAt(0).toUpperCase() + d.device_type.slice(1) : '–'],
     ['System', d.sys_descr || '–'],
     ['System name', d.sys_name || '–'],
@@ -194,7 +198,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
           <VendorLogo identity={d} size={30} withInitial tile />
           <div className="device-title">
             <h1>{deviceName(d)}</h1>
-            <p>{[d.vendor, d.sys_location].filter(Boolean).join(' · ') || d.host}</p>
+            <p>{[[d.vendor, d.hardware].filter(Boolean).join(' '), d.sys_location].filter(Boolean).join(' · ') || d.host}</p>
           </div>
           <DeviceStatus device={d} />
         </div>
