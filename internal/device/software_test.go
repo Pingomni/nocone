@@ -13,6 +13,7 @@ func TestSoftwareIsReadFromDescriptions(t *testing.T) {
 		"Linux <host> 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64":                            {"Linux", "6.8"},
 		"Cisco Firepower Threat Defense, Version 7.2.5 (Build 208), ASA Version 9.18(3)56":                                              {"Cisco Firepower Threat Defense", "7.2.5"},
 		"Integrated Lights-Out 5 2.14 Feb 11 2020":                                                                                      {"HPE iLO 5", "2.14"},
+		"Dell Networking N4064, 6.3.3.10, Linux 3.6.5-601418ec":                                                                         {"Dell Networking OS", "6.3.3.10"},
 		"ExampleOS 9.1 on X-5000":      {"", "9.1"},
 		"Acme switch firmware v2.4.10": {"", "2.4.10"},
 		"Thing (version 3.2)":          {"", "3.2"},

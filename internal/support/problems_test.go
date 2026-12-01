@@ -86,6 +86,23 @@ func TestNameShape(t *testing.T) {
 	}
 }
 
+func TestDescrForm(t *testing.T) {
+	for _, c := range [][3]string{
+		{"User_Zone", "Adaptive Security Appliance 'User_Zone' interface", "Adaptive Security Appliance '<name>' interface"},
+		{"Ethernet1/4", "Ethernet1/4", "same as name"},
+		{"ge-0/0/1", "", "none"},
+		{"uplink", "Ethernet1/3", "a different name: EthernetN/N"},
+		{"uplink", "link to the bank", "other"},
+	} {
+		if got := descrForm(c[0], c[1]); got != c[2] {
+			t.Errorf("%q/%q: got %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	if macLabel(0) != "a" || macLabel(25) != "z" || macLabel(26) != "aa" || macLabel(27) != "ab" {
+		t.Errorf("mac labels: %s %s %s %s", macLabel(0), macLabel(25), macLabel(26), macLabel(27))
+	}
+}
+
 func TestTablesOf(t *testing.T) {
 	now := time.Now().Unix()
 	raw, _ := json.Marshal(map[string]part{

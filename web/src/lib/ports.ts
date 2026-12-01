@@ -19,6 +19,9 @@ const VLAN_INTERFACE = /^(irb(\.\d+)?$|(vlan|vlanif|vl|bd|bdi|bvi)[-_ ]?\d)/i
 const SUB_INTERFACE = /\.\d+$|\.SI\.\d+$/i
 // Interfaces a Linux host builds in software: container and VM bridges, veth pairs, tunnels and
 // bonds. Linux reports most of them as Ethernet, so they'd otherwise be drawn as jacks.
+// Ports a Cisco firewall has inside itself: the backplane link to its own software and the taps
+// its services listen on. It reports them as Ethernet, but nothing can be plugged into them.
+const INTERNAL = /^internal-(data|control)\d|_tap$/i
 const LINUX_VIRTUAL = /^(br-[0-9a-f]+|br\d+|docker\d+|veth|virbr|vnet\d|tap|tun\d|cali|flannel|cni\d|kube-|vxlan|wg\d|bond\d|team\d|dummy|lo$)/i
 
 export type PortKind = 'physical' | 'vlan' | 'sub' | 'virtual'
@@ -35,7 +38,7 @@ type Classified = Pick<Port, 'if_type' | 'name'> & { connector_present?: boolean
 export function portKind(port: Classified): PortKind {
   if (VLAN_INTERFACE.test(port.name)) return 'vlan'
   if (port.if_type === 135 || SUB_INTERFACE.test(port.name)) return 'sub'
-  if (LINUX_VIRTUAL.test(port.name)) return 'virtual'
+  if (LINUX_VIRTUAL.test(port.name) || INTERNAL.test(port.name)) return 'virtual'
   if (PHYSICAL_TYPES.has(port.if_type)) return 'physical'
   if (LOGICAL_TYPES.has(port.if_type)) return 'virtual'
   if (HARDWARE_NAME.test(port.name)) return 'physical'

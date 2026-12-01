@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +52,10 @@ type DeviceReport struct {
 	// PortTypes says what kinds of port the device has: the interface type it reports, whether it
 	// says there's a connector, and the shape of the names, with anything site-specific left out.
 	PortTypes []PortType `json:"port_types"`
+	// PortList is every port in the device's own order, for devices with up to 128 of them: what
+	// tells a real port from a logical one, with names reduced to their shape and MAC addresses to
+	// which ports share one.
+	PortList []PortLine `json:"port_list,omitempty"`
 	// Readings counts what the device gives, by kind (and sensor type), never by name.
 	Readings []DeviceReadings `json:"readings"`
 	// Tables is what each table asked for gave on its latest try.
@@ -123,6 +128,26 @@ type PortType struct {
 	OwnMAC    int `json:"own_mac"`
 	// SpeedsMbps is the speeds seen, the commonest first, at most four.
 	SpeedsMbps []int64 `json:"speeds_mbps,omitempty"`
+}
+
+// PortLine is one port without anything that names it.
+type PortLine struct {
+	Index  int    `json:"if_index"`
+	IfType int    `json:"if_type"`
+	Name   string `json:"name_shape"`
+	// Descr says how the device's description relates to the name: "same as name", the text
+	// around the name when it wraps it, or "other".
+	Descr     string `json:"description_form"`
+	HasAlias  bool   `json:"has_alias"`
+	Connector bool   `json:"connector_present"`
+	State     string `json:"state"`
+	SpeedMbps int64  `json:"speed_mbps"`
+	MTU       int    `json:"mtu"`
+	// MAC is a letter for each distinct address on the device, so "a" twice means two ports share
+	// one. MACBlock numbers the address blocks (the first five bytes), which hardware ports share.
+	MAC      string `json:"mac,omitempty"`
+	MACBlock int    `json:"mac_block,omitempty"`
+	Traffic  bool   `json:"has_traffic"`
 }
 
 // DeviceReadings is the readings of one kind.
@@ -199,13 +224,14 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 				&timings, &tuning, &parts, &r.Disabled, &latency, &loss, &jitter, &r.CPU, &r.UptimeKnown, &chassisName, &chassisAttrs); err != nil {
 				return err
 			}
+			// Read before masking, which takes a four-part version for an address.
+			r.OS, r.Version = device.Software(r.Description)
 			r.Description = faults.Mask(r.Description)
 			r.StatusReason = faults.Mask(r.StatusReason)
 			r.StandardPort = port == 0 || port == 161
 			if chassisAttrs != nil {
 				r.Hardware = device.Hardware(r.Vendor, chassisName, chassisAttrs)
 			}
-			r.OS, r.Version = device.Software(r.Description)
 			// The same rule as the poller: nine tenths of the interval, and at least ten seconds.
 			r.Poll.DeadlineMs = max(r.Poll.IntervalS*900, 10_000)
 			if r.SNMPVersion != "none" {
@@ -267,6 +293,9 @@ func Devices(ctx context.Context, pool *pgxpool.Pool) ([]DeviceReport, error) {
 			return err
 		}
 
+		if err := portLists(ctx, tx, byID); err != nil {
+			return err
+		}
 		typeRows, err := tx.Query(ctx, `SELECT p.device_id::text, p.if_type, COALESCE(p.connector_present, false), p.name, p.admin_up AND p.oper_up, COALESCE(p.mac, '') <> '', COALESCE(p.speed_bps, 0) > 0,
 			       COALESCE(p.mac, '') <> '' AND count(*) OVER (PARTITION BY p.device_id, p.mac) > 1, (COALESCE(p.speed_bps, 0) / 1000000)::bigint FROM ports p`)
 		if err != nil {
@@ -448,6 +477,92 @@ func nameShape(name string) string {
 		return shape
 	}
 	return "(custom name)"
+}
+
+const maxPortList = 128
+
+// portLists fills in the port listing of each device small enough to list.
+func portLists(ctx context.Context, tx pgx.Tx, byID map[string]*DeviceReport) error {
+	rows, err := tx.Query(ctx, `
+		SELECT p.device_id::text, p.if_index, p.if_type, p.name, COALESCE(p.descr, ''), COALESCE(p.alias, '') <> '', COALESCE(p.connector_present, false),
+		       CASE WHEN NOT p.admin_up THEN 'disabled' WHEN p.oper_up THEN 'up' ELSE 'down' END,
+		       (COALESCE(p.speed_bps, 0) / 1000000)::bigint, COALESCE(p.mtu, 0), lower(COALESCE(p.mac, '')), COALESCE(p.in_bps, 0) + COALESCE(p.out_bps, 0) > 0
+		FROM ports p WHERE (SELECT count(*) FROM ports q WHERE q.device_id = p.device_id) <= `+strconv.Itoa(maxPortList)+`
+		ORDER BY p.device_id, p.if_index`)
+	if err != nil {
+		return err
+	}
+	macs, blocks := map[string]map[string]int{}, map[string]map[string]int{}
+	var id, name, descr, mac string
+	var line PortLine
+	_, err = pgx.ForEachRow(rows, []any{&id, &line.Index, &line.IfType, &name, &descr, &line.HasAlias, &line.Connector, &line.State, &line.SpeedMbps, &line.MTU, &mac, &line.Traffic}, func() error {
+		d := byID[id]
+		if d == nil {
+			return nil
+		}
+		l := line
+		l.Name, l.Descr = nameShape(name), descrForm(name, descr)
+		l.MAC, l.MACBlock = "", 0
+		if mac != "" && strings.Trim(mac, "0:") != "" {
+			if macs[id] == nil {
+				macs[id], blocks[id] = map[string]int{}, map[string]int{}
+			}
+			n, ok := macs[id][mac]
+			if !ok {
+				n = len(macs[id])
+				macs[id][mac] = n
+			}
+			l.MAC = macLabel(n)
+			block := mac
+			if i := strings.LastIndexAny(mac, ":-."); i > 0 {
+				block = mac[:i]
+			}
+			b, ok := blocks[id][block]
+			if !ok {
+				b = len(blocks[id]) + 1
+				blocks[id][block] = b
+			}
+			l.MACBlock = b
+		}
+		d.PortList = append(d.PortList, l)
+		return nil
+	})
+	return err
+}
+
+// macLabel turns 0, 1, 2... into a, b, ... z, aa, ab...
+func macLabel(n int) string {
+	s := ""
+	for {
+		s = string(rune('a'+n%26)) + s
+		n = n/26 - 1
+		if n < 0 {
+			return s
+		}
+	}
+}
+
+// descrForm says how a port's description relates to its name, keeping only the device's own
+// wording around the name.
+func descrForm(name, descr string) string {
+	name, descr = strings.TrimSpace(name), strings.TrimSpace(descr)
+	switch {
+	case descr == "":
+		return "none"
+	case strings.EqualFold(name, descr):
+		return "same as name"
+	case name != "" && strings.Contains(strings.ToLower(descr), strings.ToLower(name)):
+		i := strings.Index(strings.ToLower(descr), strings.ToLower(name))
+		around := digits.ReplaceAllString(descr[:i]+"<name>"+descr[i+len(name):], "N")
+		if len(around) > 70 {
+			around = around[:70]
+		}
+		return around
+	}
+	if shape := nameShape(descr); shape != "(custom name)" {
+		return "a different name: " + shape
+	}
+	return "other"
 }
 
 func isCustom(name string) bool { return len(name) > 7 && name[:7] == "custom-" }

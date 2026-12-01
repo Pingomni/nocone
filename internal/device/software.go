@@ -11,6 +11,7 @@ var (
 	wordVersion     = regexp.MustCompile(`(?i)\bversion[ :]+v?(\d[^\s,;]*)`)
 	linuxKernel     = regexp.MustCompile(`^Linux \S+ (\d+\.\d+)`)
 	iloVersion      = regexp.MustCompile(`^Integrated Lights-Out (\d+) (\d[\w.]*)`)
+	dellVersion     = regexp.MustCompile(`, (\d+\.\d+[\d.]*)`)
 	anyVersion      = regexp.MustCompile(`\bv?(\d+\.\d+(?:\.\d+)*[\w\-]*)`)
 )
 
@@ -41,6 +42,8 @@ func Software(descr string) (os, version string) {
 			return "HPE iLO " + m[1], m[2]
 		}
 		return "HPE iLO", ""
+	case strings.HasPrefix(descr, "Dell Networking"), strings.HasPrefix(descr, "Dell EMC Networking"):
+		return "Dell Networking OS", first(dellVersion)
 	case strings.Contains(descr, "SmartFabric OS10"):
 		return "Dell SmartFabric OS10", first(anyVersion)
 	case strings.HasPrefix(descr, "ReadyNAS OS"):
@@ -67,7 +70,7 @@ func Software(descr string) (os, version string) {
 	return "", first(anyVersion)
 }
 
-var partNumber = regexp.MustCompile(`^\d{3}-\d{5,}`)
+var partNumber = regexp.MustCompile(`^\d{2,3}-\d{5,}`)
 
 // Hardware picks the model out of what a device's chassis says about itself. Makers fill these
 // fields differently: some give the model, some a part number, some only a description.

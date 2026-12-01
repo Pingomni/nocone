@@ -163,7 +163,9 @@ What is inside
                  take against their limit and which parts are slowest, what the poller had to fall
                  back to, whether a CPU load is shown, its ports (up, down, stale) and what kinds
                  they are (reported type, connector, and the shape of the name such as
-                 "EthernetN/N"; names people chose are left out), its readings by kind, every table
+                 "EthernetN/N"; names people chose are left out), each port in order for devices with up
+                 to 128 (type, state, speed, and which ports share a MAC address, never the
+                 address), its readings by kind, every table
                  asked for with the rows it gave, came back empty or failed, outages in the last
                  day, the errors that name it and its open alerts by severity.
   environment.json
