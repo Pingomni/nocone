@@ -302,6 +302,8 @@ function HttpsForm({ info, onDone }: { info: HttpsInfo; onDone: (message: string
   const [choice, setChoice] = useState<HttpsChoice>(info.source === 'uploaded' ? 'own' : info.source === 'self_signed' ? 'self_signed' : 'letsencrypt')
   const [domain, setDomain] = useState(info.domain || (hostIsName ? host : ''))
   const [email, setEmail] = useState(info.email)
+  // Your own certificate is in use, so the domain can change without pasting it again.
+  const stored = info.source === 'uploaded'
   const [cert, setCert] = useState('')
   const [key, setKey] = useState('')
   const act = useMutation({
@@ -344,8 +346,8 @@ function HttpsForm({ info, onDone }: { info: HttpsInfo; onDone: (message: string
           <p className="dim config-note">From your company's certificate authority or one you bought. Paste them in PEM form, or pick the files. Include the intermediate certificates after yours so every browser trusts it.</p>
           <div className="ipam-fields">
             <Text label="Domain name" value={domain} onChange={setDomain} mono placeholder="noc.example.com" hint="The name people use to reach this server. The certificate must be made for it, or for a wildcard that covers it." />
-            <Pem label="Certificate, with its chain" value={cert} onChange={setCert} placeholder="-----BEGIN CERTIFICATE-----" hint={<PemFile label="Load from file…" onLoad={setCert} />} />
-            <Pem label="Private key" value={key} onChange={setKey} placeholder="-----BEGIN PRIVATE KEY-----" hint={<><PemFile label="Load from file…" onLoad={setKey} /> Stored encrypted, and never shown again. It can't have a password.</>} />
+            <Pem label="Certificate, with its chain" value={cert} onChange={setCert} placeholder={stored ? 'Saved. Paste a new one to replace it, or leave empty to keep it.' : '-----BEGIN CERTIFICATE-----'} hint={<PemFile label="Load from file…" onLoad={setCert} />} />
+            <Pem label="Private key" value={key} onChange={setKey} placeholder={stored ? 'Saved. Leave empty to keep it.' : '-----BEGIN PRIVATE KEY-----'} hint={<><PemFile label="Load from file…" onLoad={setKey} /> Stored encrypted, and never shown again. It can't have a password.</>} />
           </div>
         </>
       )}
@@ -361,7 +363,7 @@ function HttpsForm({ info, onDone }: { info: HttpsInfo; onDone: (message: string
       {back.isError && <div className="notice config-gap" role="alert">{errorText(back.error)}</div>}
       <div className="ipam-buttons config-gap">
         <button className="btn primary" disabled={act.isPending || info.issuing}>
-          {act.isPending ? 'Working…' : choice === 'letsencrypt' ? 'Get certificate' : choice === 'own' ? 'Use this certificate' : 'Make certificate'}
+          {act.isPending ? 'Working…' : choice === 'letsencrypt' ? 'Get certificate' : choice === 'own' ? (stored && !cert.trim() && !key.trim() ? 'Save domain' : 'Use this certificate') : 'Make certificate'}
         </button>
         {info.source !== 'installed' && <button type="button" className="btn" disabled={back.isPending} onClick={() => back.mutate()}>Go back to the installer's certificate</button>}
         <button type="button" className="btn" onClick={() => onDone('')}>Cancel</button>
@@ -396,6 +398,7 @@ function HttpsCard() {
       {c && (
         <dl className="field-list">
           <div><dt>State</dt><dd><Status kind={state.kind}>{state.label}</Status></dd></div>
+          {info.domain && <div><dt>Domain</dt><dd className="mono">{info.domain}</dd></div>}
           <div><dt>For</dt><dd className="mono">{names}</dd></div>
           <div><dt>Issued by</dt><dd>{c.self_signed ? 'Itself' : c.issuer}</dd></div>
           <div><dt>Valid until</dt><dd>{longDate(c.not_after)}</dd></div>

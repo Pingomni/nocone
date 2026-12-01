@@ -3,6 +3,7 @@
   "adva": {"title": "ADVA", "hex": "014286", "profiles": ["adva"], "evenodd": true},
   "alcatellucententerprise": {"title": "Alcatel-Lucent Enterprise", "hex": "6B489D", "profiles": ["alcatel-omniswitch"], "evenodd": true},
   "alliedtelesis": {"title": "Allied Telesis", "hex": "000000", "profiles": ["allied-telesis"]},
+  "apc": {"title": "APC", "hex": "ED1C24", "profiles": ["apc"], "evenodd": true},
   "arista": {"title": "Arista Networks", "hex": "16325B", "profiles": ["arista"]},
   "aruba": {"title": "HPE Aruba Networking", "hex": "FF8300", "profiles": ["aruba"]},
   "avaya": {"title": "Avaya", "hex": "CC0000", "profiles": ["avaya-gateway"]},
@@ -61,12 +62,17 @@
   "sonicwall": {"title": "SonicWall", "hex": "FF791A", "profiles": ["sonicwall"]},
   "supermicro": {"title": "Supermicro", "hex": "151F6D", "profiles": ["supermicro"]},
   "synology": {"title": "Synology", "hex": "B5B5B6", "profiles": ["synology"], "guidelines": true},
+  "teltonika": {"title": "Teltonika", "hex": "001A77", "profiles": ["teltonika"]},
   "toshiba": {"title": "Toshiba", "hex": "FF0000", "profiles": ["toshiba-tec"]},
   "tplink": {"title": "TP-Link", "hex": "4ACBD6", "profiles": ["tplink"]},
+  "tripplite": {"title": "Tripp Lite", "hex": "0066B3", "profiles": ["tripplite"]},
   "ubiquiti": {"title": "Ubiquiti", "hex": "0559C9", "profiles": ["ubiquiti"]},
   "vertiv": {"title": "Vertiv", "hex": "222222", "profiles": ["geist", "liebert"], "evenodd": true},
   "vmware": {"title": "VMware", "hex": "607078", "profiles": ["vmware"]},
+  "watchguard": {"title": "WatchGuard", "hex": "ED1F24", "profiles": ["watchguard"]},
   "windows": {"title": "Microsoft Windows", "hex": "0078D4", "profiles": ["windows"]},
+  "xerox": {"title": "Xerox", "hex": "D40E2A", "profiles": ["xerox"]},
   "zebratechnologies": {"title": "Zebra Technologies", "hex": "000000", "profiles": ["zebra"]},
-  "zte": {"title": "ZTE", "hex": "004EA2", "profiles": ["zte"]}
+  "zte": {"title": "ZTE", "hex": "004EA2", "profiles": ["zte"]},
+  "zyxel": {"title": "Zyxel", "hex": "000000", "profiles": ["zyxel"]}
 }

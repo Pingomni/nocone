@@ -449,9 +449,19 @@ func (m *Manager) UseInstalled(ctx context.Context) error {
 // UseOwn stores a certificate and key that someone brings. The key may also come in the certificate's
 // text. Intermediate certificates may follow, in any order. When a domain is given, the certificate
 // must cover it, so a certificate for another name is refused rather than served.
+//
+// With no certificate or key, the one already stored is kept and only the domain name changes.
 func (m *Manager) UseOwn(ctx context.Context, certText, keyText, domain string) (*CertInfo, error) {
-	certPEM, key, err := ParseOwn(certText, keyText, time.Now())
-	if err != nil {
+	var certPEM, key []byte
+	var err error
+	if strings.TrimSpace(certText) == "" && strings.TrimSpace(keyText) == "" {
+		if certPEM, key, err = m.storedOwn(ctx); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(domain) == "" {
+			return nil, UserError("Enter the domain name, or paste a new certificate and key.")
+		}
+	} else if certPEM, key, err = ParseOwn(certText, keyText, time.Now()); err != nil {
 		return nil, err
 	}
 	pair, _ := tls.X509KeyPair(certPEM, key)
@@ -477,6 +487,22 @@ func (m *Manager) UseOwn(ctx context.Context, certText, keyText, domain string) 
 		return nil, err
 	}
 	return describe(&pair), nil
+}
+
+// storedOwn is the certificate and key brought earlier, for changing only the domain name.
+func (m *Manager) storedOwn(ctx context.Context) ([]byte, []byte, error) {
+	row, err := m.read(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if row.source != SourceUploaded || row.certPEM == "" || len(row.key) == 0 {
+		return nil, nil, UserError("Paste the certificate and its private key.")
+	}
+	key, err := m.box.Open(row.key, "web-certificate")
+	if err != nil {
+		return nil, nil, fmt.Errorf("the stored private key can't be read: %w", err)
+	}
+	return []byte(row.certPEM), key, nil
 }
 
 // ParseOwn checks a certificate and key, and puts the certificate that matches the key first.

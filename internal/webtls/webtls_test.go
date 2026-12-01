@@ -196,6 +196,16 @@ func TestManagerSwitches(t *testing.T) {
 	if got := served(t, m).Subject.CommonName; got != "own.example.com" {
 		t.Fatalf("own serves %s", got)
 	}
+	// The domain alone can change, against the stored certificate.
+	if _, err := m.UseOwn(ctx, "", "", "noc.other.com"); err == nil || !strings.Contains(err.Error(), "not noc.other.com") {
+		t.Fatalf("domain only, wrong name: %v", err)
+	}
+	if _, err := m.UseOwn(ctx, "", "", "OWN.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if info := m.Info(); info.Domain != "own.example.com" || info.Source != SourceUploaded {
+		t.Fatalf("domain only: %+v", info)
+	}
 	// The key is stored sealed, never as it came.
 	var sealed []byte
 	pool.QueryRow(ctx, `SELECT key_sealed FROM web_certificate`).Scan(&sealed)
