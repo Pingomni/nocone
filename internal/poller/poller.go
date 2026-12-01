@@ -242,8 +242,16 @@ func (p *Poller) Poll(ctx context.Context, job Job) (err error) {
 	}); err != nil {
 		slog.Warn("read custom OIDs", "device", job.ID, "error", err) // the rest of the poll still runs
 	}
-	return p.Apply(ctx, job, p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, DisabledKinds: job.Disabled, SNMP: creds, Custom: CustomReads(custom)}))
+	result := p.collector.Collect(ctx, Target{ID: job.ID, Host: job.Host, Port: job.Port, Interval: job.Interval, DisabledKinds: job.Disabled, SNMP: creds, Custom: CustomReads(custom)})
+	// What was read is stored even when reading used up the poll's time: a slow device would
+	// otherwise lose every reading of that poll, ports included.
+	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	return p.Apply(store, job, result)
 }
+
+// storeTimeout bounds storing one poll's results, apart from the time the poll had to read them.
+const storeTimeout = 30 * time.Second
 
 // Apply stores a poll's result, wherever it was collected. A result older than what's already
 // stored came through an outage buffer or was delivered twice: its samples still fill the graphs,

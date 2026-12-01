@@ -137,7 +137,18 @@ type Collector struct {
 	// identity is what each device's chassis model and vendor MIBs say, read hourly where it can
 	// change the profile.
 	identity map[string]identitySeen
+	// For a device slow enough to need it: the readings that last came back empty, and when.
+	// They're asked again only after emptyRecheck, so a slow agent isn't asked every interval
+	// for tables it doesn't have.
+	empty map[string]map[string]time.Time
+	slow  map[string]bool
 }
+
+const (
+	emptyRecheck = time.Hour
+	// A device whose system and port tables alone take more than this share of its interval is slow.
+	slowShare = 4
+)
 
 type identitySeen struct {
 	model   string
@@ -153,7 +164,7 @@ func NewCollector(timeout time.Duration, retries int, lib *profile.Library) *Col
 	if retries == 0 {
 		retries = 1
 	}
-	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, identity: map[string]identitySeen{}, lastRun: map[string]map[string]time.Time{}}
+	return &Collector{timeout: timeout, retries: retries, lib: lib, tuning: map[string]tuning{}, extrasRun: map[string]time.Time{}, bridges: map[string]map[int]int{}, identity: map[string]identitySeen{}, lastRun: map[string]map[string]time.Time{}, empty: map[string]map[string]time.Time{}, slow: map[string]bool{}}
 }
 
 // Collect polls a device. An unreachable device gives a result saying so, which is a normal outcome.
@@ -202,7 +213,17 @@ func (c *Collector) Collect(ctx context.Context, target Target) Result {
 		ms := float64(rtt.Microseconds()) / 1000
 		data.LatencyMs = &ms
 	}
-	result.TimingsMs = map[string]int{"system_and_ports": int(time.Since(collectStarted).Milliseconds())}
+	took := time.Since(collectStarted)
+	result.TimingsMs = map[string]int{"system_and_ports": int(took.Milliseconds())}
+	if target.Interval > 0 {
+		slow := took > time.Duration(target.Interval)*time.Second/slowShare
+		c.mu.Lock()
+		c.slow[target.ID] = slow
+		if !slow {
+			delete(c.empty, target.ID)
+		}
+		c.mu.Unlock()
+	}
 	extrasStarted := time.Now()
 	c.collectPortExtras(ctx, client, target.ID, &data, time.Now())
 	if took := int(time.Since(extrasStarted).Milliseconds()); took > 0 {
@@ -264,8 +285,12 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	wanted := slices.DeleteFunc(append(slices.Clone(c.lib.Effective(chosen)), customSpecs(target)...), func(spec profile.Spec) bool {
 		return slices.Contains(target.DisabledKinds, spec.Kind)
 	})
-	for _, spec := range c.dueSpecs(deviceID, wanted, time.Now()) {
-		if ctx.Err() != nil {
+	due := c.dueSpecs(deviceID, wanted, time.Now())
+	for i, spec := range due {
+		// Stop while there's still time to store what was read. What's left goes first next time.
+		if !timeLeft(ctx) {
+			c.unmark(deviceID, due[i:])
+			slog.Debug("readings left for the next poll", "device", deviceID, "left", len(due)-i)
 			return
 		}
 		specStarted := time.Now()
@@ -300,6 +325,7 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 		}
 		if record {
 			result.Parts[spec.ID] = Part{Kind: spec.Kind, Rows: len(rows), At: specStarted.Unix()}
+			c.noteEmpty(deviceID, spec.ID, len(rows) == 0, specStarted)
 		}
 		result.Specs = append(result.Specs, SpecResult{SpecID: spec.ID, Kind: spec.Kind, Rows: rows})
 	}
@@ -440,11 +466,49 @@ func (c *Collector) dueSpecs(deviceID string, specs []profile.Spec, now time.Tim
 	var due []profile.Spec
 	for _, s := range specs {
 		if last, ok := runs[s.ID]; !ok || now.Sub(last) >= s.IntervalDuration() {
+			if at, ok := c.empty[deviceID][s.ID]; ok && c.slow[deviceID] && now.Sub(at) < emptyRecheck {
+				continue
+			}
 			runs[s.ID] = now
 			due = append(due, s)
 		}
 	}
 	return due
+}
+
+// unmark makes readings that weren't reached due again on the next poll.
+func (c *Collector) unmark(deviceID string, specs []profile.Spec) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range specs {
+		delete(c.lastRun[deviceID], s.ID)
+	}
+}
+
+// noteEmpty remembers which readings came back with nothing, which a slow device is spared.
+func (c *Collector) noteEmpty(deviceID, specID string, empty bool, at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !empty {
+		delete(c.empty[deviceID], specID)
+		return
+	}
+	if c.empty[deviceID] == nil {
+		c.empty[deviceID] = map[string]time.Time{}
+	}
+	c.empty[deviceID][specID] = at
+}
+
+// storeReserve is the time kept at the end of a poll for storing what it read.
+const storeReserve = 8 * time.Second
+
+// timeLeft says whether there's time for another reading before the poll must stop to store.
+func timeLeft(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Until(deadline) > storeReserve
 }
 
 func toMs(d time.Duration) *float64 {
