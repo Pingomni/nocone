@@ -97,6 +97,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 		r.With(validParam("portID")).Get("/ports/{portID}/live", s.handlePortLive)
 		r.With(requirePermission(auth.PermDevicesManage), validParam("portID")).Put("/ports/{portID}/ignored", s.handlePortIgnored)
 		r.With(requirePermission(auth.PermDevicesManage)).Put("/collection", s.handleDeviceCollection)
+		r.Get("/collection", s.handleDeviceTables)
 		r.With(requirePermission(auth.PermDevicesManage), validParam("entityID")).Put("/entities/{entityID}/limits", s.handleEntityLimits)
 		r.Get("/telemetry", s.handleDeviceTelemetry)
 		r.Get("/notes", s.handleDeviceNotes)
@@ -1027,7 +1028,22 @@ func (s *Server) handlePortIgnored(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-var entityKindName = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
+var entityKindName = regexp.MustCompile(`^([a-z0-9_]{1,40}|table:[a-z0-9][a-z0-9-]{0,60})$`)
+
+// handleDeviceTables lists the tables read from a device and what each last gave, so that one can be
+// switched off by itself.
+func (s *Server) handleDeviceTables(w http.ResponseWriter, r *http.Request) {
+	tables, err := s.devices.Tables(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "id"))
+	if errors.Is(err, device.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That device doesn't exist.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "list device tables", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tables)
+}
 
 func (s *Server) handleDeviceCollection(w http.ResponseWriter, r *http.Request) {
 	var input struct {

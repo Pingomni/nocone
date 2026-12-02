@@ -1216,6 +1216,27 @@ func TestIgnoredPortsAndCollectionStayInTenant(t *testing.T) {
 	if strings.Contains(body, `"init"`) || !strings.Contains(body, "192.0.2.1") {
 		t.Errorf("should remove only what was turned off: %s", body)
 	}
+	// One table by itself: only its rows go, and it's listed as off.
+	if err := db.InTenant(ctx, pool, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO entities (tenant_id, device_id, kind, key, name) SELECT tenant_id, id, 'status', k, k FROM devices, unnest(ARRAY['sml-drive:1', 'sml-drive-cleaning:1', 'sml-library']) k WHERE id = $1`, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE devices SET poll_parts = '{"sml-drive": {"k": "status", "n": 1}, "sml-library": {"k": "status", "n": 1}, "ups-battery": {"k": "power", "n": 0}, "hr-process": {"k": "process", "n": 9}}' WHERE id = $1`, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := call(t, http.MethodPut, collection, `{"disabled_kinds":["process","table:sml-drive"]}`, admin); status != http.StatusNoContent {
+		t.Fatalf("table off %d %s", status, body)
+	}
+	_, body = call(t, http.MethodGet, base+"/devices/"+id+"/entities", "", admin)
+	if strings.Contains(body, `"sml-drive:1"`) || !strings.Contains(body, "sml-drive-cleaning:1") || !strings.Contains(body, `"sml-library"`) {
+		t.Errorf("one table off removed the wrong rows: %s", body)
+	}
+	if _, body := call(t, http.MethodGet, collection, "", admin); body != `[{"id":"sml-drive","kind":"status","rows":1,"off":true},{"id":"sml-library","kind":"status","rows":1,"off":false}]`+"\n" {
+		t.Errorf("tables: %s", body)
+	}
 	if status, _ := call(t, http.MethodPut, collection, `{"disabled_kinds":["../x"]}`, admin); status != http.StatusBadRequest {
 		t.Errorf("bad kind: %d", status)
 	}

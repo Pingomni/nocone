@@ -26,6 +26,7 @@ paths:
   /auth/me:
     get: {summary: "The signed-in user", responses: {'200': {description: Success}}}
   /devices/{id}/collection:
+    get: {summary: "The tables read from a device and what each last gave, for switching one off (device managers)", parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'200': {description: OK}}}
     put: {summary: "Choose what isn't collected from a device", responses: {'204': {description: Success}}}
   /devices/{id}/ports/{portID}/ignored:
     put: {summary: "Turn alerts off or on for one port", responses: {'204': {description: Success}}}

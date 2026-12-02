@@ -614,6 +614,14 @@ select.btn{appearance:auto}
 .overview-syslog li{padding:3px 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 
 .collection-settings fieldset{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px;padding:0;border:0}
+.collection-tables{margin:0 0 12px;font-size:13px}
+.collection-tables summary{cursor:pointer;color:var(--accent);font-weight:560}
+.collection-tables p{margin:6px 0 8px;font-size:12.5px}
+.collection-tables ul{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto;border:1px solid var(--grid);border-radius:6px}
+.collection-tables li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:5px 10px}
+.collection-tables li+li{border-top:1px solid var(--grid)}
+.collection-tables .check{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.collection-failed{color:var(--serious)}
 .collection-settings legend{padding:0 0 4px;font-size:12px;font-weight:600;color:var(--ink2)}
 
 .time-bar{height:6px;border-radius:3px;background:var(--grid);overflow:hidden}

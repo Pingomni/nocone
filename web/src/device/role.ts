@@ -179,6 +179,9 @@ export interface TapeReadings {
   cleaning: Entity[]
   robots: Entity[]
   modules: Entity[]
+  /** The enclosure, SCSI controllers and the I/O station door. */
+  others: Entity[]
+  logical: Entity[]
   fcPorts: Entity[]
   driveLinks: Entity[]
   power: Entity[]
@@ -201,7 +204,8 @@ export function tapeReadings(entities: Entity[]): TapeReadings {
   const status = (type: string) => list.filter(e => e.kind === 'status' && sub(e) === type).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   const places = list.filter(e => e.kind === 'tape_slot').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   const cartridges = places.filter(holds)
-  const parts = [...status('library'), ...status('tape drive'), ...status('robot'), ...status('module'), ...status('fc port'), ...status('power supply'), ...status('drive cleaning')]
+  const others = [...status('enclosure'), ...status('scsi controller'), ...status('i/o station')]
+  const parts = [...others, ...status('library'), ...status('tape drive'), ...status('robot'), ...status('module'), ...status('fc port'), ...status('power supply'), ...status('drive cleaning')]
   const rank = { critical: 0, warning: 1, ok: 2, '': 3 }
   return {
     library: status('library')[0],
@@ -209,6 +213,8 @@ export function tapeReadings(entities: Entity[]): TapeReadings {
     cleaning: status('drive cleaning'),
     robots: status('robot'),
     modules: status('module'),
+    others,
+    logical: status('logical library'),
     fcPorts: status('fc port'),
     driveLinks: status('drive link'),
     power: status('power supply'),

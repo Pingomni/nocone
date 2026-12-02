@@ -285,7 +285,8 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 	// Several specs often read one table, and a slow device shouldn't be walked once for each.
 	client = &sharedWalks{Walker: client, tables: map[string]walkResult{}}
 	wanted := slices.DeleteFunc(append(slices.Clone(c.lib.Effective(chosen)), customSpecs(target)...), func(spec profile.Spec) bool {
-		return slices.Contains(target.DisabledKinds, spec.Kind)
+		// A whole kind can be switched off for a device, or one table of it.
+		return slices.Contains(target.DisabledKinds, spec.Kind) || slices.Contains(target.DisabledKinds, "table:"+spec.ID)
 	})
 	due := c.dueSpecs(deviceID, wanted, time.Now())
 	for i, spec := range due {

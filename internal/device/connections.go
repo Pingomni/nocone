@@ -2,8 +2,10 @@ package device
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -302,8 +304,70 @@ func (s *Store) SetDisabledKinds(ctx context.Context, user auth.User, ip, device
 		if _, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND kind = ANY($2)`, deviceID, kinds); err != nil {
 			return err
 		}
+		// A single table's rows are kept under its name, alone or followed by the row's index.
+		for _, kind := range kinds {
+			table, ok := strings.CutPrefix(kind, "table:")
+			if !ok {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND (key = $2 OR left(key, length($2) + 1) = $2 || ':')`, deviceID, table); err != nil {
+				return err
+			}
+		}
 		return auth.Audit(ctx, tx, user.TenantID, user.ID, user.Username, "device.collection", deviceID, ip, map[string]any{"disabled_kinds": kinds})
 	})
+}
+
+// Table is one table read from a device, and what it last gave.
+type Table struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Rows    int    `json:"rows"`
+	Failure string `json:"failure,omitempty"`
+	Off     bool   `json:"off"`
+}
+
+// Tables lists the tables that have been read from a device, and those switched off on it.
+func (s *Store) Tables(ctx context.Context, tenantID, deviceID string) ([]Table, error) {
+	var raw []byte
+	var disabled []string
+	err := db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT poll_parts, disabled_kinds FROM devices WHERE id = $1`, deviceID).Scan(&raw, &disabled)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	parts := map[string]struct {
+		K string `json:"k"`
+		N int    `json:"n"`
+		E string `json:"e"`
+	}{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &parts); err != nil {
+			return nil, err
+		}
+	}
+	out := []Table{}
+	seen := map[string]bool{}
+	for id, p := range parts {
+		off := slices.Contains(disabled, "table:"+id)
+		// A table that gave nothing is only worth listing if it failed, which costs time at every poll.
+		if p.N == 0 && p.E == "" && !off || slices.Contains(disabled, p.K) {
+			continue
+		}
+		seen[id] = true
+		out = append(out, Table{ID: id, Kind: p.K, Rows: p.N, Failure: p.E, Off: off})
+	}
+	for _, kind := range disabled {
+		if id, ok := strings.CutPrefix(kind, "table:"); ok && !seen[id] {
+			out = append(out, Table{ID: id, Off: true})
+		}
+	}
+	slices.SortFunc(out, func(a, b Table) int { return strings.Compare(a.ID, b.ID) })
+	return out, nil
 }
 
 // EntityLimits are the limits someone chooses for one reading.
