@@ -75,6 +75,10 @@ func readCiscoVPNPeers(w Walker, s Spec) ([]Entity, error) {
 	}
 	local, active := optional(oidCiscoIPsecTunnel, 4), optional(oidCiscoIPsecTunnel, 10)
 	in, out := optional(oidCiscoIPsecTunnel, 27), optional(oidCiscoIPsecTunnel, 40)
+	// Firewall software often leaves the 64-bit counters out and fills only the 32-bit ones.
+	if len(in) == 0 && len(out) == 0 {
+		in, out = optional(oidCiscoIPsecTunnel, 26), optional(oidCiscoIPsecTunnel, 39)
+	}
 	for index, v := range remote {
 		address := addressOf(v)
 		if address == "" {
@@ -110,6 +114,70 @@ func readCiscoVPNPeers(w Walker, s Spec) ([]Entity, error) {
 		}
 	}
 	return vpnEntities(s, peers), nil
+}
+
+// VPNNetworkRole marks a pair of networks a tunnel carries. It's kept for a while after the tunnel
+// goes, so that a peer that's down still says which networks are cut off.
+const VPNNetworkRole = "peer_network"
+
+const oidCiscoIPsecEndpoint = "1.3.6.1.4.1.9.9.171.1.3.3.1" // cipSecEndPtTable
+
+// networkText writes an end point as people do: an address, a range, or a network with its prefix.
+func networkText(kind string, first, second snmp.Var) string {
+	a, b := addressOf(first), addressOf(second)
+	switch kind {
+	case "2":
+		if b != "" && b != a {
+			return a + "-" + b
+		}
+	case "3":
+		if mask, ok := second.Value.([]byte); ok && (len(mask) == 4 || len(mask) == 16) {
+			bits := 0
+			for _, octet := range mask {
+				for ; octet&0x80 != 0; octet <<= 1 {
+					bits++
+				}
+			}
+			if bits == 0 {
+				return "any"
+			}
+			return a + "/" + strconv.Itoa(bits)
+		}
+	}
+	return a
+}
+
+// readCiscoVPNNetworks lists which networks each site-to-site tunnel carries, by far end.
+func readCiscoVPNNetworks(w Walker, s Spec) ([]Entity, error) {
+	peers, err := column(w, oidCiscoIPsecTunnel, 5)
+	if err != nil {
+		return nil, err
+	}
+	if len(peers) == 0 {
+		return nil, nil
+	}
+	cols := map[int]map[string]snmp.Var{}
+	for _, n := range []int{3, 4, 5, 9, 10, 11} {
+		if cols[n], err = column(w, oidCiscoIPsecEndpoint, n); err != nil {
+			return nil, err
+		}
+	}
+	seen := map[string]bool{}
+	var out []Entity
+	for index := range cols[4] {
+		tunnel, _, _ := strings.Cut(index, ".")
+		peer := addressOf(peers[tunnel])
+		local := networkText(rawText(cols[3][index]), cols[4][index], cols[5][index])
+		remote := networkText(rawText(cols[9][index]), cols[10][index], cols[11][index])
+		key := s.ID + ":" + peer + "|" + local + "|" + remote
+		if peer == "" || local == "" || remote == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, Entity{Kind: s.Kind, Key: key, Name: local + " to " + remote, Attrs: map[string]string{"role": VPNNetworkRole, "peer": peer, "local": local, "remote": remote}})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
 }
 
 func readMikroTikVPNPeers(w Walker, s Spec) ([]Entity, error) {

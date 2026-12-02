@@ -40,6 +40,8 @@ func runBuiltin(w Walker, s Spec) ([]Entity, error) {
 		return readCiscoPrefixes(w, s)
 	case "cisco-vpn-peers":
 		return readCiscoVPNPeers(w, s)
+	case "cisco-vpn-networks":
+		return readCiscoVPNNetworks(w, s)
 	case "mikrotik-vpn-peers":
 		return readMikroTikVPNPeers(w, s)
 	}

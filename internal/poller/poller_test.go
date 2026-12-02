@@ -2004,3 +2004,35 @@ func TestVPNPeersAreKeptWhenTheyGoDown(t *testing.T) {
 		t.Fatalf("a peer down for two weeks is forgotten, one just gone is not: %v", got)
 	}
 }
+
+// The networks of a tunnel that went down stay listed, so a peer that's down still says what's cut off.
+func TestVPNNetworksOutliveTheirTunnel(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.98", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	spec := profile.Spec{ID: "cisco-vpn-networks", Kind: "vpn_network"}
+	row := profile.Entity{Kind: "vpn_network", Key: "cisco-vpn-networks:203.0.113.5|10.1.0.0/16|172.16.5.0/24", Name: "10.1.0.0/16 to 172.16.5.0/24", Attrs: map[string]string{"role": profile.VPNNetworkRole, "peer": "203.0.113.5"}}
+	count := func(after time.Duration, rows ...profile.Entity) (n int) {
+		t.Helper()
+		if _, err := p.storeEntities(ctx, job, spec, rows, time.Now().Add(after)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM entities WHERE device_id = $1 AND kind = 'vpn_network'`, d.ID).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count(0, row) != 1 || count(time.Hour) != 1 {
+		t.Fatal("networks went with their tunnel")
+	}
+	if count(15 * 24 * time.Hour) != 0 {
+		t.Fatal("networks of a tunnel gone for two weeks stayed")
+	}
+}

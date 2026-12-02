@@ -111,6 +111,12 @@ entities:
     kind: vpn_tunnel
     builtin: cisco-vpn-peers
     interval: 60
+  # Which networks each tunnel carries. They change only when someone changes the VPN, so they're
+  # read every half hour.
+  - id: cisco-vpn-networks
+    kind: vpn_network
+    builtin: cisco-vpn-networks
+    interval: 1800
   - id: cisco-remote-access
     kind: sessions
     table: 1.3.6.1.4.1.9.10.24.1.1.4.1

@@ -95,17 +95,18 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			ignored     bool
 			event       string
 			attrs       map[string]string
+			lastSeen    time.Time
 		}
 		existing := map[string]known{}
 		prefix := spec.ID + ":"
-		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', ''), baseline_value, limit_low, limit_warn_low, limit_warn_high, limit_high, limits_auto, ignored, event, attrs FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
+		list, err := tx.Query(ctx, `SELECT key, name, state, counter_raw, counter_at, COALESCE(attrs->>'mac', ''), baseline_value, limit_low, limit_warn_low, limit_warn_high, limit_high, limits_auto, ignored, event, attrs, last_seen FROM entities WHERE device_id = $1 AND (key = $2 OR key LIKE $3)`, job.ID, spec.ID, prefix+"%")
 		if err != nil {
 			return err
 		}
 		for list.Next() {
 			var key string
 			var k known
-			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac, &k.baseline, &k.custom.Low, &k.custom.WarnLow, &k.custom.WarnHigh, &k.custom.High, &k.auto, &k.ignored, &k.event, &k.attrs); err != nil {
+			if err := list.Scan(&key, &k.name, &k.state, &k.counter, &k.counterAt, &k.mac, &k.baseline, &k.custom.Low, &k.custom.WarnLow, &k.custom.WarnHigh, &k.custom.High, &k.auto, &k.ignored, &k.event, &k.attrs, &k.lastSeen); err != nil {
 				list.Close()
 				return err
 			}
@@ -204,6 +205,10 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 				}
 			}
 			if found {
+				continue
+			}
+			// The networks of a tunnel that went down stay, to say what is cut off.
+			if old.attrs["role"] == profile.VPNNetworkRole && at.Sub(old.lastSeen) < vpnPeerForget {
 				continue
 			}
 			// A VPN peer that is no longer listed has gone down, which is what is being watched for.

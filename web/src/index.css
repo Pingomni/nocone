@@ -2557,10 +2557,17 @@ a.problem-title:hover{color:var(--accent);text-decoration:underline}
 .role-states div{display:flex;justify-content:space-between;gap:12px;min-width:0}
 .role-states dt{color:var(--ink2)}
 .role-states dd{margin:0;text-align:right}
-.vpn-count{margin-right:auto;font-size:12.5px;font-weight:400;color:var(--ink2)}
-.vpn-alert{margin:0 0 10px}
-.vpn-name{margin-left:8px;font-size:12.5px}
-.vpn-note{margin:10px 0 0;font-size:12.5px}
+.vpn-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:12px}
+.vpn-bar .panel-title{margin:0 auto 0 0}
+.vpn-bar .input{width:min(100%,260px)}
+.vpn-panel td{vertical-align:top}
+.vpn-name{font-size:12.5px}
+.vpn-nets{font-size:13px}
+.vpn-nets ul{list-style:none;margin:0;padding:0}
+.vpn-nets b{font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;font-size:12.5px;font-weight:500;color:var(--ink)}
+.vpn-local{display:block;font-size:12px}
+.vpn-nets .ipam-link{font-size:12.5px}
+.vpn-note{margin:12px 0 0;font-size:12.5px;max-width:80ch}
 .tape-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
 .tape-alert{margin:0 0 12px}
 .tape-drives{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}

@@ -15,7 +15,7 @@ import { DeviceFields } from '../device/DeviceFields'
 import { DeviceNotes } from '../device/DeviceNotes'
 import { Subnav, useSubsection } from '../device/Subnav'
 import { LogViewer } from '../components/LogViewer'
-import { AppWindow, Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, LoaderCircle, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
+import { AppWindow, Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, LoaderCircle, Layers, LayoutDashboard, Package, Route, ScrollText, ShieldCheck, Terminal } from 'lucide-react'
 import { SyslogHelp } from './Operations'
 import { ProblemList } from './Problems'
 import { GraphsTab } from '../device/GraphsTab'
@@ -25,7 +25,7 @@ import { AppsTab } from '../device/AppsTab'
 import { PortsPanel } from '../device/PortsPanel'
 import { deviceRole, printerReadings, tapeReadings, upsReadings } from '../device/role'
 import { TapePanel, tapeSummary } from '../device/TapePanel'
-import { VpnPanel, vpnPeers } from '../device/VpnPanel'
+import { VpnTab, vpnPeers } from '../device/VpnPanel'
 import { PrinterGraphs, PrinterPanel, printerSummary, UpsGraphs, UpsPanel, upsSummary } from '../device/RolePanels'
 import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
@@ -44,7 +44,7 @@ const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'package']
 // Shown on the Apps tab, or not at all: processes are too many and change too often to be useful here.
 const APP_KINDS = ['service', 'process', 'app_metric', 'app_version', 'runtime']
 // These have their own places on this page: under Ports and VLANs, or on a tape library's own panel.
-const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat', 'tape_slot']
+const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat', 'tape_slot', 'vpn_network']
 
 function Facts({ d }: { d: Device }) {
   const pingOnly = d.snmp_version === 'none'
@@ -210,6 +210,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
     { key: 'graphs', label: 'Graphs', icon: ChartLine, show: true },
     { key: 'health', label: 'Health', icon: HeartPulse, show: has(HEALTH_KINDS) },
     { key: 'ports', icon: EthernetPort, label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' && !(role === 'tape' && portList.length === 0) },
+    { key: 'vpn', icon: ShieldCheck, label: vpnDown ? `VPN (${vpnDown} down)` : `VPN (${count(vpn.length)})`, show: vpn.length > 0 },
     { key: 'vlans', icon: Layers, label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
     { key: 'network', label: 'Routing and more', icon: Route, show: hasNetwork },
     { key: 'apps', icon: AppWindow, label: services.some(s => s.state !== 'ok') ? `Apps (${services.filter(s => s.state !== 'ok').length} down)` : 'Apps', show: services.length > 0 || entityList.some(e => e.kind === 'runtime') },
@@ -272,7 +273,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
                 <div><span>Ports up</span><button type="button" className="ipam-link" onClick={() => openTab('ports')}><strong>{count(d.ports_up)} / {count(d.ports_total)}</strong></button></div>
                 <div><span>Traffic</span><strong>{bits(inTotal)} in, {bits(outTotal)} out</strong></div>
                 <div><span>CPU</span><strong>{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</strong></div>
-                {vpn.length > 0 && <div><span>VPN tunnels</span><strong className={vpnDown ? 'hero-bad' : undefined}>{vpn.length - vpnDown} / {vpn.length} up</strong></div>}
+                {vpn.length > 0 && <div><span>VPN tunnels</span><button type="button" className="ipam-link" onClick={() => openTab('vpn')}><strong className={vpnDown ? 'hero-bad' : undefined}>{vpn.length - vpnDown} / {vpn.length} up</strong></button></div>}
               </>
             )}
             <div><span>Latency</span><strong>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</strong></div>
@@ -302,7 +303,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             {role === 'ups' && <UpsPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
             {role === 'printer' && <PrinterPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
             {role === 'tape' && <TapePanel entities={entityList} onOpenHealth={() => openTab('health')} onOpenEvents={() => openTab('logs')} />}
-            <VpnPanel deviceId={id} entities={entityList} onOpenAll={() => openTab('network')} />
+            {vpnDown > 0 && <div className="notice" role="alert">{vpnDown === 1 ? 'One site-to-site VPN tunnel is down.' : `${vpnDown} site-to-site VPN tunnels are down.`} <button type="button" className="ipam-link" onClick={() => openTab('vpn')}>Show them</button></div>}
             {/* Its network card's one port says little about a UPS or a printer, so ports keep to their tab. */}
             {!role && portList.length > 0 && <PortsPanel ports={portList} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
             {!role && portList.length > 0 && (
@@ -350,6 +351,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
       {active === 'graphs' && <GraphsTab deviceId={id} isAdmin={isAdmin} entities={entityList} pingOnly={d.snmp_version === 'none'} />}
       {active === 'health' && <HealthTab deviceId={id} entities={entityList} />}
       {active === 'ports' && <PortsTab deviceId={id} device={d} ports={portList} entities={entityList} canWrite={canWrite} />}
+      {active === 'vpn' && <VpnTab deviceId={id} entities={entityList} />}
       {active === 'vlans' && <section className="panel"><AttrTable items={[...vlans].sort((a, b) => Number(attr(a, ['vlan'])) - Number(attr(b, ['vlan'])))} columns={vlanColumns(id, portList)} empty="No VLANs found." searchLabel="Search VLANs" /></section>}
       {active === 'network' && <div className="grid"><EntityTabs deviceId={id} range={range} exclude={['Health', 'Inventory']} excludeKinds={PORT_KINDS} /></div>}
       {active === 'apps' && <AppsTab deviceId={id} entities={entityList} events={events.data ?? []} />}

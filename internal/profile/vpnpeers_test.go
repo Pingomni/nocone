@@ -69,3 +69,38 @@ func TestMikroTikVPNPeers(t *testing.T) {
 		t.Errorf("established: %+v", e)
 	}
 }
+
+func TestCiscoVPNNetworks(t *testing.T) {
+	spec := specOf(t, "cisco-ftd", "cisco-vpn-networks")
+	p2, ep := oidCiscoIPsecTunnel, oidCiscoIPsecEndpoint
+	mask := func(oid string, m ...byte) snmp.Var { return snmp.Var{OID: oid, Type: gosnmp.OctetString, Value: m} }
+	pair := func(i string, kind int, l1, l2, r1, r2 snmp.Var) map[int]snmp.Var {
+		return map[int]snmp.Var{3: intVar(ep+".3."+i, kind), 4: l1, 5: l2, 9: intVar(ep+".9."+i, kind), 10: r1, 11: r2}
+	}
+	tables := map[string][]snmp.Var{p2 + ".5": {ipVar(p2+".5.101", 203, 0, 113, 5), ipVar(p2+".5.102", 203, 0, 113, 5), ipVar(p2+".5.200", 198, 51, 100, 9)}}
+	add := func(row map[int]snmp.Var) {
+		for n, v := range row {
+			key := ep + "." + string(rune('0'+n/10)) + string(rune('0'+n%10))
+			if n < 10 {
+				key = ep + "." + string(rune('0'+n))
+			}
+			tables[key] = append(tables[key], v)
+		}
+	}
+	add(pair("101.1", 3, ipVar(ep+".4.101.1", 10, 1, 0, 0), mask(ep+".5.101.1", 255, 255, 0, 0), ipVar(ep+".10.101.1", 172, 16, 5, 0), mask(ep+".11.101.1", 255, 255, 255, 0)))
+	add(pair("102.1", 3, ipVar(ep+".4.102.1", 10, 1, 0, 0), mask(ep+".5.102.1", 255, 255, 0, 0), ipVar(ep+".10.102.1", 172, 16, 5, 0), mask(ep+".11.102.1", 255, 255, 255, 0))) // the same pair on a second tunnel
+	add(pair("200.1", 1, ipVar(ep+".4.200.1", 10, 1, 0, 9), mask(ep+".5.200.1", 10, 1, 0, 9), ipVar(ep+".10.200.1", 0, 0, 0, 0), mask(ep+".11.200.1", 0, 0, 0, 0)))
+	got, err := Run(fakeWalker{tables: tables}, spec, nil)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if e := got[1]; e.Kind != "vpn_network" || e.Attrs["peer"] != "203.0.113.5" || e.Attrs["local"] != "10.1.0.0/16" || e.Attrs["remote"] != "172.16.5.0/24" || e.Attrs["role"] != VPNNetworkRole || e.Name != "10.1.0.0/16 to 172.16.5.0/24" {
+		t.Errorf("subnet pair: %+v", e)
+	}
+	if e := got[0]; e.Attrs["peer"] != "198.51.100.9" || e.Attrs["local"] != "10.1.0.9" || e.Attrs["remote"] != "0.0.0.0" {
+		t.Errorf("single addresses: %+v", e)
+	}
+	if networkText("3", ipVar("x", 0, 0, 0, 0), mask("y", 0, 0, 0, 0)) != "any" || networkText("2", ipVar("x", 10, 0, 0, 1), ipVar("y", 10, 0, 0, 9)) != "10.0.0.1-10.0.0.9" {
+		t.Error("any and ranges")
+	}
+}
