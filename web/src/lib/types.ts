@@ -663,7 +663,7 @@ export interface TrapEntry {
 export interface ServiceCheck {
   id: string
   name: string
-  kind: 'http' | 'tcp' | 'dns' | 'tls'
+  kind: 'http' | 'tcp' | 'dns' | 'tls' | 'ping'
   target: string
   interval_s: number
   expect: string
@@ -672,6 +672,43 @@ export interface ServiceCheck {
   latency_ms: number | null
   cert_expires: string | null
   last_run_at: string | null
+  /** False for a check that's paused. */
+  enabled: boolean
+  fail_after: number
+  timeout_s: number
+  contains: string
+  insecure: boolean
+  cert_days: number
+  /** Runs in a row that have failed. */
+  fails: number
+  status_since: string | null
+  uptime_24h: number | null
+  follow_redirects: boolean
+  /** A website slower than this fails. 0 sets no limit. */
+  slow_ms: number
+  not_contains: string
+  cert_warn_days: number
+  /** What the last run found, for a website or certificate check. */
+  info: WebCheckInfo
+  cert_changed_at: string | null
+}
+
+export interface WebCheckInfo {
+  status?: number
+  final_url?: string
+  redirects?: number
+  address?: string
+  protocol?: string
+  server?: string
+  lookup_ms?: number
+  connect_ms?: number
+  tls_ms?: number
+  wait_ms?: number
+  cert?: {
+    subject: string; names: string[]; issuer: string; not_before: string; not_after: string; serial: string; fingerprint: string
+    key: string; signature: string; trusted: boolean; name_matches: boolean; self_signed: boolean
+    chain: { subject: string; issuer: string; not_after: string }[]; chain_ends?: string; tls: string; cipher: string; problems: string[]
+  }
 }
 
 export const deviceName = (d: Device) => d.display_name || d.sys_name || d.host

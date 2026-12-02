@@ -1,16 +1,14 @@
 import { BellRing, History, Pencil, Plus, Radio, Terminal } from 'lucide-react'
 import { CustomReportView, ReportBuilder, useCustomReports, type CustomReport } from '../components/ReportBuilder'
-import { Drawer } from '../components/Drawer'
 import { LogViewer } from '../components/LogViewer'
 import { DowntimeChart } from '../components/DowntimeChart'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Card, Confirm, Meter, Status, usePageTitle } from '../components/ui'
+import { Card, Meter, Status, usePageTitle } from '../components/ui'
 import { api } from '../lib/api'
-import { ago } from '../lib/format'
-import type { Channel, FleetEntity, ReportSchedule, ServiceCheck, TrapEntry } from '../lib/types'
+import type { Channel, FleetEntity, ReportSchedule, TrapEntry } from '../lib/types'
 
 const FLEET_TABS = [
   { label: 'Problems', kind: '', state: 'critical' },
@@ -111,76 +109,6 @@ export function Logs({ isAdmin }: { isAdmin: boolean }) {
           )}
         </section>
       )}
-    </>
-  )
-}
-
-const CHECK_KINDS = { http: 'Website (HTTP or HTTPS)', tcp: 'TCP port', tls: 'TLS certificate', dns: 'DNS name' } as const
-const PLACEHOLDER = { http: 'https://example.com', tcp: 'example.com:443', tls: 'example.com:443', dns: 'example.com' }
-
-export function Services({ canWrite }: { canWrite: boolean }) {
-  usePageTitle('Service checks')
-  const queryClient = useQueryClient()
-  const checks = useQuery({ queryKey: ['checks'], queryFn: () => api.get<ServiceCheck[]>('/checks'), refetchInterval: 15_000 })
-  const [name, setName] = useState('')
-  const [kind, setKind] = useState<ServiceCheck['kind']>('http')
-  const [target, setTarget] = useState('')
-  const [interval, setIntervalValue] = useState('60')
-  const [expect, setExpect] = useState('')
-  const [error, setError] = useState('')
-  const [deleting, setDeleting] = useState<ServiceCheck | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [now] = useState(() => Date.now())
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['checks'] })
-  const create = useMutation({
-    mutationFn: () => api.post('/checks', { name, kind, target, interval_s: Number(interval), expect }),
-    onSuccess: () => { setName(''); setTarget(''); setExpect(''); setError(''); setAdding(false); refresh() },
-    onError: e => setError(e.message),
-  })
-  const remove = useMutation({ mutationFn: (c: ServiceCheck) => api.delete(`/checks/${c.id}`), onSuccess: () => { setDeleting(null); refresh() }, onError: () => setDeleting(null) })
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1>Service checks</h1>
-          <p>Tested from this server: websites, ports, DNS names and certificate expiry. A failing check raises an alert like any device.</p>
-        </div>
-        {canWrite && <button type="button" className="btn primary" onClick={() => { setError(''); setAdding(true) }}><Plus size={15} aria-hidden="true" /> Add check</button>}
-      </div>
-      {checks.isError && <div className="notice" role="alert">{checks.error.message}</div>}
-      {checks.data && (
-        <ul className="slist static" aria-label="Service checks">
-          {checks.data.length === 0 && <li className="slist-empty">No checks. Add one to be told when a website, port or DNS name stops answering, or a certificate is about to expire.</li>}
-          {checks.data.map(c => {
-            const days = c.cert_expires ? Math.round((new Date(c.cert_expires).getTime() - now) / 86_400_000) : null
-            return (
-              <li key={c.id} className="slist-row">
-                <div><span className="slist-name">{c.name}</span><span className="slist-sub">{c.kind.toUpperCase()} <span className="mono">{c.target}</span></span></div>
-                <div className="slist-facts">{c.status === 'failed' ? (c.detail || 'Failing') : [c.latency_ms != null && `${c.latency_ms.toFixed(0)} ms`, days != null && `certificate ${days < 0 ? 'expired' : `valid ${days} more days`}`].filter(Boolean).join(', ') || 'Waiting for its first run'}</div>
-                <div className="slist-flags">
-                  {c.status === 'failed' && <span className="flag warn">Failing</span>}
-                  {c.status !== 'failed' && days != null && days < 21 && <span className="flag warn">Certificate ends soon</span>}
-                </div>
-                <div className="slist-side">
-                  <span className="slist-when" title="Last run">{c.last_run_at ? ago(c.last_run_at) : 'Not run yet'}</span>
-                  {canWrite && <button type="button" className="btn small" onClick={() => setDeleting(c)}>Delete</button>}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      <Drawer open={adding} onClose={() => setAdding(false)} onSubmit={() => { setError(''); create.mutate() }} title="Add check"
-        sub="It runs from this server, and alerts like any device when it fails."
-        footer={<><button className="btn primary" disabled={create.isPending}>Add check</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></>}>
-        {error && <div className="flash" role="alert">{error}</div>}
-        <label className="field">Type<select className="input" value={kind} onChange={e => setKind(e.target.value as ServiceCheck['kind'])}>{Object.entries(CHECK_KINDS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select></label>
-        <label className="field">Name<input className="input" required autoFocus maxLength={128} value={name} onChange={e => setName(e.target.value)} /></label>
-        <label className="field">Target<input className="input" required spellCheck={false} placeholder={PLACEHOLDER[kind]} value={target} onChange={e => setTarget(e.target.value)} /></label>
-        <label className="field">Every (seconds)<input className="input" required type="number" min={10} max={86400} value={interval} onChange={e => setIntervalValue(e.target.value)} /></label>
-        {(kind === 'http' || kind === 'dns') && <label className="field">{kind === 'http' ? 'Expected status' : 'Expected address'}<input className="input" spellCheck={false} value={expect} onChange={e => setExpect(e.target.value)} placeholder="Optional" /></label>}
-      </Drawer>
-      <Confirm open={!!deleting} title={`Delete ${deleting?.name}?`} body="The check stops running." confirm="Delete check" busy={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} onCancel={() => setDeleting(null)} />
     </>
   )
 }

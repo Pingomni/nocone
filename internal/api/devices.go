@@ -69,6 +69,11 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/checks", s.handleListChecks)
 	r.With(requirePermission(auth.PermChecksManage), requireUnscoped).Post("/checks", s.handleCreateCheck)
 	r.With(requirePermission(auth.PermChecksManage), requireUnscoped, validParam("checkID")).Delete("/checks/{checkID}", s.handleDeleteCheck)
+	r.With(requirePermission(auth.PermChecksManage), requireUnscoped).Post("/checks/test", s.handleTestCheck)
+	r.With(validParam("checkID")).Get("/checks/{checkID}", s.handleCheckHistory)
+	r.With(requirePermission(auth.PermChecksManage), requireUnscoped, validParam("checkID")).Put("/checks/{checkID}", s.handleSaveCheck)
+	r.With(requirePermission(auth.PermChecksManage), requireUnscoped, validParam("checkID")).Put("/checks/{checkID}/enabled", s.handleEnableCheck)
+	r.With(requirePermission(auth.PermChecksManage), requireUnscoped, validParam("checkID")).Post("/checks/{checkID}/run", s.handleRunCheck)
 	r.Get("/entities", s.handleAllEntities)
 	r.Get("/account/dashboard", s.handleGetDashboard)
 	r.Put("/account/dashboard", s.handleSaveDashboard)
@@ -1182,6 +1187,75 @@ func (s *Server) handleCreateCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
+}
+
+// checkError answers for what the check handlers have in common.
+func (s *Server) checkError(w http.ResponseWriter, what string, err error) {
+	var form auth.FormError
+	switch {
+	case errors.As(err, &form):
+		writeError(w, http.StatusBadRequest, form.Error())
+	case errors.Is(err, checks.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Not found.")
+	default:
+		s.fail(w, what, err)
+	}
+}
+
+func (s *Server) handleTestCheck(w http.ResponseWriter, r *http.Request) {
+	var c checks.Check
+	if !decodeJSON(w, r, &c) {
+		return
+	}
+	result, err := s.checks.Test(r.Context(), userFrom(r.Context()), c)
+	if err != nil {
+		s.checkError(w, "test check", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": result.OK, "detail": result.Detail, "latency_ms": float64(result.Latency.Microseconds()) / 1000, "cert_expires": result.CertExpires, "info": result.Web})
+}
+
+func (s *Server) handleCheckHistory(w http.ResponseWriter, r *http.Request) {
+	history, err := s.checks.History(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "checkID"))
+	if err != nil {
+		s.checkError(w, "read check history", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, history)
+}
+
+func (s *Server) handleSaveCheck(w http.ResponseWriter, r *http.Request) {
+	var c checks.Check
+	if !decodeJSON(w, r, &c) {
+		return
+	}
+	if err := s.checks.Update(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "checkID"), c); err != nil {
+		s.checkError(w, "update check", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleEnableCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.checks.SetEnabled(r.Context(), userFrom(r.Context()), clientOf(r).IP, chi.URLParam(r, "checkID"), req.Enabled); err != nil {
+		s.checkError(w, "pause check", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRunCheck(w http.ResponseWriter, r *http.Request) {
+	if err := s.checks.RunNow(r.Context(), userFrom(r.Context()).TenantID, chi.URLParam(r, "checkID")); err != nil {
+		s.checkError(w, "run check", err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (s *Server) handleDeleteCheck(w http.ResponseWriter, r *http.Request) {

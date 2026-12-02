@@ -394,7 +394,17 @@ paths:
     post: {summary: "Send a test notification (administrators)", responses: {'204': {description: Success}}}
   /checks/{checkID}:
     parameters: [{name: checkID, in: path, required: true, schema: {type: string, format: uuid}}]
+    get: {summary: "A service check with its uptime, a day of response times and its latest outages", responses: {'200': {description: OK}}}
+    put: {summary: "Change a service check", responses: {'204': {description: Saved}, '400': {description: Refused}}}
     delete: {summary: "Delete a service check", responses: {'204': {description: Success}}}
+  /checks/{checkID}/enabled:
+    parameters: [{name: checkID, in: path, required: true, schema: {type: string, format: uuid}}]
+    put: {summary: "Pause a service check, or start it again", responses: {'204': {description: Saved}}}
+  /checks/{checkID}/run:
+    parameters: [{name: checkID, in: path, required: true, schema: {type: string, format: uuid}}]
+    post: {summary: "Run a service check now", responses: {'202': {description: Will run within seconds}}}
+  /checks/test:
+    post: {summary: "Run a check once without saving it", responses: {'200': {description: The result}, '400': {description: Refused}}}
   /groups/{groupID}:
     parameters: [{name: groupID, in: path, required: true, schema: {type: string, format: uuid}}]
     put: {summary: "Change a device group (administrators)", responses: {'204': {description: Success}}}

@@ -284,7 +284,7 @@ func findViolations(ctx context.Context, tx pgx.Tx, r rule, now time.Time) ([]vi
 			GROUP BY d.id`, r, now)
 	case "collector_offline", "check_failed":
 		// Neither belongs to a device, so these alerts have no device attached.
-		list := `SELECT c.id::text, c.name || ': ' || c.detail FROM service_checks c WHERE c.status = 'failed'`
+		list := `SELECT c.id::text, c.name || ': ' || c.detail FROM service_checks c WHERE c.status = 'failed' AND c.enabled`
 		var args []any
 		if r.kind == "collector_offline" {
 			list = `SELECT c.id::text, 'Collector ' || c.name || ' at site ' || c.site || ' has stopped reporting' FROM collectors c WHERE COALESCE(c.last_seen_at, c.created_at) < $1`
