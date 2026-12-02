@@ -194,6 +194,11 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	value, ok := res[s.Scalar["value"]]
 	state, hasState := res[s.Scalar["state"]]
+	if oid, hasText := s.Scalar["text"]; hasText && (!ok || !value.Exists()) {
+		if n, found := numberIn(s.Pattern, res[oid]); found {
+			value, ok = snmp.Var{Type: gosnmp.OpaqueDouble, Value: n}, true
+		}
+	}
 	if freeOID, hasFree := s.Scalar["free"]; hasFree && !ok {
 		// Only total and free are reported, as memory often is: what's used is the difference.
 		total, free := res[s.Scalar["total"]], res[freeOID]
@@ -210,7 +215,7 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	if ok && value.Exists() {
 		v := numeric(value)*orOne(s.Scale) + s.Offset
-		if s.Positive && v <= 0 {
+		if s.Positive && v <= 0 || s.Max > 0 && v > s.Max {
 			return nil, nil
 		}
 		if s.ToDBm {
@@ -235,7 +240,7 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 	}
 	// Any other key is kept as an attribute, such as the date a battery was last replaced.
 	for key, oid := range s.Scalar {
-		if key == "value" || key == "state" || key == "total" || key == "free" {
+		if key == "value" || key == "state" || key == "total" || key == "free" || key == "text" {
 			continue
 		}
 		if v, ok := res[oid]; ok && v.Exists() {
@@ -245,6 +250,23 @@ func runScalar(w Walker, s Spec) ([]Entity, error) {
 		}
 	}
 	return []Entity{e}, nil
+}
+
+// numberIn reads the number a pattern's first group finds in a text reading.
+func numberIn(pattern string, v snmp.Var) (float64, bool) {
+	if pattern == "" || v.Value == nil || !v.Exists() {
+		return 0, false
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return 0, false
+	}
+	m := re.FindStringSubmatch(rawText(v))
+	if len(m) < 2 {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	return n, err == nil
 }
 
 func orOne(v float64) float64 {

@@ -70,6 +70,9 @@ func TestLoopsAreFoundFromWhatIsStored(t *testing.T) {
 	// An old move doesn't count.
 	set(`INSERT INTO entities (tenant_id, device_id, kind, key, name, attrs) VALUES ($1, $2, 'fdb', 'fdb-qbridge:old', 'old', $3)`, tenant, sw,
 		map[string]string{"port": "ether1", "moved_from": "ether2", "moved_at": now.Add(-50 * time.Minute).UTC().Format(time.RFC3339)})
+	// One whose new port has no name must not stop the scan.
+	set(`INSERT INTO entities (tenant_id, device_id, kind, key, name, attrs) VALUES ($1, $2, 'fdb', 'fdb-qbridge:noport', 'noport', $3)`, tenant, sw,
+		map[string]string{"moved_from": "ether2", "moved_at": now.UTC().Format(time.RFC3339)})
 	set(`INSERT INTO entities (tenant_id, device_id, kind, key, name, attrs) VALUES ($1, $2, 'neighbour', 'lldp:1', 'sw', $3)`, tenant, sw,
 		map[string]string{"local_port": "ether3", "remote_port": "ether5", "remote_chassis": "aa:bb:cc:00:00:05"})
 	set(`INSERT INTO entities (tenant_id, device_id, kind, key, name, value, last_seen) VALUES ($1, $2, 'stp', 'stp-topology', 'Topology changes', 4, now())`, tenant, sw)

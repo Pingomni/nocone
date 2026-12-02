@@ -65,6 +65,11 @@ type Spec struct {
 	Scalar map[string]string `yaml:"scalar"`
 	// Positive drops a scalar reading of zero or less, which is how some devices say "not measured".
 	Positive bool `yaml:"positive"`
+	// Max drops a scalar reading above it, for devices that say "not measured" with an impossible figure.
+	Max float64 `yaml:"max"`
+	// Pattern finds the number in a scalar "text" OID, used when the device doesn't answer "value".
+	// Its first group is the number.
+	Pattern string `yaml:"pattern"`
 	// Extend reads the lines a Net-SNMP "extend" command of this name printed. Only the
 	// nocone-service-states format is understood, giving systemd services.
 	Extend string `yaml:"extend"`
@@ -399,6 +404,9 @@ func (l *Library) Lint() []error {
 						report("%s: require_match %q: %v", where, pattern, err)
 					}
 				}
+			}
+			if re, err := regexp.Compile(s.Pattern); err != nil || (s.Scalar["text"] != "" && re.NumSubexp() < 1) {
+				report("%s: pattern %q must be a regular expression with a group for the number", where, s.Pattern)
 			}
 			if s.ToDBm && s.Unit != "dBm" {
 				report("%s: to_dbm needs unit dBm", where)

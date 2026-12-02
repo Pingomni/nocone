@@ -30,7 +30,7 @@ func loadLoops(ctx context.Context, tx pgx.Tx, scope, deviceID string, now time.
 	rows, err = tx.Query(ctx, `
 		SELECT e.device_id::text, e.attrs->>'moved_from', e.attrs->>'port', count(*)::int
 		FROM entities e JOIN devices d ON d.id = e.device_id
-		WHERE e.kind = 'fdb' AND e.attrs ? 'moved_at' AND (e.attrs->>'moved_at')::timestamptz > $3 AND `+scope+`
+		WHERE e.kind = 'fdb' AND e.attrs ? 'moved_at' AND COALESCE(e.attrs->>'moved_from', '') <> '' AND COALESCE(e.attrs->>'port', '') <> '' AND (e.attrs->>'moved_at')::timestamptz > $3 AND `+scope+`
 		GROUP BY 1, 2, 3 ORDER BY 4 DESC`, deviceID, now, now.Add(-macMoveWindow))
 	if err != nil {
 		return data, fmt.Errorf("read MAC moves: %w", err)
