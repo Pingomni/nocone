@@ -2,7 +2,7 @@ import { UnsupportedDevices } from '../components/UnsupportedDevices'
 import { VendorLogo } from '../components/VendorLogo'
 import { searchLabel, SEARCH_NOTE } from '../lib/search'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Radar } from 'lucide-react'
 import { Drawer, DrawerDanger } from '../components/Drawer'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -312,13 +312,27 @@ function ScheduleRow({ schedule: sc, now, onChange, onError }: { schedule: Disco
   const [amount, setAmount] = useState(() => split(sc.every_minutes)[0])
   const [unit, setUnit] = useState<Unit>(() => split(sc.every_minutes)[1])
   const [deleting, setDeleting] = useState(false)
-  const done = { onSuccess: () => { onError(''); onChange() }, onError: (e: Error) => onError(e.message) }
   const update = useMutation({
     mutationFn: (change: { every_minutes: number; enabled: boolean }) => api.put(`/discovery/schedules/${sc.id}`, change),
     onSuccess: () => { setOpen(false); onError(''); onChange() },
     onError: (e: Error) => onError(e.message),
   })
-  const run = useMutation({ mutationFn: () => api.post(`/discovery/schedules/${sc.id}/run`, {}), ...done })
+  // Asked to run, and not yet seen running: the scan starts on the server a moment later.
+  const [asked, setAsked] = useState<{ was: string | null; at: number } | undefined>(undefined)
+  const run = useMutation({
+    mutationFn: () => api.post(`/discovery/schedules/${sc.id}/run`, {}),
+    onMutate: () => setAsked({ was: sc.last_run_at ?? null, at: Date.now() }),
+    onSuccess: () => { onError(''); onChange(); window.dispatchEvent(new CustomEvent('nocone:toast', { detail: 'Scan started. Its progress is under Recent scans.' })) },
+    onError: (e: Error) => { setAsked(undefined); onError(e.message) },
+  })
+  const waiting = asked !== undefined
+  useEffect(() => {
+    if (!waiting) return
+    if (!asked || sc.last_status === 'running' || (sc.last_run_at ?? null) !== asked.was) { setAsked(undefined); return }
+    const tick = setInterval(onChange, 2000)
+    const stop = setTimeout(() => setAsked(undefined), Math.max(0, asked.at + 60_000 - Date.now()))
+    return () => { clearInterval(tick); clearTimeout(stop) }
+  }, [waiting, asked, sc.last_status, sc.last_run_at, onChange])
   const remove = useMutation({ mutationFn: () => api.delete(`/discovery/schedules/${sc.id}`), onSuccess: () => { setDeleting(false); setOpen(false); onChange() }, onError: (e: Error) => { setDeleting(false); onError(e.message) } })
   const name = sc.target === 'neighbours' ? 'Known neighbours' : sc.target
   const running = sc.last_status === 'running'
@@ -329,7 +343,7 @@ function ScheduleRow({ schedule: sc, now, onChange, onError }: { schedule: Disco
       <div className="slist-flags">{!sc.enabled && <span className="flag off">Paused</span>}{running && <span className="flag good">Scanning</span>}</div>
       <div className="slist-side" onClick={e => e.stopPropagation()}>
         <span className="slist-when" title="Next run">{sc.enabled ? until(sc.next_run_at, now) : ''}</span>
-        <button type="button" className="btn small" disabled={run.isPending || running} onClick={() => run.mutate()}>Run now</button>
+        <button type="button" className="btn small" disabled={run.isPending || running || waiting} aria-busy={running || waiting} onClick={() => run.mutate()}>{waiting ? 'Starting…' : running ? 'Scanning…' : 'Run now'}</button>
         <button type="button" className="btn small" onClick={() => setOpen(true)}>Edit</button>
       </div>
       <div onClick={e => e.stopPropagation()}>

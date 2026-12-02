@@ -1,7 +1,7 @@
 import { Menu } from '../components/Shell'
 import { vlanColumns } from '../device/vlanMembers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Range } from '../charts/RangeSelect'
 import { UPlotChart } from '../charts/UPlotChart'
@@ -15,7 +15,7 @@ import { DeviceFields } from '../device/DeviceFields'
 import { DeviceNotes } from '../device/DeviceNotes'
 import { Subnav, useSubsection } from '../device/Subnav'
 import { LogViewer } from '../components/LogViewer'
-import { AppWindow, Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
+import { AppWindow, Bell, BellRing, ChartLine, Database, EthernetPort, FileCode, HeartPulse, History, LoaderCircle, Layers, LayoutDashboard, Package, Route, ScrollText, Terminal } from 'lucide-react'
 import { SyslogHelp } from './Operations'
 import { ProblemList } from './Problems'
 import { GraphsTab } from '../device/GraphsTab'
@@ -126,7 +126,9 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
   const [range] = useState<Range>('24h')
   const [confirming, setConfirming] = useState(false)
   const base = `/devices/${id}`
-  const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: 10_000 })
+  // While a poll someone asked for is under way: when it was asked, and the poll time shown then.
+  const [polling, setPolling] = useState<{ since: number; was: string | null } | null>(null)
+  const device = useQuery({ queryKey: ['device', id], queryFn: () => api.get<Device>(base), refetchInterval: polling ? 2_000 : 10_000 })
   const ports = useQuery({ queryKey: ['device-ports', id], queryFn: () => api.get<Port[]>(`${base}/ports`), refetchInterval: 15_000 })
   const problems = useQuery({ queryKey: ['problems', 'device', id], queryFn: () => api.get<Problem[]>(`${base}/problems`), refetchInterval: 30_000 })
   const events = useQuery({ queryKey: ['device-events', id], queryFn: () => api.get<DeviceEvent[]>(`${base}/events`), refetchInterval: 15_000 })
@@ -151,7 +153,26 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
     mutationFn: () => api.patch(base, { host: device.data?.host, port: device.data?.port, display_name: device.data?.display_name, poll_interval_s: device.data?.poll_interval_s, collector_site: device.data?.collector_site, parent_id: device.data?.parent_id, force: true, snmp: { version: 'none' } }),
     onSuccess: () => { setPingConfirm(false); queryClient.invalidateQueries({ queryKey: ['device', id] }); queryClient.invalidateQueries({ queryKey: ['devices'] }); queryClient.invalidateQueries({ queryKey: ['device-entities', id] }); queryClient.invalidateQueries({ queryKey: ['device-ports', id] }); openTab('overview') },
   })
-  const poll = useMutation({ mutationFn: () => api.post(`${base}/poll`) })
+  const say = (text: string) => window.dispatchEvent(new CustomEvent('nocone:toast', { detail: text }))
+  const poll = useMutation({
+    mutationFn: () => api.post(`${base}/poll`),
+    onMutate: () => setPolling({ since: Date.now(), was: device.data?.last_polled_at ?? null }),
+    onError: (e: Error) => { setPolling(null); say(`Couldn't start a poll: ${e.message}`) },
+  })
+  // The poll runs on the server, so the page watches for the device's poll time to change.
+  const polledAt = device.data?.last_polled_at ?? null
+  useEffect(() => {
+    if (!polling) return
+    if (polledAt !== polling.was) {
+      const d = device.data
+      setPolling(null)
+      say(!d ? 'Polled' : d.status === 'up' ? `Polled in ${(d.last_poll_ms / 1000).toFixed(1)} s` : d.status === 'snmp_down' ? 'Polled: it answers ping but not SNMP' : 'Polled: no answer')
+      for (const key of ['device-entities', 'device-ports', 'device-events']) queryClient.invalidateQueries({ queryKey: [key, id] })
+      return
+    }
+    const timer = setTimeout(() => { setPolling(null); say('No result yet. The device is slow to answer, so the page will update when the poll ends.') }, Math.max(0, polling.since + 120_000 - Date.now()))
+    return () => clearTimeout(timer)
+  }, [polling, polledAt, device.data, id, queryClient])
   const maintenance = useMutation({
     mutationFn: (minutes: number) => api.post(`${base}/maintenance`, { minutes }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device', id] }),
@@ -213,7 +234,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
         </div>
         <div className="device-actions">
           {!role && portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
-          {canPoll && <button className="btn" disabled={poll.isPending} onClick={() => poll.mutate()}>Poll now</button>}
+          {canPoll && <button className="btn" disabled={poll.isPending || !!polling} aria-busy={!!polling} onClick={() => poll.mutate()}>{polling ? <><LoaderCircle size={14} className="spin" aria-hidden="true" /> Polling…</> : 'Poll now'}</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           <Menu align="right" label="Actions">
             <div className="menu-note"><span>Connect</span></div>
