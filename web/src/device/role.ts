@@ -1,8 +1,9 @@
 import type { Entity } from '../lib/types'
 
 // What a device is for decides what its page leads with. A switch or router leads with its ports,
-// which is the page's standard shape. A UPS leads with its battery, a printer with its supplies.
-export type DeviceRole = 'ups' | 'printer' | null
+// which is the page's standard shape. A UPS leads with its battery, a printer with its supplies,
+// a tape library with its drives and cartridges.
+export type DeviceRole = 'ups' | 'printer' | 'tape' | null
 
 const sub = (e: Entity) => e.attrs?.type ?? ''
 const live = (entities: Entity[]) => entities.filter(e => !e.ignored)
@@ -12,6 +13,7 @@ export function deviceRole(entities: Entity[]): DeviceRole {
   if (list.some(e => e.kind === 'printer_supply') || list.some(e => e.kind === 'status' && sub(e) === 'printer')) return 'printer'
   const ups = upsReadings(list)
   if (ups.charge || ups.runtime) return 'ups'
+  if (list.some(e => e.kind === 'status' && (sub(e) === 'library' || sub(e) === 'tape drive'))) return 'tape'
   return null
 }
 
@@ -169,4 +171,53 @@ export function supplyLevel(e: Entity): 'ok' | 'warning' | 'critical' | 'unknown
   if (e.value == null) return 'unknown'
   const left = isWaste(e) ? 100 - e.value : e.value
   return left <= 5 ? 'critical' : left <= 15 ? 'warning' : 'ok'
+}
+
+export interface TapeReadings {
+  library?: Entity
+  drives: Entity[]
+  cleaning: Entity[]
+  robots: Entity[]
+  modules: Entity[]
+  fcPorts: Entity[]
+  driveLinks: Entity[]
+  power: Entity[]
+  network: Entity[]
+  settings?: Entity
+  /** Places a cartridge can be kept: slots and magazines, without drives and the I/O station. */
+  slots: Entity[]
+  ioSlots: Entity[]
+  /** Every place that holds a cartridge now, wherever it is. */
+  cartridges: Entity[]
+  cleaners: Entity[]
+  /** Anything not OK, worst first. */
+  faults: Entity[]
+}
+
+const holds = (e: Entity) => e.attrs?.media === 'present'
+
+export function tapeReadings(entities: Entity[]): TapeReadings {
+  const list = live(entities)
+  const status = (type: string) => list.filter(e => e.kind === 'status' && sub(e) === type).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+  const places = list.filter(e => e.kind === 'tape_slot').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+  const cartridges = places.filter(holds)
+  const parts = [...status('library'), ...status('tape drive'), ...status('robot'), ...status('module'), ...status('fc port'), ...status('power supply'), ...status('drive cleaning')]
+  const rank = { critical: 0, warning: 1, ok: 2, '': 3 }
+  return {
+    library: status('library')[0],
+    drives: status('tape drive'),
+    cleaning: status('drive cleaning'),
+    robots: status('robot'),
+    modules: status('module'),
+    fcPorts: status('fc port'),
+    driveLinks: status('drive link'),
+    power: status('power supply'),
+    network: status('management port'),
+    settings: status('library settings')[0],
+    slots: places.filter(e => ['slot', 'magazine', 'shelf'].includes(e.attrs?.place ?? '')),
+    ioSlots: places.filter(e => e.attrs?.place === 'I/O station'),
+    cartridges,
+    cleaners: cartridges.filter(e => e.attrs?.cleaner === 'yes' || /^CLN/i.test(e.attrs?.label ?? '')),
+    faults: parts.filter(e => e.state === 'critical' || e.state === 'warning').sort((a, b) => rank[a.state] - rank[b.state]),
+  }
 }

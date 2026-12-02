@@ -155,6 +155,8 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		failed("A local account already uses this username. Ask an administrator to resolve it.")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		failed("This account is disabled.")
+	case errors.Is(err, auth.ErrNoSignInAccess):
+		failed("You haven't been given access here. Ask an administrator.")
 	case err != nil:
 		slog.Warn("finish saml", "error", err)
 		failed("Sign-in failed. Try again, or ask an administrator.")

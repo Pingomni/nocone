@@ -6,6 +6,27 @@ import (
 	"github.com/Pingomni/nocone/internal/snmp"
 )
 
+// The probe tells a PowerConnect from an N-series switch, which lists its fans in both makers' tables.
+func TestPowerConnectRefinesDell(t *testing.T) {
+	l := lib(t)
+	dell := l.Identify("1.3.6.1.4.1.674.10895.3030", "")
+	if got := l.Refine(dell, "", "", func(oid string) bool { return oid == "1.3.6.1.4.1.89.1.8.0" }).ID; got != "dell-powerconnect" {
+		t.Errorf("PowerConnect became %s", got)
+	}
+	if got := l.Refine(dell, "", "", func(string) bool { return false }).ID; got != "dell" {
+		t.Errorf("N-series became %s", got)
+	}
+	for _, s := range l.Effective(l.Get("dell")) {
+		if len(s.ID) > 12 && s.ID[:12] == "powerconnect" {
+			t.Errorf("dell reads %s", s.ID)
+		}
+	}
+	if s := specOf(t, "dell-powerconnect", "port-stack"); s.Interval != 1800 {
+		t.Errorf("port-stack every %d", s.Interval)
+	}
+	specOf(t, "dell-powerconnect", "fdb-qbridge")
+}
+
 func TestDellCPU(t *testing.T) {
 	get := func(specID string, gets ...snmp.Var) []Entity {
 		t.Helper()
@@ -13,7 +34,7 @@ func TestDellCPU(t *testing.T) {
 		for _, v := range gets {
 			m[v.OID] = v
 		}
-		got, err := Run(fakeWalker{gets: m}, specOf(t, "dell", specID), nil)
+		got, err := Run(fakeWalker{gets: m}, specOf(t, "dell-powerconnect", specID), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +71,7 @@ func TestPowerConnectEnvironment(t *testing.T) {
 	} {
 		var all []Entity
 		for _, id := range []string{"powerconnect-temperature", "powerconnect-temperature-6fan"} {
-			got, err := Run(fakeWalker{tables: map[string][]snmp.Var{tb: vars}}, specOf(t, "dell", id), nil)
+			got, err := Run(fakeWalker{tables: map[string][]snmp.Var{tb: vars}}, specOf(t, "dell-powerconnect", id), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,12 +81,50 @@ func TestPowerConnectEnvironment(t *testing.T) {
 			t.Errorf("%s: %+v", name, all)
 		}
 	}
-	spec := specOf(t, "dell", "powerconnect-fan")
+	spec := specOf(t, "dell-powerconnect", "powerconnect-fan")
 	ft := spec.Table
 	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{ft: {
 		strVar(ft+".2.67109249", "fan1_unit1"), intVar(ft+".3.67109249", 1), strVar(ft+".2.67109250", "fan2_unit1"), intVar(ft+".3.67109250", 5),
 	}}}, spec, nil)
 	if err != nil || len(got) != 1 || got[0].Name != "fan1_unit1" || got[0].State != "ok" {
 		t.Fatalf("fans: %+v %v", got, err)
+	}
+}
+
+func TestTapeLibraryIBMTables(t *testing.T) {
+	const fr, dr = "1.3.6.1.4.1.2.6.257.1.3.2.1", "1.3.6.1.4.1.2.6.257.1.5.2.1"
+	w := fakeWalker{tables: map[string][]snmp.Var{
+		fr: {intVar(fr+".3.1", 2), intVar(fr+".4.1", 1), intVar(fr+".28.1", 2), intVar(fr+".28.2", 3)},
+		dr: {intVar(dr+".7.1", 1), intVar(dr+".13.1", 2), intVar(dr+".7.2", 2), intVar(dr+".13.2", 3)},
+	}}
+	got, err := Run(w, specOf(t, "tape-library", "ibm-library-power"), nil)
+	if err != nil || len(got) != 1 || got[0].State != "warning" || got[0].Attrs["supply_2"] != "Not installed" {
+		t.Fatalf("power: %+v %v", got, err)
+	}
+	if got, err = Run(w, specOf(t, "tape-library", "ibm-library-drive-link"), nil); err != nil || len(got) != 1 || got[0].StateText != "Link" {
+		t.Fatalf("drives: %+v %v", got, err)
+	}
+}
+
+// Slots have no state, so a cartridge moving raises no event.
+func TestTapeSlots(t *testing.T) {
+	spec := specOf(t, "tape-library", "sml-slot")
+	tb := spec.Table
+	got, err := Run(fakeWalker{tables: map[string][]snmp.Var{tb: {
+		strVar(tb+".2.1", "Slot 1"), intVar(tb+".3.1", 2), intVar(tb+".10.1", 1), intVar(tb+".17.1", 2), strVar(tb+".19.1", "ABC123L7"),
+		strVar(tb+".2.2", "Drive 1"), intVar(tb+".3.2", 4), intVar(tb+".10.2", 2),
+	}}}, spec, nil)
+	if err != nil || len(got) != 2 || got[0].Kind != "tape_slot" || got[0].State != "" || got[0].Attrs["media"] != "present" || got[0].Attrs["label"] != "ABC123L7" || got[0].Attrs["cleaner"] != "" || got[1].Attrs["place"] != "drive" || got[1].Attrs["media"] != "empty" {
+		t.Fatalf("slots: %+v %v", got, err)
+	}
+	ps := specOf(t, "tape-library", "ibm-library-port-b")
+	fr := ps.Table
+	ports, err := Run(fakeWalker{tables: map[string][]snmp.Var{fr: {intVar(fr+".20.1", 1), strVar(fr+".21.1", "10.0.0.9"), intVar(fr+".4.1", 1)}}}, ps, nil)
+	if err != nil || len(ports) != 1 || ports[0].StateText != "Enabled" || ports[0].Attrs["address"] != "10.0.0.9" {
+		t.Fatalf("port B: %+v %v", ports, err)
+	}
+	psu, err := Run(fakeWalker{tables: map[string][]snmp.Var{fr: {intVar(fr+".4.1", 1)}}}, specOf(t, "tape-library", "ibm-library-psu-2"), nil)
+	if err != nil || len(psu) != 1 || psu[0].StateText != "Not installed" || psu[0].State != "ok" {
+		t.Fatalf("supply: %+v %v", psu, err)
 	}
 }

@@ -198,6 +198,10 @@ func samlReason(err error) string {
 	switch {
 	case errors.Is(err, ErrSSOConflict):
 		return "A local account already has this username. Rename or delete it, then the person can sign in."
+	case errors.Is(err, ErrNoSignInAccess):
+		return "No access rule matches the person, and people without one are refused. Add a rule for them or one of their groups."
+	case errors.Is(err, errGroupsMissing):
+		return "The provider left out the person's groups because there are too many. In Entra, send only the groups assigned to the application."
 	case errors.Is(err, ErrInvalidCredentials):
 		return "The person's account here is disabled."
 	case errors.Is(err, ErrSAMLNoRequest):

@@ -44,6 +44,9 @@ func (s *Server) accountRoutes(r chi.Router) {
 		r.With(validParam("tenantID")).Put("/platform/tenants/{tenantID}/internal-targets", s.handleInternalTargets)
 		r.Get("/platform/tenant-access", s.handleTenantGrants)
 		r.Post("/platform/tenant-access", s.handleGrantTenant)
+		r.Get("/platform/signin-access", s.handleSignInRules)
+		r.Post("/platform/signin-access", s.handleAddSignInRule)
+		r.With(validParam("ruleID")).Delete("/platform/signin-access/{ruleID}", s.handleDeleteSignInRule)
 		r.With(validUserID, validParam("tenantID")).Delete("/platform/tenant-access/{userID}/{tenantID}", s.handleRevokeTenant)
 	})
 	r.Group(func(r chi.Router) {

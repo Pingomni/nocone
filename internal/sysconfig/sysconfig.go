@@ -348,7 +348,7 @@ func clean(ctx context.Context, pool *pgxpool.Pool, kind string, in *Input) erro
 		// An identity provider decides who may arrive, so nobody becomes an administrator just by arriving.
 		// In a directory, membership of the administrators' group does that deliberately.
 		allowed := []string{"", "viewer", "operator"}
-		if kind == "ldap" {
+		if kind == "ldap" || kind == "saml" {
 			allowed = append(allowed, auth.LDAPRoleNone)
 		}
 		if !slices.Contains(allowed, in.Role) {

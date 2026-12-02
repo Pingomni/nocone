@@ -204,8 +204,10 @@ func (t *Traps) handle(ctx context.Context, packet *gosnmp.SnmpPacket, sourceIP 
 		return false, err
 	}
 	err = db.InTenant(ctx, t.pool, ref.tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO snmp_traps (tenant_id, device_id, source, trap_oid, vars) VALUES ($1, $2, $3, $4, $5)`, ref.tenantID, ref.deviceID, sourceIP, trapOID, data)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO snmp_traps (tenant_id, device_id, source, trap_oid, vars) VALUES ($1, $2, $3, $4, $5)`, ref.tenantID, ref.deviceID, sourceIP, trapOID, data); err != nil {
+			return err
+		}
+		return noteTrapEvent(ctx, tx, ref, trapOID, vars)
 	})
 	return err == nil, err
 }

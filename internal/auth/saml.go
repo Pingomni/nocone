@@ -53,7 +53,7 @@ func NewSAML(ctx context.Context, svc *Service, cfg SAMLConfig) (*SAML, error) {
 	if cfg.DefaultRole == "" {
 		cfg.DefaultRole = "viewer"
 	}
-	if !validRole(cfg.DefaultRole) {
+	if cfg.DefaultRole != LDAPRoleNone && !validRole(cfg.DefaultRole) {
 		return nil, fmt.Errorf("unknown default role %q", cfg.DefaultRole)
 	}
 	if cfg.Label == "" {
@@ -166,8 +166,12 @@ func (m *SAML) Finish(ctx context.Context, r *http.Request, requestID string, cl
 		return User{}, "", errors.New("the identity provider sent a transient name ID; configure a persistent one")
 	}
 	values := map[string]string{}
+	all := map[string][]string{}
 	for _, statement := range assertion.AttributeStatements {
 		for _, attr := range statement.Attributes {
+			for _, v := range attr.Values {
+				all[strings.ToLower(attr.Name)] = append(all[strings.ToLower(attr.Name)], v.Value)
+			}
 			if len(attr.Values) > 0 {
 				values[strings.ToLower(attr.Name)], values[strings.ToLower(attr.FriendlyName)] = attr.Values[0].Value, attr.Values[0].Value
 			}
@@ -191,10 +195,40 @@ func (m *SAML) Finish(ctx context.Context, r *http.Request, requestID string, cl
 	if name == "" {
 		name = strings.TrimSpace(first("givenname", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname") + " " + first("sn", "surname", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname"))
 	}
-	user, err := m.svc.provisionExternal(ctx, externalProfile{
+	profile := externalProfile{
 		Tenant: m.cfg.TenantName, Subject: "saml|" + sp.IDPMetadata.EntityID + "|" + nameID, Username: username, Email: email,
 		Name: name, Role: m.cfg.DefaultRole, Source: "saml",
-	}, client)
+	}
+	who := signInPerson{Username: first("username", "uid", "samaccountname", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name")}
+	for _, claim := range samlGroupClaims {
+		who.Groups = append(who.Groups, all[claim]...)
+	}
+	// With too many groups to list, Microsoft sends a link instead, and deciding without them would be wrong.
+	_, who.GroupsMissing = all["http://schemas.microsoft.com/claims/groups.link"]
+	access, err := m.svc.accessFor(ctx, who, profile)
+	if err != nil {
+		return User{}, "", err
+	}
+	scim, err := m.svc.provisioned(ctx, profile)
+	if err != nil {
+		return User{}, "", err
+	}
+	if len(access) == 0 && !scim {
+		if err := m.svc.withdrawAccess(ctx, profile, client); err != nil {
+			return User{}, "", err
+		}
+		return User{}, "", ErrNoSignInAccess
+	}
+	if scim {
+		profile.Role = "viewer"
+	} else {
+		profile.Tenant, profile.Role = access[0].TenantName, access[0].Role
+	}
+	user, err := m.svc.provisionExternal(ctx, profile, client)
+	if err != nil {
+		return User{}, "", err
+	}
+	user, err = m.svc.syncAccess(ctx, user, access, client)
 	if err != nil {
 		return User{}, "", err
 	}

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, ExternalLink } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Status } from '../components/ui'
+import { SignInRules } from './SignInRules'
 import { api } from '../lib/api'
 import { brandName } from '../lib/brand'
 import { ago } from '../lib/format'
@@ -73,8 +74,13 @@ function MicrosoftGuide({ metadataHint }: { metadataHint: string }) {
       <ol start={7}>
         <li>Open <b>Users and groups</b> in the application and add the people or groups. With <b>Assignment required</b> on (under <b>Properties</b>), nobody else can sign in. Adding groups needs a paid Entra plan.</li>
       </ol>
-      <h4>Turn it on</h4>
+      <h4>Give access by group (optional)</h4>
       <ol start={8}>
+        <li>Under <b>Attributes &amp; Claims</b>, choose <b>Add a group claim</b>, then <b>Groups assigned to the application</b> with <b>Group ID</b> as the source attribute, and save.</li>
+        <li>Copy each group's <b>Object ID</b> from <b>Groups</b> in Entra, and add a rule for it in step 3 on this page: the tenant, role and devices its members get.</li>
+      </ol>
+      <h4>Turn it on</h4>
+      <ol start={10}>
         <li>Here, press <b>Test without saving</b>, then turn it on and <b>Save</b>.</li>
         <li>Open a private browser window, go to the sign-in page, and use the Microsoft button. Keep this window signed in until it works.</li>
       </ol>
@@ -120,7 +126,7 @@ export function SamlSetup({ view, info, onClose }: { view?: ServiceView; info?: 
   }
   const commonMetadata = ms && source === 'url' && MICROSOFT.test(url) && !/[?&]appid=/i.test(url)
   return (
-    <form className="saml" onSubmit={e => { e.preventDefault(); save.mutate() }}>
+    <form className="saml" onSubmit={e => { e.preventDefault(); if (e.target === e.currentTarget) save.mutate() /* React also passes on the rule drawer's submit */ }}>
       <SamlNow view={view} info={view?.enabled ? info : undefined} />
       <fieldset className="field monitor-mode">
         <legend>Identity provider</legend>
@@ -155,10 +161,12 @@ export function SamlSetup({ view, info, onClose }: { view?: ServiceView; info?: 
           )}
           {commonMetadata && <div className="notice config-gap" role="status">This address has no <code>appid</code>, so it may list other certificates than your application's. Copy App Federation Metadata Url from the application itself.</div>}
         </Step>
-        <Step n={3} title="Choose what new people get">
+        <Step n={3} title="Choose who gets access to what">
+          <SignInRules microsoft={ms} />
+          <h4 className="saml-sub">People no rule matches</h4>
           <div className="ipam-fields">
-            <label className="ipam-field"><span>New accounts get</span><select className="input" value={role} onChange={e => setRole(e.target.value)}><option value="">Viewer (read only)</option><option value="operator">Operator</option></select><small className="dim">Make someone an administrator yourself once they've signed in.</small></label>
-            <label className="ipam-field"><span>Tenant for new accounts</span><input className="input" value={tenant} onChange={e => setTenant(e.target.value)} /></label>
+            <label className="ipam-field"><span>They get</span><select className="input" value={role} onChange={e => setRole(e.target.value)}><option value="">Viewer (read only)</option><option value="operator">Operator</option><option value="none">No access: refuse them</option></select><small className="dim">Refusing is safest once your rules cover everyone.</small></label>
+            <label className="ipam-field"><span>In tenant</span><input className="input" disabled={role === 'none'} value={tenant} onChange={e => setTenant(e.target.value)} /></label>
             <label className="ipam-field"><span>Button text</span><input className="input" placeholder={ms ? 'Sign in with Microsoft' : 'Sign in with single sign-on'} value={label} onChange={e => setLabel(e.target.value)} /></label>
           </div>
         </Step>

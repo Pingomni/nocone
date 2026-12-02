@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -213,6 +214,24 @@ func notAnsweringMessage(host string, port int, version string) string {
 	return fmt.Sprintf("%s:%d didn't answer SNMP. Check the address, credentials and firewall.", host, port)
 }
 
+// whyNotAnswering says what a failed SNMP test points to, as no answer looks the same for a wrong
+// community, SNMP switched off and an address the device doesn't allow.
+func whyNotAnswering(r *http.Request, host string, port int, version string, err error) string {
+	message := notAnsweringMessage(host, port, version)
+	if version == snmp.VersionNone {
+		return message
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(err.Error(), "connection refused") {
+		return fmt.Sprintf("%s refuses SNMP on port %d, so SNMP is switched off there or uses another port. Sending traps is a separate setting on most devices.", host, port)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	if up, _ := poller.Probe(ctx, host); up {
+		return fmt.Sprintf("%s answers ping, but not SNMP v%s on port %d. Check that SNMP is switched on there (sending traps is a separate setting), that it allows this server's address, and that the credentials and version match exactly.", host, version, port)
+	}
+	return message
+}
+
 func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		device.NewDevice
@@ -238,7 +257,7 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if _, err := poller.Test(ctx, req.Host, req.Port, req.SNMP); err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":       notAnsweringMessage(req.Host, req.Port, req.SNMP.Version),
+				"error":       whyNotAnswering(r, req.Host, req.Port, req.SNMP.Version, err),
 				"can_force":   true,
 				"test_detail": err.Error(),
 			})
@@ -296,7 +315,7 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if _, err := poller.Test(ctx, req.Host, req.Port, creds); err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":     notAnsweringMessage(req.Host, req.Port, creds.Version),
+				"error":     whyNotAnswering(r, req.Host, req.Port, creds.Version, err),
 				"can_force": true,
 			})
 			return

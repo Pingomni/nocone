@@ -199,18 +199,32 @@ const deviceColumns = `d.id::text, d.host, d.port, d.display_name, d.snmp_versio
 	d.created_at, CASE WHEN d.maintenance_until > now() THEN d.maintenance_until END, d.latency_ms, d.parent_id::text, d.profile_id, d.vendor, d.device_type, d.collector_site, d.disabled_kinds, d.poll_timings, d.ping_loss, d.ping_loss_avg, d.ping_jitter_ms, d.custom,
 	(SELECT jsonb_build_object('name', e.name, 'attrs', e.attrs) FROM entities e
 	 WHERE e.device_id = d.id AND e.kind = 'inventory' AND e.attrs->>'class' = 'chassis'
-	 ORDER BY (e.attrs->>'parent' = '0') DESC, e.key LIMIT 1)`
+	 ORDER BY (e.attrs->>'parent' = '0') DESC, e.key LIMIT 1),
+	-- A tape library says what it is in its own MIB, not in the standard places.
+	(SELECT e.attrs FROM entities e WHERE e.device_id = d.id AND e.key = 'sml-library')`
 
 func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
-	var chassis []byte
+	var chassis, library []byte
 	err := row.Scan(&d.ID, &d.Host, &d.Port, &d.DisplayName, &d.SNMPVersion, &d.PollInterval, &d.Status, &d.StatusReason,
 		&d.SysName, &d.SysDescr, &d.SysLocation, &d.SysContact, &d.UptimeSec, &d.CPUPercent, &d.LastPolledAt, &d.LastPollMs,
-		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs, &d.Custom, &chassis)
+		&d.PortsTotal, &d.PortsUp, &d.PortsDown, &d.CreatedAt, &d.MaintenanceUntil, &d.LatencyMs, &d.ParentID, &d.ProfileID, &d.Vendor, &d.DeviceType, &d.CollectorSite, &d.DisabledKinds, &d.PollTimings, &d.PingLoss, &d.PingLossAvg, &d.PingJitterMs, &d.Custom, &chassis, &library)
 	if err != nil {
 		return d, err
 	}
 	d.OS, d.OSVersion = Software(d.SysDescr)
+	if len(library) > 0 {
+		var a map[string]string
+		if json.Unmarshal(library, &a) == nil {
+			d.Hardware, d.Serial = a["product"], a["serial"]
+			if d.Vendor == "" {
+				d.Vendor = a["maker"]
+			}
+			if d.OSVersion == "" {
+				d.OS, d.OSVersion = "Firmware", a["firmware"]
+			}
+		}
+	}
 	if len(chassis) > 0 {
 		var c struct {
 			Name  string            `json:"name"`

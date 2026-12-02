@@ -103,6 +103,7 @@ const SSO_ERRORS = [
   'The identity provider refused the sign-in.',
   'A local account already uses this username. Ask an administrator to resolve it.',
   'This account is disabled.',
+  "You haven't been given access here. Ask an administrator.",
   'Sign-in failed. Try again, or ask an administrator.',
 ]
 function ssoError(value: string | null) {

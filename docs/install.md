@@ -207,6 +207,8 @@ Give your identity provider `https://nocone.example.com/api/v1/auth/saml/metadat
 5. Add the people or groups under Users and groups.
 6. In NOCOne, test, turn it on and save. Then sign in from a private window while you stay signed in as a local administrator.
 
+To decide who gets which tenant, add access rules on the same page: a person, a group or everyone, with a tenant, a role and optionally some device groups. SAML is for the whole installation, so one sign-in reaches every tenant the rules give. A rule for a person beats one for a group, and people no rule matches get the default or are refused. Rules are applied at every sign-in and replace a role set by hand. For groups, add a group claim in Entra (Groups assigned to the application, Group ID).
+
 Settings shows why the last sign-in failed. At Microsoft, AADSTS700016 means a wrong Identifier, AADSTS50011 a wrong Reply URL, and AADSTS50105 that the person isn't assigned.
 
  SAML needs HTTPS. If both SAML and OIDC are set, the sign-in page offers SAML.

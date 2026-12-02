@@ -23,7 +23,8 @@ import { HealthPanel } from '../device/HealthPanel'
 import { HealthTab } from '../device/HealthTab'
 import { AppsTab } from '../device/AppsTab'
 import { PortsPanel } from '../device/PortsPanel'
-import { deviceRole, printerReadings, upsReadings } from '../device/role'
+import { deviceRole, printerReadings, tapeReadings, upsReadings } from '../device/role'
+import { TapePanel, tapeSummary } from '../device/TapePanel'
 import { PrinterGraphs, PrinterPanel, printerSummary, UpsGraphs, UpsPanel, upsSummary } from '../device/RolePanels'
 import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
@@ -41,8 +42,8 @@ const HEALTH_KINDS = ['processor', 'memory', 'storage', 'sensor', 'status', 'pow
 const INVENTORY_KINDS = ['inventory', 'hr_device', 'virtual_machine', 'package']
 // Shown on the Apps tab, or not at all: processes are too many and change too often to be useful here.
 const APP_KINDS = ['service', 'process', 'app_metric', 'app_version', 'runtime']
-// These have their own places on this page, under Ports and VLANs.
-const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat']
+// These have their own places on this page: under Ports and VLANs, or on a tape library's own panel.
+const PORT_KINDS = ['ip_address', 'arp', 'fdb', 'neighbour', 'vlan', 'port_duplex', 'netstat', 'tape_slot']
 
 function Facts({ d }: { d: Device }) {
   const pingOnly = d.snmp_version === 'none'
@@ -58,9 +59,9 @@ function Facts({ d }: { d: Device }) {
     ['Location', d.sys_location || '–'],
     ['Contact', d.sys_contact || '–'],
     ['Address', pingOnly ? d.host : `${d.host}:${d.port}`, true],
-    ...(pingOnly ? [] : [['Uptime', d.status === 'up' ? duration(d.uptime_s) : '–']] as [string, React.ReactNode][]),
+    ...(pingOnly ? [] : [['Uptime', d.status === 'up' && d.uptime_s > 0 ? duration(d.uptime_s) : '–']] as [string, React.ReactNode][]),
     ['Last restart', !pingOnly && d.status === 'up' && d.uptime_s > 0 && d.last_polled_at ? new Date(new Date(d.last_polled_at).getTime() - d.uptime_s * 1000).toLocaleString() : '–'],
-    ['Polling', `${pingOnly ? 'Ping' : `SNMP v${d.snmp_version}`}, every ${d.poll_interval_s} s${d.collector_site ? `, from ${d.collector_site}` : ''}`],
+    ['Polling', `${pingOnly ? 'Ping only, SNMP is off' : `SNMP v${d.snmp_version}`}, every ${d.poll_interval_s} s${d.collector_site ? `, from ${d.collector_site}` : ''}`],
     ['Last polled', d.last_polled_at ? `${ago(d.last_polled_at)}, took ${d.last_poll_ms} ms` : 'Not yet'],
     ['Latency', d.latency_ms == null ? '–' : ms(d.latency_ms)],
   ]
@@ -175,7 +176,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
   const openAlerts = alerts.data ?? []
   // A UPS or a printer leads with what it's for, where a switch or router leads with its ports.
   const role = d.snmp_version === 'none' ? null : deviceRole(entityList)
-  const roleFigures = role === 'ups' ? upsSummary(upsReadings(entityList)) : role === 'printer' ? printerSummary(printerReadings(entityList)) : []
+  const roleFigures = role === 'ups' ? upsSummary(upsReadings(entityList)) : role === 'printer' ? printerSummary(printerReadings(entityList)) : role === 'tape' ? tapeSummary(tapeReadings(entityList)) : []
   const has = (kinds: string[]) => entityList.some(e => kinds.includes(e.kind))
   const vlans = entityList.filter(e => e.kind === 'vlan')
   const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind) && !APP_KINDS.includes(e.kind))
@@ -184,7 +185,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
     { key: 'overview', label: 'Overview', icon: LayoutDashboard, show: true },
     { key: 'graphs', label: 'Graphs', icon: ChartLine, show: true },
     { key: 'health', label: 'Health', icon: HeartPulse, show: has(HEALTH_KINDS) },
-    { key: 'ports', icon: EthernetPort, label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' },
+    { key: 'ports', icon: EthernetPort, label: `Ports (${count(portList.length)})`, show: d.snmp_version !== 'none' && !(role === 'tape' && portList.length === 0) },
     { key: 'vlans', icon: Layers, label: `VLANs (${count(vlans.length)})`, show: vlans.length > 0 },
     { key: 'network', label: 'Routing and more', icon: Route, show: hasNetwork },
     { key: 'apps', icon: AppWindow, label: services.some(s => s.state !== 'ok') ? `Apps (${services.filter(s => s.state !== 'ok').length} down)` : 'Apps', show: services.length > 0 || entityList.some(e => e.kind === 'runtime') },
@@ -250,7 +251,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
               </>
             )}
             <div><span>Latency</span><strong>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</strong></div>
-            <div><span>Uptime</span><strong>{d.status === 'up' ? duration(d.uptime_s) : '–'}</strong></div>
+            {(!role || d.uptime_s > 0) && <div><span>Uptime</span><strong>{d.status === 'up' ? duration(d.uptime_s) : '–'}</strong></div>}
           </>
         )}
         <div><span>Active alerts</span><button type="button" className="ipam-link" onClick={() => openTab('alerts')}><strong className={openAlerts.length ? 'hero-bad' : undefined}>{count(openAlerts.length)}</strong></button></div>
@@ -275,6 +276,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             {(problems.data ?? []).length > 0 && <section className="panel"><h2 className="panel-title">Problems found<Link className="btn small" to={`/problems?device=${id}`}>All problems</Link></h2><ProblemList problems={problems.data ?? []} canAck={canAck} hideDevice /></section>}
             {role === 'ups' && <UpsPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
             {role === 'printer' && <PrinterPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
+            {role === 'tape' && <TapePanel entities={entityList} onOpenHealth={() => openTab('health')} onOpenEvents={() => openTab('logs')} />}
             {/* Its network card's one port says little about a UPS or a printer, so ports keep to their tab. */}
             {!role && portList.length > 0 && <PortsPanel ports={portList} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
             {!role && portList.length > 0 && (
@@ -286,7 +288,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             <div className="device-graphs">
               {role === 'ups' && <UpsGraphs deviceId={id} entities={entityList} range={range} />}
               {role === 'printer' && <PrinterGraphs deviceId={id} entities={entityList} range={range} />}
-              {d.snmp_version !== 'none' && cpu.data?.series.length ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
+              {d.snmp_version !== 'none' && cpu.data?.series.length && (!role || d.cpu_percent != null) ? <MiniGraph title="Processors" data={cpu.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=cpu`} /> : null}
               {memoryEntity && <MiniGraph title="Memory" data={memory.data} fmt={percent} yMax={100} src={`${base}/metrics?kind=entity&entity=${memoryEntity.id}`} />}
               <MiniGraph title="Latency" data={latency.data} fmt={ms} src={`${base}/metrics?kind=latency`} />
               {d.snmp_version === 'none' && <MiniGraph title="Packet loss" data={pingLoss.data} fmt={v => `${v.toFixed(0)}%`} src={`${base}/metrics?kind=ping_loss`} />}

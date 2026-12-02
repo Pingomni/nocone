@@ -1,4 +1,3 @@
-# PowerConnect switches answer RADLAN-rndMng, RADLAN-Physicaldescription-MIB and Dell-Vendor-MIB.
 # Written from Dell's published DNOS-BOXSERVICES-PRIVATE-MIB, DNOS-SWITCHING-MIB and
 # DELLEMC-OS10-CHASSIS-MIB. Not yet checked against real hardware.
 # Dell N-series switches (DNOS 6) answer in the 674.10895 tree, Dell EMC OS10 switches in the
@@ -8,7 +7,7 @@ name: Dell networking
 vendor: Dell
 type: network
 extends: generic
-provenance: [DNOS-BOXSERVICES-PRIVATE-MIB, DNOS-SWITCHING-MIB, DELLEMC-OS10-CHASSIS-MIB, RADLAN-rndMng, RADLAN-Physicaldescription-MIB, Dell-Vendor-MIB]
+provenance: [DNOS-BOXSERVICES-PRIVATE-MIB, DNOS-SWITCHING-MIB, DELLEMC-OS10-CHASSIS-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.674]
 entities:
@@ -111,62 +110,6 @@ entities:
     interval: 300
     attrs:
       port: {index: 1, port_name: true}
-  # --- PowerConnect (3500, 5400, 5500) ---
-  # rlCpuUtilDuringLastMinute; 101 means measuring is switched off on the switch.
-  - id: powerconnect-cpu
-    kind: processor
-    name: CPU
-    unit: "%"
-    interval: 60
-    scalar: {value: 1.3.6.1.4.1.89.1.8.0}
-    max: 100
-  - id: powerconnect-fan
-    kind: status
-    subtype: fan
-    table: 1.3.6.1.4.1.674.10895.3000.1.2.110.7.1.1 # envMonFanStatusTable
-    name: "{2|index}"
-    interval: 120
-    state: 3
-    states: &envmon
-      "1": {text: Normal, level: ok}
-      "2": {text: Warning, level: warning}
-      "3": {text: Critical, level: critical}
-      "4": {text: Shutdown, level: critical}
-      "6": {text: Not functioning, level: critical}
-    exclude: {3: ["5"]}
-    attrs:
-      speed: {col: 4}
-  - id: powerconnect-psu
-    kind: status
-    subtype: power supply
-    table: 1.3.6.1.4.1.674.10895.3000.1.2.110.7.2.1 # envMonSupplyStatusTable
-    name: "{2|index}"
-    interval: 120
-    state: 3
-    states: *envmon
-    exclude: {3: ["5"]}
-    attrs:
-      source: {col: 4, format: map, map: {"1": Unknown, "2": AC, "3": DC, "4": External, "5": Internal redundant}}
-  # rlPhdUnitEnvParamTable. Newer firmware has a sixth fan in column 9, which moves the temperature
-  # from column 9 to 10. The other column is then a state of one digit, so the one with two is it.
-  - id: powerconnect-temperature
-    kind: sensor
-    subtype: temperature
-    table: 1.3.6.1.4.1.89.53.15.1
-    name: "Unit {index}"
-    value: 9
-    unit: "°C"
-    interval: 120
-    require_match: {9: ['^\d{2,3}$']}
-  - id: powerconnect-temperature-6fan
-    kind: sensor
-    subtype: temperature
-    table: 1.3.6.1.4.1.89.53.15.1
-    name: "Unit {index}"
-    value: 10
-    unit: "°C"
-    interval: 120
-    require_match: {10: ['^\d{2,3}$']}
   # --- Dell EMC OS10 ---
   - id: os10-chassis-temperature
     kind: sensor

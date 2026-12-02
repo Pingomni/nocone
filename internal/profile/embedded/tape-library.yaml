@@ -5,7 +5,7 @@ id: tape-library
 name: Tape library
 type: storage
 extends: generic
-provenance: [SNIA-SML-MIB]
+provenance: [SNIA-SML-MIB, IBM-AUTOMATION-QUERY-MIB]
 match:
   sys_object_id: [1.3.6.1.4.1.14851]
   probe: 1.3.6.1.4.1.14851.3.1.3.1.0 # product-Name
@@ -16,7 +16,12 @@ entities:
     subtype: library
     name: Library
     interval: 60
-    scalar: {state: 1.3.6.1.4.1.14851.3.1.10.2.0} # computerSystem-OperationalStatus
+    scalar:
+      state: 1.3.6.1.4.1.14851.3.1.10.2.0 # computerSystem-OperationalStatus
+      product: 1.3.6.1.4.1.14851.3.1.3.1.0 # product-Name
+      serial: 1.3.6.1.4.1.14851.3.1.3.2.0 # product-IdentifyingNumber
+      maker: 1.3.6.1.4.1.14851.3.1.3.3.0 # product-Vendor
+      firmware: 1.3.6.1.4.1.14851.3.1.3.4.0 # product-Version
     states: &operational
       "0": {text: Unknown, level: ok}
       "1": {text: Other, level: ok}
@@ -89,3 +94,124 @@ entities:
     states: *operational
     attrs:
       wwn: {col: 7}
+  # --- IBM-AUTOMATION-QUERY-MIB, which the Dell ML3 and IBM TS4300 answer as well ---
+  - id: ibm-library-power
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.2.6.257.1.3.2.1 # frameconfigTable
+    name: "Frame {index} power supplies"
+    interval: 120
+    state: 28 # chassis-PSredundancy
+    states:
+      "1": {text: Redundant, level: ok}
+      "2": {text: Not redundant, level: warning}
+      "3": {text: Not applicable, level: ok}
+    require: {28: ["1", "2"]}
+    attrs:
+      supply_1: {col: 3, format: map, map: {"1": Not installed, "2": Installed}}
+      supply_2: {col: 4, format: map, map: {"1": Not installed, "2": Installed}}
+      drives: {col: 5}
+      licensed_slots: {col: 8}
+      serial: {col: 9}
+  - id: ibm-library-psu-1
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.2.6.257.1.3.2.1
+    name: "Frame {index} power supply 1"
+    interval: 120
+    state: 3 # chassis-PS1Status
+    states: &fitted
+      "1": {text: Not installed, level: ok}
+      "2": {text: Installed, level: ok}
+  - id: ibm-library-psu-2
+    kind: status
+    subtype: power supply
+    table: 1.3.6.1.4.1.2.6.257.1.3.2.1
+    name: "Frame {index} power supply 2"
+    interval: 120
+    state: 4 # chassis-PS2Status
+    states: *fitted
+  - id: ibm-library-port-a
+    kind: status
+    subtype: management port
+    table: 1.3.6.1.4.1.2.6.257.1.3.2.1
+    name: "Frame {index} network port A"
+    interval: 300
+    state: 12 # chassis-PortAEthernetEnabled
+    states: &enabled
+      "1": {text: Enabled, level: ok}
+      "2": {text: Disabled, level: ok}
+    attrs:
+      address: {col: 13}
+      gateway: {col: 14}
+      netmask: {col: 15}
+  - id: ibm-library-port-b
+    kind: status
+    subtype: management port
+    table: 1.3.6.1.4.1.2.6.257.1.3.2.1
+    name: "Frame {index} network port B"
+    interval: 300
+    state: 20 # chassis-PortBEthernetEnabled
+    states: *enabled
+    attrs:
+      address: {col: 21}
+      gateway: {col: 22}
+      netmask: {col: 23}
+  - id: ibm-library-drive-link
+    kind: status
+    subtype: drive link
+    table: 1.3.6.1.4.1.2.6.257.1.5.2.1 # driveConfigTable
+    name: "Drive {index} port 0"
+    interval: 120
+    state: 13 # mediaAccessDevice-Port0State
+    states: &light
+      "1": {text: No light, level: ok} # a drive needn't be cabled on both ports
+      "2": {text: Link, level: ok}
+      "3": {text: Unknown, level: ok}
+    require: {7: ["1"]} # installed
+    attrs:
+      speed: {col: 19, format: map, map: &speeds {"1": 1 Gb/s, "2": 1.5 Gb/s, "3": 2 Gb/s, "4": 3 Gb/s, "5": 4 Gb/s, "6": 6 Gb/s, "7": 8 Gb/s, "8": 10 Gb/s, "9": 12 Gb/s, "10": ""}}
+      generation: {col: 10}
+      firmware: {col: 23}
+      wwn: {col: 24}
+  - id: ibm-library-drive-link-1
+    kind: status
+    subtype: drive link
+    table: 1.3.6.1.4.1.2.6.257.1.5.2.1
+    name: "Drive {index} port 1"
+    interval: 120
+    state: 14 # mediaAccessDevice-Port1State
+    states: *light
+    require: {7: ["1"]}
+    attrs:
+      speed: {col: 20, format: map, map: *speeds}
+      wwn: {col: 25}
+  # Each place a cartridge can be: a slot, a drive or the I/O station. Cartridges move all day, so
+  # this has no state of its own to raise events with.
+  - id: sml-slot
+    kind: tape_slot
+    table: 1.3.6.1.4.1.14851.3.1.13.3.1 # storageMediaLocationTable
+    name: "{2|index}"
+    interval: 300
+    attrs:
+      place: {col: 3, format: map, map: {"2": slot, "3": magazine, "4": drive, "5": pass-through, "6": I/O station, "7": door, "8": shelf, "9": vault}}
+      location: {col: 4}
+      media: {col: 10, format: map, map: {"1": present, "2": empty}}
+      label: {col: 19}
+      cleaner: {col: 17, format: map, map: {"1": "yes", "2": "", "0": ""}}
+      cartridge: {col: 16}
+  - id: ibm-library-settings
+    kind: status
+    subtype: library settings
+    table: 1.3.6.1.4.1.2.6.257.1.2.1.1 # libraryconfigTable
+    name: Automatic cleaning
+    interval: 300
+    state: 10 # libraryConfiguration-AutoClean
+    states:
+      "1": {text: "On", level: ok}
+      "2": {text: "Off", level: ok}
+    attrs:
+      slots: {col: 3}
+      drives: {col: 4}
+      io_slots: {col: 5}
+      frames: {col: 1}

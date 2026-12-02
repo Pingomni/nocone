@@ -272,14 +272,16 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	var user User
 	var lastSeen time.Time
 	var customRole string
+	var awayGroups []string
+	var away bool
 	hash := hashToken(token)
 	err := s.pool.QueryRow(ctx, `
-		-- In another tenant, the session works with the role granted there, sees all of it, and has
-		-- no custom role; if that access has been taken away, it is back in the user's own tenant.
+		-- In another tenant, the session works with the role granted there, and the device groups and
+		-- custom role of a sign-in rule if that gave it; if that access has been taken away, it is back in the user's own tenant.
 		SELECT u.id::text, t.id::text, u.tenant_id::text, u.username, u.display_name, COALESCE(x.role, u.role), u.must_change_password, u.totp_secret IS NOT NULL,
-			x.role IS NULL AND u.scoped,
+			CASE WHEN x.role IS NULL THEN u.scoped ELSE x.scoped END, COALESCE(x.group_ids::text[], '{}'), x.role IS NOT NULL,
 			`+scopeColumns+`, s.last_seen_at,
-			CASE WHEN x.role IS NULL THEN COALESCE(u.custom_role_id::text, '') ELSE '' END, u.platform_admin, COALESCE(NULLIF(t.organization, ''), t.name),
+			COALESCE((CASE WHEN x.role IS NULL THEN u.custom_role_id ELSE x.custom_role_id END)::text, ''), u.platform_admin, COALESCE(NULLIF(t.organization, ''), t.name),
 			t.require_two_factor AND u.totp_secret IS NULL AND `+passwordSignIn+`
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		LEFT JOIN user_tenant_access x ON x.user_id = u.id AND x.tenant_id = s.tenant_id AND x.tenant_id <> u.tenant_id
@@ -287,9 +289,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > $2 AND u.disabled_at IS NULL AND u.`+db.TenantActive+` AND t.suspended_at IS NULL
 		  AND (t.idle_minutes IS NULL OR s.last_seen_at > now() - make_interval(mins => t.idle_minutes))`,
 		hash, time.Now().Add(-s.idle)).
-		Scan(&user.ID, &user.TenantID, &user.HomeTenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &user.Groups, &user.Devices, &user.ViewOnly, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
+		Scan(&user.ID, &user.TenantID, &user.HomeTenantID, &user.Username, &user.DisplayName, &user.Role, &user.MustChangePassword, &user.TwoFactorEnabled, &user.Scoped, &awayGroups, &away, &user.Groups, &user.Devices, &user.ViewOnly, &lastSeen, &customRole, &user.PlatformAdmin, &user.Organization, &user.TwoFactorRequired)
+	if err == nil && away {
+		user.Groups, user.Devices, user.ViewOnly = awayGroups, nil, nil // their own tenant's limits don't apply elsewhere
+	}
 	if err == nil && !user.Scoped {
-		user.Groups, user.Devices, user.ViewOnly = nil, nil, nil // their own tenant's limits don't apply elsewhere
+		user.Groups, user.Devices, user.ViewOnly = nil, nil, nil
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated

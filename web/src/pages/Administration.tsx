@@ -229,6 +229,7 @@ interface TenantGrant {
   role: 'admin' | 'operator' | 'viewer'
   created_by: string
   created_at: string
+  by_rule: boolean
 }
 
 const GRANT_ROLES = [['viewer', 'Viewer'], ['operator', 'Operator'], ['admin', 'Administrator']] as const
@@ -268,7 +269,7 @@ function TenantAccess({ tenants }: { tenants: TenantInfo[] }) {
             <li key={g.user_id + g.tenant_id} className="slist-row">
               <div><span className="slist-name">{g.username}</span><span className="slist-sub">From {g.home_organization}</span></div>
               <div className="slist-facts">{GRANT_ROLES.find(([v]) => v === g.role)?.[1]} in {g.tenant_organization}</div>
-              <div className="slist-flags" />
+              <div className="slist-flags">{g.by_rule && <span className="dim">By sign-in rule</span>}</div>
               <div className="slist-side"><span className="slist-when" title={g.created_by ? `Given by ${g.created_by}` : undefined}>{ago(g.created_at)}</span><button type="button" className="btn small" onClick={() => setRevoking(g)}>Remove</button></div>
             </li>
           ))}

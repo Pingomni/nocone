@@ -85,12 +85,14 @@ type TenantGrant struct {
 	Role       string    `json:"role"`
 	CreatedBy  string    `json:"created_by"`
 	CreatedAt  time.Time `json:"created_at"`
+	// ByRule is set when a sign-in rule gave it, which gives it again at the next sign-in.
+	ByRule bool `json:"by_rule"`
 }
 
 // TenantGrants lists every user let into another tenant, for platform administrators.
 func (s *Service) TenantGrants(ctx context.Context) ([]TenantGrant, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT u.id::text, u.username, COALESCE(NULLIF(h.organization, ''), h.name), t.id::text, COALESCE(NULLIF(t.organization, ''), t.name), x.role, x.created_by_name, x.created_at
+		SELECT u.id::text, u.username, COALESCE(NULLIF(h.organization, ''), h.name), t.id::text, COALESCE(NULLIF(t.organization, ''), t.name), x.role, x.created_by_name, x.created_at, x.rule_id IS NOT NULL
 		FROM user_tenant_access x JOIN users u ON u.id = x.user_id JOIN tenants h ON h.id = u.tenant_id JOIN tenants t ON t.id = x.tenant_id
 		ORDER BY COALESCE(NULLIF(t.organization, ''), t.name), u.username`)
 	if err != nil {
@@ -121,7 +123,7 @@ func (s *Service) GrantTenant(ctx context.Context, admin User, username, tenantI
 	}
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO user_tenant_access (user_id, tenant_id, role, created_by_name) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (user_id, tenant_id) DO UPDATE SET role = $3`, userID, tenantID, role, admin.Username); err != nil {
+		ON CONFLICT (user_id, tenant_id) DO UPDATE SET role = $3, rule_id = NULL, custom_role_id = NULL, scoped = false, group_ids = '{}', created_by_name = $4`, userID, tenantID, role, admin.Username); err != nil {
 		return err
 	}
 	return db.InTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {

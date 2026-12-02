@@ -519,6 +519,11 @@ paths:
   /settings:
     get: {summary: "This tenant's settings (administrators)", responses: {'200': {description: OK}}}
     put: {summary: "Change organization name, default poll interval, idle timeout, required two-factor sign-in and history kept (administrators)", responses: {'200': {description: Saved}}}
+  /platform/signin-access:
+    get: {summary: "Which tenant and access people get when they sign in through SAML, and each tenant's roles and device groups (platform administrators)", responses: {'200': {description: OK}}}
+    post: {summary: "Add a sign-in access rule (platform administrators)", responses: {'204': {description: Added}, '400': {description: Refused}}}
+  /platform/signin-access/{ruleID}:
+    delete: {summary: "Remove a sign-in access rule and the access it gave (platform administrators)", parameters: [{name: ruleID, in: path, required: true, schema: {type: string, format: uuid}}], responses: {'204': {description: Removed}}}
   /platform/syslog:
     get: {summary: "Syslog listener settings, and what this server is doing, including addresses being ignored (platform administrators)", responses: {'200': {description: OK}}}
     put: {summary: "Turn syslog listeners on or off, or change their ports. Applied within seconds (platform administrators)", responses: {'204': {description: Saved}}}
