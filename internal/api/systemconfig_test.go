@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -21,7 +22,7 @@ import (
 	"github.com/Pingomni/nocone/internal/sysconfig"
 )
 
-const testIDPMetadata = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example/sso"/></IDPSSODescriptor></EntityDescriptor>`
+const testIDPMetadataForm = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>%s</X509Certificate></X509Data></KeyInfo></KeyDescriptor><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example/sso"/></IDPSSODescriptor></EntityDescriptor>`
 
 func TestSystemConfiguration(t *testing.T) {
 	var pool *pgxpool.Pool
@@ -125,7 +126,16 @@ func TestSystemConfiguration(t *testing.T) {
 	reloader.Apply(ctx)
 
 	// SAML makes its own signing identity, and the sign-in page offers it straight away.
-	metadata, _ := json.Marshal(testIDPMetadata)
+	_, _, idpDER := selfSigned(t)
+	metadata, _ := json.Marshal("\ufeff" + fmt.Sprintf(testIDPMetadataForm, base64.StdEncoding.EncodeToString(idpDER)))
+	// Metadata that couldn't check an answer is refused before anyone depends on it.
+	bare, _ := json.Marshal(strings.ReplaceAll(fmt.Sprintf(testIDPMetadataForm, ""), "<X509Certificate></X509Certificate>", ""))
+	if text := send(http.MethodPost, "/platform/config/saml/test", fmt.Sprintf(`{"enabled":true,"root_url":"https://n.example","metadata_xml":%s,"tenant":"Acme"}`, bare), 400); !strings.Contains(text, "signing certificate") {
+		t.Fatalf("no certificate: %s", text)
+	}
+	if text := send(http.MethodPost, "/platform/config/saml/test", fmt.Sprintf(`{"enabled":true,"root_url":"https://n.example","metadata_xml":%s,"tenant":"Acme"}`, metadata), 200); !strings.Contains(text, "https://idp.example") || !strings.Contains(text, "valid until") {
+		t.Fatalf("test: %s", text)
+	}
 	send(http.MethodPut, "/platform/config/saml", fmt.Sprintf(`{"enabled":true,"root_url":"https://n.example","metadata_xml":%s,"tenant":"Acme","label":"Company sign-in"}`, metadata), 204)
 	reloader.Apply(ctx)
 	status, options := call(t, http.MethodGet, base+"/auth/options", "", nil)
@@ -133,6 +143,9 @@ func TestSystemConfiguration(t *testing.T) {
 		t.Fatalf("options: %d %s", status, options)
 	}
 	signIn(t, srv.URL, "admin", "correct horse battery")
+	if view = send(http.MethodGet, "/platform/config", "", 200); !strings.Contains(view, `"entity_id":"https://idp.example"`) {
+		t.Fatalf("provider info: %s", view)
+	}
 	if view = send(http.MethodGet, "/platform/config", "", 200); strings.Contains(view, "PRIVATE KEY") || !strings.Contains(view, "BEGIN CERTIFICATE") {
 		t.Fatalf("saml view: %s", view)
 	}

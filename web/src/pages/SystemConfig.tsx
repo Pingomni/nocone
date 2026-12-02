@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import type { ListenerState, ListenerValues, ServiceView, SystemConfig } from '../lib/types'
 import { brandName } from '../lib/brand'
 import { ago, count } from '../lib/format'
+import { SamlSetup } from './SamlSetup'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'That didn\'t work.')
 
@@ -118,35 +119,6 @@ function LdapForm({ view, onClose }: { view?: ServiceView; onClose: () => void }
         <Pem label="Directory's CA certificate (optional)" value={ca} onChange={setCa} placeholder="-----BEGIN CERTIFICATE-----" hint="Only needed if your directory's certificate isn't from a public authority." />
       </div>
       <label className="ipam-check"><input type="checkbox" checked={startTLS} onChange={e => setStartTLS(e.target.checked)} /> Use StartTLS</label>
-      <FormFoot save={save} test={test} body={body} onClose={onClose} />
-    </form>
-  )
-}
-
-function SamlForm({ view, onClose }: { view?: ServiceView; onClose: () => void }) {
-  const { save, test } = useService('saml', onClose)
-  const [enabled, setEnabled] = useState(view?.enabled ?? false)
-  const [root, setRoot] = useState(view?.root_url || window.location.origin)
-  const [metadataUrl, setMetadataUrl] = useState(view?.metadata_url ?? '')
-  const [metadataXml, setMetadataXml] = useState(view?.metadata_xml ?? '')
-  const [tenant, setTenant] = useState(view?.tenant ?? 'Default')
-  const [role, setRole] = useState(view?.role ?? '')
-  const [label, setLabel] = useState(view?.label ?? '')
-  const body = { enabled, root_url: root, metadata_url: metadataUrl, metadata_xml: metadataXml, tenant, role, label }
-  const base = root.replace(/\/+$/, '')
-  return (
-    <form onSubmit={e => { e.preventDefault(); save.mutate(body) }}>
-      <Enable value={enabled} onChange={setEnabled} label="Offer SAML single sign-on on the sign-in page" />
-      <div className="config-copy"><strong>Give your identity provider these:</strong><dl><div><dt>Metadata</dt><dd className="mono">{base}/api/v1/auth/saml/metadata</dd></div><div><dt>Reply address (ACS)</dt><dd className="mono">{base}/api/v1/auth/saml/acs</dd></div></dl></div>
-      <div className="ipam-fields">
-        <Text label="This server's address" value={root} onChange={setRoot} required={enabled} mono />
-        <Text label="Provider's metadata address" value={metadataUrl} onChange={setMetadataUrl} mono placeholder="https://idp.example.com/metadata" />
-        <Text label="Tenant for new accounts" value={tenant} onChange={setTenant} />
-        <SignInRole value={role} onChange={setRole} />
-        <Text label="Button text" value={label} onChange={setLabel} placeholder="Sign in with single sign-on" />
-        <Pem label="Or paste the provider's metadata" value={metadataXml} onChange={setMetadataXml} placeholder="<EntityDescriptor …" />
-      </div>
-      <p className="dim config-note">{view?.has_secret ? 'A signing certificate is saved.' : `${brandName()} creates its own signing certificate when you save.`}</p>
       <FormFoot save={save} test={test} body={body} onClose={onClose} />
     </form>
   )
@@ -418,7 +390,7 @@ function HttpsCard() {
   )
 }
 
-const FORMS: Record<string, string> = { listeners: 'Receiving from devices', ldap: 'LDAP or Active Directory', saml: 'SAML', oidc: 'OpenID Connect', oxidized: 'Configuration backup with Oxidized' }
+const FORMS: Record<string, string> = { listeners: 'Receiving from devices', ldap: 'LDAP or Active Directory', saml: 'SAML single sign-on', oidc: 'OpenID Connect', oxidized: 'Configuration backup with Oxidized' }
 
 export function SystemServices() {
   const config = useQuery({ queryKey: ['system-config'], queryFn: () => api.get<SystemConfig>('/platform/config'), refetchInterval: 5_000 })
@@ -453,7 +425,7 @@ export function SystemServices() {
           {!c.receives_here && <p className="dim config-note">This server doesn't run the receiving role, so another one does this.</p>}
         </Card>
         <Card className="s4" title="Sign-in">
-          <div className="config-rows">{svcRow('LDAP or Active Directory', 'ldap')}{svcRow('SAML', 'saml')}{svcRow('OpenID Connect', 'oidc')}</div>
+          <div className="config-rows">{svcRow('LDAP or Active Directory', 'ldap')}{svcRow('SAML (Microsoft and others)', 'saml')}{svcRow('OpenID Connect', 'oidc')}</div>
         </Card>
         <Card className="s4" title="Integrations">
           <div className="config-rows">{svcRow('Configuration backup with Oxidized', 'oxidized')}</div>
@@ -474,7 +446,7 @@ export function SystemServices() {
           <h2 className="panel-title">{FORMS[open]}</h2>
           {open === 'listeners' && <ListenersForm values={c.listeners} view={service('syslog_tls')} status={c.status} onClose={close} />}
           {open === 'ldap' && <LdapForm view={service('ldap')} onClose={close} />}
-          {open === 'saml' && <SamlForm view={service('saml')} onClose={close} />}
+          {open === 'saml' && <SamlSetup view={service('saml')} info={c.saml} onClose={close} />}
           {open === 'oidc' && <OidcForm view={service('oidc')} onClose={close} />}
           {open === 'oxidized' && <OxidizedForm view={service('oxidized')} onClose={close} />}
         </section>

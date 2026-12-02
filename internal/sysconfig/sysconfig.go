@@ -537,10 +537,19 @@ func (r *Reloader) Test(ctx context.Context, kind string, in Input) (string, err
 		}
 		return "Connected to the directory and signed in as " + in.BindDN + ".", nil
 	case "saml":
-		if _, err := buildSAML(limited, r.hooks.Auth, in.Settings, secretText); err != nil {
+		provider, err := buildSAML(limited, r.hooks.Auth, in.Settings, secretText)
+		if err != nil {
 			return "", auth.FormError(sentence(err))
 		}
-		return "Read the identity provider's metadata, and it's usable. Try signing in to confirm.", nil
+		info := provider.Info()
+		if info.CertExpires != nil && info.CertExpires.Before(time.Now()) {
+			return "", auth.FormError("The metadata's signing certificate expired on " + info.CertExpires.Format("2 January 2006") + ".")
+		}
+		message := "The metadata of " + info.EntityID + " is usable."
+		if info.CertExpires != nil {
+			message += " Its signing certificate is valid until " + info.CertExpires.Format("2 January 2006") + "."
+		}
+		return message + " Turn it on, then sign in once to confirm.", nil
 	case "oidc":
 		if _, err := auth.NewOIDC(limited, r.hooks.Auth, auth.OIDCConfig{Issuer: in.Issuer, ClientID: in.ClientID, ClientSecret: secretText, RedirectURL: in.RedirectURL, DefaultRole: in.Role}); err != nil {
 			return "", auth.FormError(sentence(err))

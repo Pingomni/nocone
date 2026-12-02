@@ -112,7 +112,7 @@ func (s *Server) handleSAMLStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "SAML isn't set up.")
 		return
 	}
-	redirect, requestID, err := saml.Start()
+	redirect, requestID, err := saml.Start(r.Context())
 	if err != nil {
 		slog.Error("start saml", "error", err)
 		writeError(w, http.StatusInternalServerError, "Sign-in is unavailable. Try again shortly.")
@@ -140,12 +140,16 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie(samlCookie)
 	// An empty request ID would accept a response that answers no request.
 	if err != nil || cookie.Value == "" {
+		saml.NoteFailure(auth.ErrSAMLNoRequest)
 		failed("Sign-in timed out. Try again.")
 		return
 	}
 	http.SetCookie(w, s.samlRequestCookie("", -1))
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	_, token, err := saml.Finish(r.Context(), r, cookie.Value, clientOf(r))
+	if err != nil {
+		saml.NoteFailure(err)
+	}
 	switch {
 	case errors.Is(err, auth.ErrSSOConflict):
 		failed("A local account already uses this username. Ask an administrator to resolve it.")

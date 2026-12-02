@@ -44,6 +44,9 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		out["services"] = views
 	}
+	if m := s.saml.Load(); m != nil {
+		out["saml"] = m.Info()
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

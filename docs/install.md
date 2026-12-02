@@ -191,7 +191,25 @@ NOCONE_SAML_TENANT=Default
 NOCONE_SAML_ROLE=viewer
 ```
 
-Give your identity provider `https://nocone.example.com/api/v1/auth/saml/metadata`, and set it to send a persistent name ID. SAML needs HTTPS. If both SAML and OIDC are set, the sign-in page offers SAML.
+It's easiest to set this up in Settings, System, Sign-in, SAML, which needs no file or command and has a Microsoft guide. The lines above are for setting it in the config file instead.
+
+Give your identity provider `https://nocone.example.com/api/v1/auth/saml/metadata` as the entity ID and `https://nocone.example.com/api/v1/auth/saml/acs` as the reply address, and set it to send a persistent name ID. With a metadata address, the metadata is read again about every 6 hours when someone signs in, so a replaced certificate is picked up.
+
+**Microsoft Entra ID**
+
+1. In the [Entra admin center](https://entra.microsoft.com), go to Entra ID, Enterprise apps, All applications. Choose New application, Create your own application, and the non-gallery choice.
+2. Open Single sign-on, choose SAML, and edit Basic SAML Configuration:
+   - Identifier (Entity ID): `https://nocone.example.com/api/v1/auth/saml/metadata`
+   - Reply URL: `https://nocone.example.com/api/v1/auth/saml/acs`
+   - Sign on URL: `https://nocone.example.com/api/v1/auth/saml/start`
+3. Leave Attributes & Claims as they are. The `name` claim becomes the username.
+4. Under SAML Certificates, copy App Federation Metadata Url into NOCOne.
+5. Add the people or groups under Users and groups.
+6. In NOCOne, test, turn it on and save. Then sign in from a private window while you stay signed in as a local administrator.
+
+Settings shows why the last sign-in failed. At Microsoft, AADSTS700016 means a wrong Identifier, AADSTS50011 a wrong Reply URL, and AADSTS50105 that the person isn't assigned.
+
+ SAML needs HTTPS. If both SAML and OIDC are set, the sign-in page offers SAML.
 
 ### User provisioning (SCIM)
 

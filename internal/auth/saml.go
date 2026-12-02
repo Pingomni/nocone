@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/crewjam/saml"
@@ -35,7 +36,12 @@ type SAMLConfig struct {
 type SAML struct {
 	svc *Service
 	cfg SAMLConfig
-	sp  saml.ServiceProvider
+
+	mu               sync.Mutex
+	sp               saml.ServiceProvider
+	readAt, nextRead time.Time
+	refreshErr       string
+	success, failure *SAMLAttempt
 }
 
 // NewSAML loads the provider's metadata and this server's signing identity.
@@ -74,17 +80,14 @@ func NewSAML(ctx context.Context, svc *Service, cfg SAMLConfig) (*SAML, error) {
 	if err != nil {
 		return nil, err
 	}
-	var metadata saml.EntityDescriptor
-	if err := xml.Unmarshal(raw, &metadata); err != nil {
-		return nil, fmt.Errorf("read identity provider metadata: %w", err)
-	}
-	if len(metadata.IDPSSODescriptors) == 0 {
-		return nil, errors.New("the metadata doesn't describe an identity provider")
+	metadata, err := parseSAMLMetadata(raw)
+	if err != nil {
+		return nil, err
 	}
 	acs, meta := *root, *root
 	acs.Path, meta.Path = "/api/v1/auth/saml/acs", "/api/v1/auth/saml/metadata"
-	return &SAML{svc: svc, cfg: cfg, sp: saml.ServiceProvider{
-		Key: key, Certificate: cert, AcsURL: acs, MetadataURL: meta, IDPMetadata: &metadata,
+	return &SAML{svc: svc, cfg: cfg, readAt: time.Now(), nextRead: time.Now().Add(samlRefreshEvery), sp: saml.ServiceProvider{
+		Key: key, Certificate: cert, AcsURL: acs, MetadataURL: meta, IDPMetadata: metadata,
 		AuthnNameIDFormat: saml.PersistentNameIDFormat, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
 	}}, nil
 }
@@ -121,16 +124,19 @@ func (m *SAML) Label() string { return m.cfg.Label }
 
 // Metadata is what the identity provider needs to know about this server.
 func (m *SAML) Metadata() ([]byte, error) {
-	return xml.MarshalIndent(m.sp.Metadata(), "", "  ")
+	sp := m.provider()
+	return xml.MarshalIndent(sp.Metadata(), "", "  ")
 }
 
 // Start returns where to send the browser, and the request ID to remember in a cookie.
-func (m *SAML) Start() (redirect, requestID string, err error) {
-	req, err := m.sp.MakeAuthenticationRequest(m.sp.GetSSOBindingLocation(saml.HTTPRedirectBinding), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
+func (m *SAML) Start(ctx context.Context) (redirect, requestID string, err error) {
+	m.refresh(ctx)
+	sp := m.provider()
+	req, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(saml.HTTPRedirectBinding), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 	if err != nil {
 		return "", "", err
 	}
-	target, err := req.Redirect("", &m.sp)
+	target, err := req.Redirect("", &sp)
 	if err != nil {
 		return "", "", err
 	}
@@ -143,7 +149,8 @@ func (m *SAML) Finish(ctx context.Context, r *http.Request, requestID string, cl
 	if err := r.ParseForm(); err != nil {
 		return User{}, "", fmt.Errorf("read SAML response: %w", err)
 	}
-	assertion, err := m.sp.ParseResponse(r, []string{requestID})
+	sp := m.provider()
+	assertion, err := sp.ParseResponse(r, []string{requestID})
 	if err != nil {
 		var invalid *saml.InvalidResponseError
 		if errors.As(err, &invalid) {
@@ -180,9 +187,13 @@ func (m *SAML) Finish(ctx context.Context, r *http.Request, requestID string, cl
 	if username == "" && email == "" {
 		username = nameID
 	}
+	name := first("displayname", "cn", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/displayname", "http://schemas.microsoft.com/identity/claims/displayname")
+	if name == "" {
+		name = strings.TrimSpace(first("givenname", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname") + " " + first("sn", "surname", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname"))
+	}
 	user, err := m.svc.provisionExternal(ctx, externalProfile{
-		Tenant: m.cfg.TenantName, Subject: "saml|" + m.sp.IDPMetadata.EntityID + "|" + nameID, Username: username, Email: email,
-		Name: first("displayname", "cn", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/displayname"), Role: m.cfg.DefaultRole, Source: "saml",
+		Tenant: m.cfg.TenantName, Subject: "saml|" + sp.IDPMetadata.EntityID + "|" + nameID, Username: username, Email: email,
+		Name: name, Role: m.cfg.DefaultRole, Source: "saml",
 	}, client)
 	if err != nil {
 		return User{}, "", err
@@ -191,5 +202,6 @@ func (m *SAML) Finish(ctx context.Context, r *http.Request, requestID string, cl
 	if err != nil {
 		return User{}, "", err
 	}
+	m.noteSuccess(user.Username)
 	return user, session, nil
 }

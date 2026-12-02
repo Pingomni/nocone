@@ -307,6 +307,18 @@ export interface SystemConfig {
   receives_here: boolean
   status?: { udp: ListenerState; tcp: ListenerState; tls: ListenerState; traps: ListenerState; flows: ListenerState; traps_refused?: { address: string; reason: string; traps: number; last_seen: string }[] }
   services: Record<string, ServiceView>
+  saml?: SamlInfo
+}
+
+export interface SamlInfo {
+  entity_id: string
+  sign_in_url: string
+  cert_expires?: string
+  read_at: string
+  from_address: boolean
+  refresh_error?: string
+  last_success?: { at: string; user?: string }
+  last_failure?: { at: string; reason?: string; detail?: string }
 }
 
 export interface Problem {

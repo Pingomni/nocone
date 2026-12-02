@@ -1136,6 +1136,38 @@ textarea.input{min-height:auto}
 .config-warn{margin-bottom:12px}
 .config-warn svg{flex:none;color:var(--serious)}
 .config-warn code{font-family:"Roboto Mono",ui-monospace,monospace;font-size:12.5px;overflow-wrap:anywhere}
+.saml{max-width:860px}
+.saml-now{margin-bottom:16px}
+.saml-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 20px;margin:0;padding-bottom:12px;border-bottom:1px solid var(--grid)}
+.saml-facts dt{color:var(--ink2);font-size:12px}
+.saml-facts dd{margin:2px 0 0;color:var(--ink);font-size:13.5px;overflow-wrap:anywhere}
+.saml-detail{margin-top:6px;font-size:12.5px}
+.saml-detail code{display:block;margin-top:4px;overflow-wrap:anywhere}
+.saml-guide{margin:12px 0 4px;border:1px solid var(--grid);border-radius:6px;padding:0 14px;font-size:13.5px;line-height:1.55}
+.saml-guide>summary{padding:10px 0;cursor:pointer;color:var(--accent);font-weight:560}
+.saml-guide[open]{padding-bottom:14px}
+.saml-guide h4{margin:14px 0 4px;color:var(--ink);font-size:13.5px}
+.saml-guide ol{margin:0;padding-left:22px}
+.saml-guide li{margin:4px 0}
+.saml-guide b{color:var(--ink);font-weight:600}
+.saml-errors{display:grid;gap:8px;margin:6px 0 0}
+.saml-errors dt{color:var(--ink);font-weight:560}
+.saml-errors dd{margin:0}
+.saml-steps{list-style:none;margin:18px 0 0;padding:0}
+.saml-step{position:relative;display:flex;gap:14px;padding-bottom:24px}
+.saml-step:not(:last-child)::before{content:"";position:absolute;left:12px;top:30px;bottom:4px;width:1px;background:var(--grid)}
+.saml-step:last-child{padding-bottom:0}
+.saml-step-n{flex:none;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:var(--accent-wash);color:var(--ink);font-size:13px;font-weight:600}
+.saml-step-body{flex:1;min-width:0}
+.saml-step-body h3{margin:2px 0 10px;color:var(--ink);font-size:15px;font-weight:600}
+.saml-narrow{max-width:460px}
+.saml-values{margin-top:12px;border:1px solid var(--grid);border-radius:6px}
+.saml-value{display:flex;align-items:center;gap:12px;padding:9px 12px}
+.saml-value+.saml-value{border-top:1px solid var(--grid)}
+.saml-value>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.saml-value .btn{flex:none}
+.saml-value-label{color:var(--ink2);font-size:12px}
+.saml-value code{color:var(--ink);font-size:13px;overflow-wrap:anywhere;user-select:all}
 .config-copy{margin:0 0 12px;padding:10px 12px;background:var(--raise);border-radius:4px;font-size:13px}
 .config-copy dl{margin:6px 0 0;display:grid;gap:4px}
 .config-copy dt{color:var(--ink2);font-size:12px}
