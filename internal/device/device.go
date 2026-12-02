@@ -114,8 +114,11 @@ type Port struct {
 	ConnectorPresent bool       `json:"connector_present"`
 	// Layer is "physical", "sub" or "lag" where the device's own interface types can't say, and
 	// empty where they can.
-	Layer   string `json:"layer,omitempty"`
-	HasIPv6 bool   `json:"has_ipv6"`
+	Layer string `json:"layer,omitempty"`
+	// Position is the front-panel port a named interface sits on, such as "Ethernet1/3", where the
+	// device gives it only the name an administrator chose and the place can be worked out.
+	Position string `json:"position,omitempty"`
+	HasIPv6  bool   `json:"has_ipv6"`
 	// LastChangeAt is when the port last changed state, if the device says.
 	LastChangeAt *time.Time `json:"last_change_at"`
 }

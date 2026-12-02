@@ -25,7 +25,7 @@ function speed(bps: number) {
 
 function describe(p: Port) {
   const s = stateOf(p)
-  const lines = [p.name || `#${p.if_index}`, p.alias, [WORDS[s], speed(p.speed_bps)].filter(Boolean).join(', ')]
+  const lines = [p.name || `#${p.if_index}`, p.position ? `On ${p.position}` : '', p.alias, [WORDS[s], speed(p.speed_bps)].filter(Boolean).join(', ')]
   if (s === 'up') lines.push(`In ${bits(p.in_bps)}, out ${bits(p.out_bps)}`)
   return lines.filter(Boolean).join('\n')
 }
@@ -38,15 +38,17 @@ interface Group { key: string; ports: { port: Port; number: string }[] }
 function groups(ports: Port[]): Group[] {
   const byKey = new Map<string, Group>()
   for (const port of ports) {
-    const m = /^(.*?)(\d+)$/.exec(port.name || '')
+    // A firewall's named interface is drawn where it sits on the panel, when that's known.
+    const m = /^(.*?)(\d+)$/.exec(port.position || port.name || '')
     const key = m ? m[1] : ''
-    const number = m ? m[2] : String(port.if_index)
+    // A port with no number, such as the management port, is labelled by its name.
+    const number = m ? m[2] : /^(management|mgmt)/i.test(port.name) ? 'mgmt' : (port.name || `#${port.if_index}`).slice(0, 4)
     const group = byKey.get(key) ?? { key, ports: [] }
     group.ports.push({ port, number })
     byKey.set(key, group)
   }
   const all = [...byKey.values()]
-  for (const g of all) g.ports.sort((a, b) => Number(a.number) - Number(b.number) || a.port.if_index - b.port.if_index)
+  for (const g of all) g.ports.sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0) || a.port.if_index - b.port.if_index)
   return all.sort((a, b) => a.ports[0].port.if_index - b.ports[0].port.if_index)
 }
 

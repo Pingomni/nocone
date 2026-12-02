@@ -2,6 +2,8 @@ package device
 
 import (
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -81,6 +83,54 @@ func markLayers(ports []Port) {
 			p.Layer = LayerLAG
 		default:
 			p.Layer = LayerPhysical
+		}
+	}
+	placePorts(ports)
+}
+
+var numberedPort = regexp.MustCompile(`^(.*\D)(\d+)$`)
+
+// placePorts works out which front-panel port a named interface is. The firewall numbers its
+// interfaces in the order of its ports, each followed by what's built on it, and the ports nobody
+// named keep their hardware names. So a named port that sits alone between Ethernet1/2 and
+// Ethernet1/4 is Ethernet1/3. Where the count doesn't fit exactly, nothing is guessed: the ports of
+// a port-channel, for one, aren't listed at all.
+func placePorts(ports []Port) {
+	type spot struct{ index, number int }
+	known := map[string][]spot{}
+	var named []int
+	for i, p := range ports {
+		if p.Layer != LayerPhysical {
+			continue
+		}
+		if m := numberedPort.FindStringSubmatch(p.Name); m != nil && hardwarePortName.MatchString(p.Name) {
+			n, _ := strconv.Atoi(m[2])
+			known[m[1]] = append(known[m[1]], spot{p.IfIndex, n})
+		} else if p.IfType == 53 {
+			named = append(named, i)
+		}
+	}
+	// One family of ports only: with two, a gap can't be told to belong to either.
+	if len(known) != 1 {
+		return
+	}
+	for prefix, spots := range known {
+		slices.SortFunc(spots, func(a, b spot) int { return a.index - b.index })
+		before := spot{0, 0}
+		for _, next := range spots {
+			var here []int
+			for _, i := range named {
+				if ports[i].IfIndex > before.index && ports[i].IfIndex < next.index {
+					here = append(here, i)
+				}
+			}
+			slices.SortFunc(here, func(a, b int) int { return ports[a].IfIndex - ports[b].IfIndex })
+			if free := next.number - before.number - 1; free > 0 && free == len(here) {
+				for k, i := range here {
+					ports[i].Position = prefix + strconv.Itoa(before.number+1+k)
+				}
+			}
+			before = next
 		}
 	}
 }

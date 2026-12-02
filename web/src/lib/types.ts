@@ -113,6 +113,8 @@ export interface Port {
   connector_present: boolean
   /** Set where the device's interface types can't tell a real port from what's built on it. */
   layer?: 'physical' | 'sub' | 'lag'
+  /** The front-panel port a named interface sits on, when it could be worked out. */
+  position?: string
   has_ipv6: boolean
   vlans: { id: number; tagged: boolean }[]
   ignored: boolean
