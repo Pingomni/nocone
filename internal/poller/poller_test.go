@@ -1932,3 +1932,75 @@ func TestRouteCountChanges(t *testing.T) {
 		t.Fatalf("peer down: %+v", row)
 	}
 }
+
+// A VPN peer that stops being listed is kept and shown as down, then forgotten after two weeks.
+func TestVPNPeersAreKeptWhenTheyGoDown(t *testing.T) {
+	pool, store, box, user := setup(t)
+	ctx := context.Background()
+	d, err := store.Add(ctx, user, "", device.NewDevice{Host: "192.0.2.97", Port: 161, PollInterval: 60, SNMP: snmp.Credentials{Version: "2c", Community: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(pool, box, &captureWriter{}, Options{})
+	job := Job{ID: d.ID, TenantID: user.TenantID}
+	spec := profile.Spec{ID: "cisco-vpn-peers", Kind: "vpn_tunnel"}
+	start := time.Now()
+	peer := func(address string) profile.Entity {
+		v := 100.0
+		return profile.Entity{Kind: "vpn_tunnel", Key: "cisco-vpn-peers:" + address, Name: "VPN " + address, Value: &v, Counter: true, Unit: "bps", State: "ok", StateText: "Up",
+			Attrs: map[string]string{"role": profile.VPNPeerRole, "remote": address, "tunnels": "2", "up_for_s": "60"}}
+	}
+	save := func(after time.Duration, addresses ...string) map[string]string {
+		t.Helper()
+		var rows []profile.Entity
+		for _, a := range addresses {
+			rows = append(rows, peer(a))
+		}
+		if _, err := p.storeEntities(ctx, job, spec, rows, start.Add(after)); err != nil {
+			t.Fatal(err)
+		}
+		states := map[string]string{}
+		if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+			list, err := tx.Query(ctx, `SELECT attrs->>'remote', state_text || '|' || COALESCE(attrs->>'tunnels', '-') || '|' || (attrs ? 'down_since')::text FROM entities WHERE device_id = $1 AND kind = 'vpn_tunnel'`, d.ID)
+			if err != nil {
+				return err
+			}
+			defer list.Close()
+			for list.Next() {
+				var k, v string
+				if err := list.Scan(&k, &v); err != nil {
+					return err
+				}
+				states[k] = v
+			}
+			return list.Err()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return states
+	}
+	events := func() (n int) {
+		t.Helper()
+		if err := db.InTenant(ctx, pool, user.TenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM device_events WHERE device_id = $1 AND message = 'VPN 203.0.113.5 is now down' AND severity = 'serious'`, d.ID).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	save(0, "203.0.113.5", "198.51.100.9")
+	got := save(time.Minute, "198.51.100.9")
+	if got["203.0.113.5"] != "Down|-|true" || got["198.51.100.9"] != "Up|2|false" || events() != 1 {
+		t.Fatalf("after one went away: %v, %d events", got, events())
+	}
+	// Still down, even with nothing listed at all: said once.
+	if got = save(2 * time.Minute); got["203.0.113.5"] != "Down|-|true" || got["198.51.100.9"] != "Down|-|true" || events() != 1 {
+		t.Fatalf("all down: %v, %d events", got, events())
+	}
+	if got = save(3*time.Minute, "203.0.113.5"); got["203.0.113.5"] != "Up|2|false" {
+		t.Fatalf("back up: %v", got)
+	}
+	if got = save(15 * 24 * time.Hour); got["198.51.100.9"] != "" || got["203.0.113.5"] != "Down|-|true" {
+		t.Fatalf("a peer down for two weeks is forgotten, one just gone is not: %v", got)
+	}
+}

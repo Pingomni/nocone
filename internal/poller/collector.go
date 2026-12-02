@@ -332,7 +332,8 @@ func (c *Collector) collectSpecs(ctx context.Context, client profile.Walker, tar
 		}
 		if record {
 			result.Parts[spec.ID] = Part{Kind: spec.Kind, Rows: len(rows), At: specStarted.Unix()}
-			c.noteEmpty(deviceID, spec.ID, len(rows) == 0, specStarted)
+			// No tunnel up is news in itself, so that table is never spared for being empty.
+			c.noteEmpty(deviceID, spec.ID, len(rows) == 0 && spec.Kind != "vpn_tunnel", specStarted)
 		}
 		result.Specs = append(result.Specs, SpecResult{SpecID: spec.ID, Kind: spec.Kind, Rows: rows})
 	}

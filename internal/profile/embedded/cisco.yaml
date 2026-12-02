@@ -105,35 +105,12 @@ entities:
       port: {col: 4, port_name: true}
       hold_time: {col: 5}
       uptime: {col: 6}
-  - id: cisco-ike-tunnel
+  # CISCO-IPSEC-FLOW-MONITOR-MIB: site-to-site tunnels, one reading for each far end. A peer that
+  # stops being listed is kept and shown as down.
+  - id: cisco-vpn-peers
     kind: vpn_tunnel
-    subtype: ike
-    table: 1.3.6.1.4.1.9.9.171.1.2.3.1
-    name: "IKE {index}"
-    state: 35
-    states:
-      "1": {text: Active, level: ok}
-      "2": {text: Being removed, level: warning}
-    attrs:
-      local: {col: 4, format: ip}
-      remote: {col: 8, format: ip}
-      remote_name: {col: 9}
-      in_bytes: {col: 19}
-      out_bytes: {col: 27}
-  - id: cisco-ipsec-tunnel
-    kind: vpn_tunnel
-    subtype: ipsec
-    table: 1.3.6.1.4.1.9.9.171.1.3.2.1
-    name: "IPsec {index}"
-    state: 51
-    states:
-      "1": {text: Active, level: ok}
-      "2": {text: Being removed, level: warning}
-    attrs:
-      local: {col: 4, format: ip}
-      remote: {col: 5, format: ip}
-      in_bytes: {col: 27}
-      out_bytes: {col: 40}
+    builtin: cisco-vpn-peers
+    interval: 60
   - id: cisco-remote-access
     kind: sessions
     table: 1.3.6.1.4.1.9.10.24.1.1.4.1

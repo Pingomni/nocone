@@ -206,3 +206,8 @@ entities:
       13: ["0"]
     attrs:
       port: {col: 2}
+  # mtxrIkeSATable: IPsec peers, one reading for each far end. Remote users who dial in are left out.
+  - id: mikrotik-vpn-peers
+    kind: vpn_tunnel
+    builtin: mikrotik-vpn-peers
+    interval: 60

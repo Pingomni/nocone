@@ -38,6 +38,10 @@ func runBuiltin(w Walker, s Spec) ([]Entity, error) {
 		return readJuniperPrefixes(w, s)
 	case "cisco-bgp-prefixes":
 		return readCiscoPrefixes(w, s)
+	case "cisco-vpn-peers":
+		return readCiscoVPNPeers(w, s)
+	case "mikrotik-vpn-peers":
+		return readMikroTikVPNPeers(w, s)
 	}
 	return nil, fmt.Errorf("unknown builtin %q", s.Builtin)
 }

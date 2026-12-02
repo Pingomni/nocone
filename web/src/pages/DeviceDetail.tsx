@@ -25,6 +25,7 @@ import { AppsTab } from '../device/AppsTab'
 import { PortsPanel } from '../device/PortsPanel'
 import { deviceRole, printerReadings, tapeReadings, upsReadings } from '../device/role'
 import { TapePanel, tapeSummary } from '../device/TapePanel'
+import { VpnPanel, vpnPeers } from '../device/VpnPanel'
 import { PrinterGraphs, PrinterPanel, printerSummary, UpsGraphs, UpsPanel, upsSummary } from '../device/RolePanels'
 import { PortsTab } from '../device/PortsTab'
 import { api } from '../lib/api'
@@ -177,6 +178,8 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
   // A UPS or a printer leads with what it's for, where a switch or router leads with its ports.
   const role = d.snmp_version === 'none' ? null : deviceRole(entityList)
   const roleFigures = role === 'ups' ? upsSummary(upsReadings(entityList)) : role === 'printer' ? printerSummary(printerReadings(entityList)) : role === 'tape' ? tapeSummary(tapeReadings(entityList)) : []
+  const vpn = vpnPeers(entityList)
+  const vpnDown = vpn.filter(e => e.state === 'critical').length
   const has = (kinds: string[]) => entityList.some(e => kinds.includes(e.kind))
   const vlans = entityList.filter(e => e.kind === 'vlan')
   const hasNetwork = entityList.some(e => !HEALTH_KINDS.includes(e.kind) && !INVENTORY_KINDS.includes(e.kind) && !PORT_KINDS.includes(e.kind) && !APP_KINDS.includes(e.kind))
@@ -248,6 +251,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
                 <div><span>Ports up</span><button type="button" className="ipam-link" onClick={() => openTab('ports')}><strong>{count(d.ports_up)} / {count(d.ports_total)}</strong></button></div>
                 <div><span>Traffic</span><strong>{bits(inTotal)} in, {bits(outTotal)} out</strong></div>
                 <div><span>CPU</span><strong>{d.cpu_percent == null ? '–' : `${Math.round(d.cpu_percent)}%`}</strong></div>
+                {vpn.length > 0 && <div><span>VPN tunnels</span><strong className={vpnDown ? 'hero-bad' : undefined}>{vpn.length - vpnDown} / {vpn.length} up</strong></div>}
               </>
             )}
             <div><span>Latency</span><strong>{d.latency_ms == null ? '–' : `${d.latency_ms.toFixed(1)} ms`}</strong></div>
@@ -277,6 +281,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
             {role === 'ups' && <UpsPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
             {role === 'printer' && <PrinterPanel deviceId={id} entities={entityList} onOpenHealth={() => openTab('health')} />}
             {role === 'tape' && <TapePanel entities={entityList} onOpenHealth={() => openTab('health')} onOpenEvents={() => openTab('logs')} />}
+            <VpnPanel deviceId={id} entities={entityList} onOpenAll={() => openTab('network')} />
             {/* Its network card's one port says little about a UPS or a printer, so ports keep to their tab. */}
             {!role && portList.length > 0 && <PortsPanel ports={portList} onOpenPorts={() => openTab('ports')} onSelect={openPort} />}
             {!role && portList.length > 0 && (

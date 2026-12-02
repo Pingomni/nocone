@@ -206,6 +206,30 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 			if found {
 				continue
 			}
+			// A VPN peer that is no longer listed has gone down, which is what is being watched for.
+			if old.attrs["role"] == profile.VPNPeerRole {
+				since, err := time.Parse(time.RFC3339, old.attrs["down_since"])
+				if err != nil || at.Sub(since) < vpnPeerForget {
+					attrs := map[string]string{}
+					for k, v := range old.attrs {
+						if k != "up_for_s" && k != "tunnels" {
+							attrs[k] = v
+						}
+					}
+					if err != nil {
+						attrs["down_since"] = at.UTC().Format(time.RFC3339)
+					}
+					if _, err := tx.Exec(ctx, `UPDATE entities SET state = 'critical', state_text = 'Down', value = NULL, counter_raw = NULL, counter_at = NULL, attrs = $3, last_seen = now() WHERE device_id = $1 AND key = $2`, job.ID, key, attrs); err != nil {
+						return err
+					}
+					if old.state != "critical" && !old.ignored {
+						if err := addEvent(ctx, tx, job, "serious", cleanText(old.name)+" is now down"); err != nil {
+							return err
+						}
+					}
+					continue
+				}
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM entities WHERE device_id = $1 AND key = $2`, job.ID, key); err != nil {
 				return err
 			}
@@ -219,6 +243,9 @@ func (p *Poller) storeEntities(ctx context.Context, job Job, spec profile.Spec, 
 	})
 	return ids, err
 }
+
+// vpnPeerForget is how long a VPN peer that stays down is still listed, before it is taken as removed.
+const vpnPeerForget = 14 * 24 * time.Hour
 
 const (
 	// routeChangeShare and routeChangeMin are how far a route or prefix count must move from its
