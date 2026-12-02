@@ -29,6 +29,7 @@ export function TapePanel({ entities, onOpenHealth, onOpenEvents }: { entities: 
   const inDrives = t.cartridges.filter(e => e.attrs?.place === 'drive').length
   const inIO = t.ioSlots.filter(e => e.attrs?.media === 'present').length
   const labelled = t.cartridges.filter(e => e.attrs?.label)
+  const open = t.ioDoors.filter(e => e.state_text === 'Open').length
   const frame = [...t.robots, ...t.modules, ...t.power, ...t.others]
   const missing = [!t.slots.length && 'its cartridge slots', !t.power.length && 'its power supplies', !t.network.length && 'its network ports'].filter(Boolean) as string[]
   return (
@@ -48,8 +49,8 @@ export function TapePanel({ entities, onOpenHealth, onOpenEvents }: { entities: 
                     <ul className="ups-lines">
                       {clean && <li><span>Cleaning</span>{clean.state === 'warning' ? <Status kind="warning">Needed</Status> : <b>{clean.state_text}</b>}</li>}
                       {d.attrs?.mounts && <li><span>Cartridges loaded</span><b>{count(Number(d.attrs.mounts))} times</b></li>}
-                      {d.attrs?.power_on_hours && <li><span>Powered on</span><b>{count(Number(d.attrs.power_on_hours))} h</b></li>}
-                      {d.attrs?.serial && <li><span>Serial</span><b className="mono">{d.attrs.serial}</b></li>}
+                      {Number(d.attrs?.power_on_hours) > 0 && <li><span>Powered on</span><b>{count(Number(d.attrs.power_on_hours))} h</b></li>}
+                      {d.attrs?.serial && <li><span>{/^([0-9a-f]{2}:){7}[0-9a-f]{2}$/i.test(d.attrs.serial) ? 'World wide name' : 'Serial'}</span><b className="mono">{d.attrs.serial}</b></li>}
                     </ul>
                   </li>
                 )
@@ -72,7 +73,7 @@ export function TapePanel({ entities, onOpenHealth, onOpenEvents }: { entities: 
               </ul>
               {labelled.length > 0 && (
                 <details className="tape-labels">
-                  <summary>Show the {count(labelled.length)} labelled cartridges</summary>
+                  <summary>{labelled.length === 1 ? 'Show the labelled cartridge' : `Show the ${count(labelled.length)} labelled cartridges`}</summary>
                   <ul>{labelled.map(e => <li key={e.id} className={e.attrs.place === 'drive' ? 'in-drive' : undefined} title={`${e.attrs.place === 'drive' ? 'In a drive' : e.attrs.place === 'I/O station' ? 'In the I/O station' : 'In a slot'}: ${e.name}`}>{e.attrs.label}</li>)}</ul>
                 </details>
               )}
@@ -83,7 +84,8 @@ export function TapePanel({ entities, onOpenHealth, onOpenEvents }: { entities: 
           <h3><Server size={15} aria-hidden="true" />Library</h3>
           <ul className="ups-lines tape-parts">
             {t.library && <li><span>Whole library</span><State e={t.library} /></li>}
-            {frame.map(e => <li key={e.id}><span title={e.name}>{short(e.name)}</span><State e={e} /></li>)}
+            {frame.map(e => <li key={e.id}><span title={e.name}>{e.attrs?.type === 'scsi controller' ? `Controller ${short(e.name).replace(/^Logical_Library: /, '')}` : short(e.name)}</span><State e={e} /></li>)}
+            {t.ioDoors.length > 0 && <li><span>I/O station</span>{open ? <Status kind="warning">{open === t.ioDoors.length ? 'Open' : `${open} of ${t.ioDoors.length} open`}</Status> : <b>Closed, {t.ioDoors.length} {t.ioDoors.length === 1 ? 'slot' : 'slots'}</b>}</li>}
             {t.settings?.attrs?.frames && <li><span>Modules</span><b>{t.settings.attrs.frames}</b></li>}
             {t.logical.map(e => <li key={e.id}><span title={e.name}>Logical library {e.name}</span><b>{e.state_text}</b></li>)}
           </ul>

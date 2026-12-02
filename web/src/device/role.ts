@@ -182,6 +182,8 @@ export interface TapeReadings {
   /** The enclosure, SCSI controllers and the I/O station door. */
   others: Entity[]
   logical: Entity[]
+  /** One for each slot of the I/O station, saying whether it's open to the operator. */
+  ioDoors: Entity[]
   fcPorts: Entity[]
   driveLinks: Entity[]
   power: Entity[]
@@ -204,8 +206,10 @@ export function tapeReadings(entities: Entity[]): TapeReadings {
   const status = (type: string) => list.filter(e => e.kind === 'status' && sub(e) === type).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   const places = list.filter(e => e.kind === 'tape_slot').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   const cartridges = places.filter(holds)
-  const others = [...status('enclosure'), ...status('scsi controller'), ...status('i/o station')]
-  const parts = [...others, ...status('library'), ...status('tape drive'), ...status('robot'), ...status('module'), ...status('fc port'), ...status('power supply'), ...status('drive cleaning')]
+  // An enclosure that doesn't say whether it was opened, and a controller that only repeats a drive, add nothing.
+  const driveNames = new Set(status('tape drive').map(e => e.name))
+  const others = [...status('enclosure').filter(e => !/^(unknown|other)$/i.test(e.state_text)), ...status('scsi controller').filter(e => !driveNames.has(e.name))]
+  const parts = [...others, ...status('i/o station'), ...status('library'), ...status('tape drive'), ...status('robot'), ...status('module'), ...status('fc port'), ...status('power supply'), ...status('drive cleaning')]
   const rank = { critical: 0, warning: 1, ok: 2, '': 3 }
   return {
     library: status('library')[0],
@@ -215,6 +219,7 @@ export function tapeReadings(entities: Entity[]): TapeReadings {
     modules: status('module'),
     others,
     logical: status('logical library'),
+    ioDoors: status('i/o station'),
     fcPorts: status('fc port'),
     driveLinks: status('drive link'),
     power: status('power supply'),

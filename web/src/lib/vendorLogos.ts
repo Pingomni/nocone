@@ -582,6 +582,7 @@ export const PROFILE_LOGOS: Record<string, string> = {
   "dahua": "dahua",
   "datadomain": "dell",
   "dell": "dell",
+  "dell-powerconnect": "dell",
   "delta-ups": "deltaelectronics",
   "dlink": "dlink",
   "draytek": "draytek",

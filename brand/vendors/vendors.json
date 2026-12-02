@@ -19,7 +19,7 @@
   "cisco": {"title": "Cisco", "hex": "1BA0D7", "profiles": ["cisco", "cisco-nxos", "cisco-fmc", "cisco-ftd", "ciscosb"]},
   "citrix": {"title": "Citrix", "hex": "452170", "profiles": ["citrix-adc"]},
   "dahua": {"title": "Dahua Technology", "hex": "E60012", "profiles": ["dahua"]},
-  "dell": {"title": "Dell", "hex": "007DB8", "profiles": ["dell", "datadomain", "isilon", "equallogic"], "guidelines": true},
+  "dell": {"title": "Dell", "hex": "007DB8", "profiles": ["dell", "dell-powerconnect", "datadomain", "isilon", "equallogic"], "guidelines": true},
   "deltaelectronics": {"title": "Delta Electronics", "hex": "0087DC", "profiles": ["delta-ups"]},
   "dlink": {"title": "D-Link", "hex": "2B8CA1", "profiles": ["dlink"]},
   "draytek": {"title": "DrayTek", "hex": "ED1C24", "profiles": ["draytek"], "evenodd": true},

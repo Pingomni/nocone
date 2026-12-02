@@ -13,9 +13,17 @@ interface Identity {
 const WIDTH_RATIO = 2
 const TILE_MAX_WIDTH = 84
 
-function slugFor({ profile_id, sys_descr }: Identity): string | undefined {
+// Logos by the brand's name, for a device whose profile is for a kind of equipment, not a maker: a
+// tape library says who made it, and so gets that maker's logo.
+const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
+const BY_NAME = new Map(Object.entries(VENDOR_LOGOS).flatMap(([slug, logo]) => [[slug, slug], [plain(logo.title), slug]] as [string, string][]))
+
+function slugFor({ profile_id, sys_descr, vendor }: Identity): string | undefined {
   if (profile_id === 'freebsd' && sys_descr?.toLowerCase().includes('pfsense')) return 'pfsense'
-  return profile_id ? PROFILE_LOGOS[profile_id] : undefined
+  const known = profile_id ? PROFILE_LOGOS[profile_id] : undefined
+  if (known || !vendor) return known
+  // The whole name, or its first word: "Dell Inc." is Dell.
+  return BY_NAME.get(plain(vendor)) ?? BY_NAME.get(plain(vendor.trim().split(/[\s,]+/)[0]))
 }
 
 // Logos often fill only part of their square canvas, so each is cropped to its real shape, once.
