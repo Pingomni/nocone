@@ -277,7 +277,29 @@ type monthlyView struct {
 	TotalProblems, TotalFaults int
 }
 
-func (v monthlyView) When(t time.Time) string { return t.In(v.Zone).Format("2 Jan 15:04") }
+func (v monthlyView) When(t any) string {
+	switch t := t.(type) {
+	case time.Time:
+		return t.In(v.Zone).Format("2 Jan 15:04")
+	case *time.Time:
+		if t != nil {
+			return t.In(v.Zone).Format("2 Jan 15:04")
+		}
+	}
+	return "–"
+}
+
+func (v monthlyView) Day(t any) string {
+	switch t := t.(type) {
+	case time.Time:
+		return t.In(v.Zone).Format("2 January 2006")
+	case *time.Time:
+		if t != nil {
+			return t.In(v.Zone).Format("2 January")
+		}
+	}
+	return "–"
+}
 
 func (v monthlyView) Until(t *time.Time) string {
 	if t == nil {
@@ -424,9 +446,17 @@ td.group { font-weight: 600; background: var(--band); padding-left: 8px; }
   <h3>Devices</h3>
   <div class="scroll"><table>
     <tr><th>Device</th><th>Address</th><th>Make</th><th class="n">Availability</th><th class="n">Downtime</th><th class="n">Outages</th><th class="n">CPU avg</th><th class="n">CPU highest</th><th class="n">Traffic</th><th class="n">Alerts</th></tr>
-    {{range $i, $d := .Devices}}<tr><td><a href="#device-{{$i}}">{{$d.Name}}</a></td><td>{{$d.Device.Host}}</td><td>{{first $d.Device.Vendor}}</td><td class="n">{{percent $d.Availability}}</td><td class="n">{{duration $d.Downtime}}</td><td class="n">{{len $d.Outages}}</td><td class="n">{{pct1 $d.CPUAvg}}</td><td class="n">{{pct1 $d.CPUMax}}</td><td class="n">{{bytesPtr (sum $d.InBytes $d.OutBytes)}}</td><td class="n">{{$d.AlertCount}}</td></tr>
+    {{range $i, $d := .Devices}}<tr><td><a href="#device-{{$i}}">{{$d.Name}}</a>{{if $d.Since}}<br><span class="none">since {{$v.Day $d.Since}}</span>{{end}}</td><td>{{$d.Device.Host}}</td><td>{{first $d.Device.Vendor}}</td><td class="n">{{percent $d.Availability}}</td><td class="n">{{duration $d.Downtime}}</td><td class="n">{{len $d.Outages}}</td><td class="n">{{pct1 $d.CPUAvg}}</td><td class="n">{{pct1 $d.CPUMax}}</td><td class="n">{{bytesPtr (sum $d.InBytes $d.OutBytes)}}</td><td class="n">{{$d.AlertCount}}</td></tr>
     {{end}}
   </table></div>
+  {{end}}
+  {{if .Later}}
+  <h3>Added after this month</h3>
+  <p class="note" style="margin:0 0 6px">These devices were not monitored in {{.Month.Format "January 2006"}}, so they have no page here.</p>
+  <table>
+    <tr><th>Device</th><th>Address</th><th>Added</th></tr>
+    {{range .Later}}<tr><td>{{.Name}}</td><td>{{.Host}}</td><td>{{$v.Day .Added}}</td></tr>{{end}}
+  </table>
   {{end}}
   {{if gt (len .Devices) 1}}<div class="foot"><span>{{.Brand}} monthly report</span><span>Made {{.Made.Format "2 January 2006 15:04"}}</span></div>
 </section>{{end}}
@@ -435,6 +465,7 @@ td.group { font-weight: 600; background: var(--band); padding-left: 8px; }
 {{if gt (len $v.Devices) 1}}<section class="sheet" id="device-{{$i}}">{{end}}
   {{if gt (len $v.Devices) 1}}<p class="lead">{{$v.Month.Format "January 2006"}}</p>{{else}}<p style="margin-top:26px"></p>{{end}}
   <h2>{{$d.Name}}</h2>
+  {{if $d.Since}}<p class="note">Monitored since {{$v.When $d.Since}}. The figures cover the time from then.</p>{{end}}
   <dl class="facts">
     <div><dt>Address</dt><dd>{{$d.Device.Host}}</dd></div>
     <div><dt>Make and model</dt><dd>{{first $d.Device.Vendor}}{{if $d.Device.Hardware}}, {{$d.Device.Hardware}}{{end}}</dd></div>

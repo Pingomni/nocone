@@ -74,6 +74,31 @@ func TestMonthlyReportPage(t *testing.T) {
 	if html := page.String(); strings.Count(html, `<section class="sheet"`) != 1 || strings.Count(html, "</section>") != 1 || strings.Contains(html, "average availability") {
 		t.Error("one device should be one sheet with no summary")
 	}
+	// Devices added after the month are listed, not given a page; one added during it says since when.
+	later := build("old-one", "mid-month")
+	since := month.Add(26 * 24 * time.Hour)
+	later.Devices[1].Since = &since
+	later.Devices[1].finish(later)
+	later.Later = []monthlyLater{{Name: "brand-new", Host: "192.0.2.9", Added: month.AddDate(0, 1, 2)}}
+	page.Reset()
+	if err := renderMonthly(&page, later); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Added after this month", "brand-new", "3 December 2026", "Monitored since 27 Nov 00:00", "since 27 November"} {
+		if !strings.Contains(page.String(), want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	// 0.8% of the four days it was watched, not of the month.
+	if got := later.Devices[1].Downtime; got < 40*time.Minute || got > 50*time.Minute {
+		t.Errorf("downtime of a device added on the 27th: %v", got)
+	}
+	// Load given only as processor readings fills the processor figures, and names sort as people count.
+	md := &monthlyDevice{Readings: []monthlyReading{{Group: "Processor", Name: "CPU 10", Unit: "%", Avg: f(10), Max: f(40)}, {Group: "Processor", Name: "CPU 2", Unit: "%", Avg: f(20), Max: f(90)}, {Group: "Memory", Name: "Memory", Unit: "%", Avg: f(70), Max: f(99)}}}
+	md.finish(later)
+	if md.CPUAvg == nil || *md.CPUAvg != 15 || *md.CPUMax != 90 || md.Readings[0].Name != "CPU 2" || md.Readings[1].Name != "CPU 10" {
+		t.Errorf("processor figures from readings: %v %v %v", md.CPUAvg, md.CPUMax, md.Readings)
+	}
 	// Downtime comes from availability when history has it, and from the outages when it doesn't.
 	rep := build("x")
 	if got := rep.Devices[0].Downtime; got < 5*time.Hour || got > 6*time.Hour {
@@ -111,7 +136,7 @@ func TestMonthlyReport(t *testing.T) {
 		return d.ID
 	}
 	fw := add("192.0.2.81", "monthly-fw")
-	add("192.0.2.82", "monthly-sw")
+	sw := add("192.0.2.82", "monthly-sw")
 	now := time.Now().UTC()
 	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	if now.Sub(start) < time.Hour {
@@ -135,6 +160,14 @@ func TestMonthlyReport(t *testing.T) {
 			if _, err := tx.Exec(ctx, `INSERT INTO device_events (tenant_id, device_id, severity, message, at) VALUES ($1, $2, 'warning', $3, $4)`, tenant, fw, e.message, now.Add(-e.ago)); err != nil {
 				return err
 			}
+		}
+		// The switch has been here for months. It came back from an SNMP failure this month, which is
+		// not an outage: it never stopped answering.
+		if _, err := tx.Exec(ctx, `UPDATE devices SET created_at = now() - interval '100 days' WHERE id = $1`, sw); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO device_events (tenant_id, device_id, severity, message, at) VALUES ($1, $2, 'good', 'Device is back up', $3)`, tenant, sw, now.Add(-40*time.Minute)); err != nil {
+			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO problems (tenant_id, device_id, key, kind, severity, state, title, first_seen, last_seen, opened_at) VALUES ($1, $2, 'monthly-test', 'test', 'serious', 'open', 'Fan is failing', $3, $3, $3)`, tenant, fw, now.Add(-15*time.Minute))
 		return err
@@ -198,7 +231,7 @@ func TestMonthlyReport(t *testing.T) {
 		t.Errorf("the page should be allowed nothing but its own styles: %s", csp)
 	}
 	for _, want := range []string{"monthly-fw", "192.0.2.81", "month in progress", "10 min", "1 outages, 1 restarts", "Configuration changed", "Device restarted", "Fan is failing", "Power supply 2",
-		"Inlet temperature", "wan0", "Uplink", "1 ports, 0 up now", "4.0 ms", "Port events"} {
+		"Inlet temperature", "wan0", "Uplink", "1 ports, 0 up now", "4.0 ms", "Port events", "Monitored since"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the report lacks %q", want)
 		}
@@ -220,8 +253,16 @@ func TestMonthlyReport(t *testing.T) {
 			t.Errorf("%s gave %d", bad, status)
 		}
 	}
-	if status, _, _ := get(""); status != http.StatusOK {
-		t.Errorf("last month by default gave %d", status)
+	// Last month by default: the switch was here, the firewall was added since.
+	status, _, page = get("device=" + sw)
+	if status != http.StatusOK || strings.Contains(page, "<td>Went down</td>") || strings.Contains(page, "Came back") {
+		t.Errorf("last month for the switch gave %d, or an outage it never had", status)
+	}
+	if status, _, page = get("month=" + month + "&device=" + sw); status != http.StatusOK || !strings.Contains(page, "The device did not stop answering this month") {
+		t.Errorf("coming back from an SNMP failure was counted as an outage: %d", status)
+	}
+	if status, _, page := get("device=" + fw); status != http.StatusBadRequest || !strings.Contains(page, "was added on") {
+		t.Errorf("a device added since last month: %d %s", status, page)
 	}
 
 	// On a schedule it goes out as a page attached to the mail, early on the first of the month.

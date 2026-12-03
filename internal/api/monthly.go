@@ -82,6 +82,9 @@ type monthlyEvent struct {
 type monthlyDevice struct {
 	Device device.Device
 	Name   string
+	// Since is when the device was added, when that was during the month: the figures cover the
+	// time from then on.
+	Since *time.Time
 
 	Availability *float64 // percent
 	Downtime     time.Duration
@@ -123,8 +126,15 @@ type monthlyReport struct {
 	Made       time.Time
 	Days       []time.Time
 	Devices    []*monthlyDevice
+	// Later are the devices added after the month ended, which it has nothing to say about.
+	Later []monthlyLater
 	// NoMetrics means graph history couldn't be read, so the figures that come from it are missing.
 	NoMetrics bool
+}
+
+type monthlyLater struct {
+	Name, Host string
+	Added      time.Time
 }
 
 // monthlyScope is what a report covers.
@@ -189,13 +199,27 @@ func (s *Server) buildMonthly(ctx context.Context, user auth.User, scope monthly
 		return strings.ToLower(deviceLabel(devices[i])) < strings.ToLower(deviceLabel(devices[j]))
 	})
 	byID := map[string]*monthlyDevice{}
-	ids := make([]string, len(devices))
-	for i, d := range devices {
+	ids := make([]string, 0, len(devices))
+	for _, d := range devices {
+		if !d.CreatedAt.Before(rep.End) {
+			rep.Later = append(rep.Later, monthlyLater{Name: deviceLabel(d), Host: d.Host, Added: d.CreatedAt})
+			continue
+		}
 		md := &monthlyDevice{Device: d, Name: deviceLabel(d), EventCounts: map[string]int{},
 			DayUp: make([]*float64, len(rep.Days)), DayCPU: make([]*float64, len(rep.Days)), DayBytes: make([]*float64, len(rep.Days))}
+		if d.CreatedAt.After(rep.Start) {
+			added := d.CreatedAt
+			md.Since = &added
+		}
 		rep.Devices = append(rep.Devices, md)
 		byID[d.ID] = md
-		ids[i] = d.ID
+		ids = append(ids, d.ID)
+	}
+	if len(rep.Devices) == 0 {
+		if len(rep.Later) == 1 {
+			return nil, auth.FormError(fmt.Sprintf("%s was added on %s, so there is nothing to report for %s.", rep.Later[0].Name, rep.Later[0].Added.In(zone).Format("2 January 2006"), month.Format("January 2006")))
+		}
+		return nil, auth.FormError(fmt.Sprintf("These devices were added after %s, so there is nothing to report for it.", month.Format("January 2006")))
 	}
 	if !whole {
 		selector = fmt.Sprintf(`tenant="%s",device=~"%s"`, user.TenantID, strings.Join(ids, "|"))
@@ -380,6 +404,29 @@ func (s *Server) monthlyRecords(ctx context.Context, tenantID string, rep *month
 		return err
 	}
 
+	// A device that comes back first thing in the month was down when it began only if going down
+	// was the last thing recorded before: coming back is also recorded when SNMP alone returns.
+	wasDown := map[string]bool{}
+	err = db.InTenant(ctx, s.dbPool(), tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT DISTINCT ON (device_id) device_id::text, message FROM device_events
+			WHERE at < $1 AND message IN ('Device stopped responding', 'Device is back up') ORDER BY device_id, at DESC`, rep.Start)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, message string
+			if err := rows.Scan(&id, &message); err != nil {
+				return err
+			}
+			wasDown[id] = message == "Device stopped responding"
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return err
+	}
 	for id, events := range downs {
 		md := byID[id]
 		var open *time.Time
@@ -391,7 +438,7 @@ func (s *Server) monthlyRecords(ctx context.Context, tenantID string, rep *month
 			case !e.down && open != nil:
 				md.Outages = append(md.Outages, monthlyOutage{Start: *open, End: e.at})
 				open = nil
-			case !e.down && i == 0:
+			case !e.down && i == 0 && wasDown[id]:
 				// It was already down when the month began.
 				md.Outages = append(md.Outages, monthlyOutage{Start: rep.Start, End: e.at})
 			}
@@ -603,8 +650,27 @@ func (s *Server) monthlyMetrics(ctx context.Context, tenantID, selector string, 
 
 // finish orders and trims a device's lists, and works its downtime out.
 func (md *monthlyDevice) finish(rep *monthlyReport) {
+	// A device that gives its load only as processor readings has it worked out from those.
+	if md.CPUAvg == nil {
+		sum, n, high := 0.0, 0, 0.0
+		for _, r := range md.Readings {
+			if r.Group == "Processor" && r.Unit == "%" && r.Avg != nil && r.Max != nil {
+				sum += *r.Avg
+				n++
+				high = math.Max(high, *r.Max)
+			}
+		}
+		if n > 0 {
+			mean := sum / float64(n)
+			md.CPUAvg, md.CPUMax = &mean, &high
+		}
+	}
+	watched := rep.End.Sub(rep.Start)
+	if md.Since != nil {
+		watched = rep.End.Sub(*md.Since)
+	}
 	if md.Availability != nil {
-		md.Downtime = time.Duration((1 - *md.Availability/100) * float64(rep.End.Sub(rep.Start))).Round(time.Minute)
+		md.Downtime = time.Duration((1 - *md.Availability/100) * float64(watched)).Round(time.Minute)
 	} else {
 		for _, o := range md.Outages {
 			md.Downtime += o.End.Sub(o.Start)
@@ -615,13 +681,41 @@ func (md *monthlyDevice) finish(rep *monthlyReport) {
 		md.PortsHidden = len(md.Ports) - monthlyMaxPorts
 		md.Ports = md.Ports[:monthlyMaxPorts]
 	}
-	sort.SliceStable(md.Readings, func(i, j int) bool { return readingOrder[md.Readings[i].Group] < readingOrder[md.Readings[j].Group] })
+	sort.SliceStable(md.Readings, func(i, j int) bool {
+		a, b := md.Readings[i], md.Readings[j]
+		if a.Group != b.Group {
+			return readingOrder[a.Group] < readingOrder[b.Group]
+		}
+		return naturalKey(a.Name) < naturalKey(b.Name)
+	})
 	if len(md.Readings) > monthlyMaxReadings {
 		md.ReadingsHidden = len(md.Readings) - monthlyMaxReadings
 		md.Readings = md.Readings[:monthlyMaxReadings]
 	}
 	md.AlertsHidden = md.AlertCount - len(md.Alerts)
 	md.ProblemsHidden = md.ProblemCount - len(md.Problems)
+}
+
+// naturalKey orders names with numbers in them the way people count: "CPU 2" before "CPU 10".
+func naturalKey(name string) string {
+	var b strings.Builder
+	digits := ""
+	flush := func() {
+		if digits != "" {
+			b.WriteString(strings.Repeat("0", max(0, 8-len(digits))) + digits)
+			digits = ""
+		}
+	}
+	for _, r := range strings.ToLower(name) {
+		if r >= '0' && r <= '9' {
+			digits += string(r)
+			continue
+		}
+		flush()
+		b.WriteRune(r)
+	}
+	flush()
+	return b.String()
 }
 
 // monthlyFile is the report as a file, with the name to give it.
