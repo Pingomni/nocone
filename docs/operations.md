@@ -178,6 +178,8 @@ Finding versions takes several seconds, longer than snmpd should keep a poll wai
 
 Reports opens on Summary: devices monitored and answering now, average availability, problems found and alerts raised by severity, configuration changes, the five least available devices, the ten worst problems, and ports forecast to pass 70% use within 30 days. "Print or save as PDF" lays it out for paper. As CSV it has three columns: Section, What, Value.
 
+The monthly report (Reports, then "Monthly, per device") is one document for a calendar month with a page for each device: availability and every outage, response time, processor load, health readings, ports and traffic, alerts, problems and changes. Open it for all devices, a group or one device; it prints with a device to a page, so "Save as PDF" in the browser's print dialog keeps it. On a schedule it is sent early on the first day of each month, for the month that just ended, as an HTML file.
+
 Any report can be sent on a schedule (daily, weekly or monthly) to an email or Telegram channel. Email gets the CSV attached. Telegram gets a message, the summary itself for the summary report, followed by the CSV as a file.
 
 ## System health and support

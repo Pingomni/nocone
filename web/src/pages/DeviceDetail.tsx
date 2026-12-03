@@ -1,4 +1,5 @@
 import { Menu } from '../components/Shell'
+import { monthlyReportLink, reportMonths } from '../lib/monthly'
 import { vlanColumns } from '../device/vlanMembers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -235,6 +236,7 @@ export function DeviceDetail({ canWrite, canPoll, canMaintain, canAck, isAdmin, 
         </div>
         <div className="device-actions">
           {!role && portList.length > 0 && <span className="device-rate" aria-label={`Now ${bits(inTotal)} in and ${bits(outTotal)} out`}><i className="in" />{bits(inTotal)}<i className="out" />{bits(outTotal)}</span>}
+          <a className="btn" href={monthlyReportLink(reportMonths()[1].value, `device:${id}`)} target="_blank" rel="noreferrer" title="Last month for this device: availability, outages, load, health, traffic, alerts and changes">Monthly report</a>
           {canPoll && <button className="btn" disabled={poll.isPending || !!polling} aria-busy={!!polling} onClick={() => poll.mutate()}>{polling ? <><LoaderCircle size={14} className="spin" aria-hidden="true" /> Polling…</> : 'Poll now'}</button>}
           {canWrite && <Link className="btn" to={`/devices/${id}/edit`}>Edit</Link>}
           <Menu align="right" label="Actions">

@@ -58,6 +58,7 @@ func (s *Server) deviceRoutes(r chi.Router) {
 	r.Get("/reports/summary", s.handleReport("summary"))
 	r.Get("/reports/availability", s.handleReport("availability"))
 	r.Get("/reports/downtime", s.handleDowntimeCalendar)
+	r.Get("/reports/monthly", s.handleMonthlyReport)
 	r.Get("/reports/capacity", s.handleReport("capacity"))
 	r.Get("/reports/billing", s.handleReport("billing"))
 	s.customReportRoutes(r)

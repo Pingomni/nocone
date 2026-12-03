@@ -42,6 +42,16 @@ func nextRun(from time.Time, frequency string) time.Time {
 	return from.AddDate(0, 0, 1)
 }
 
+// firstRun is when a new schedule is first sent. The monthly report waits for the month to end, and
+// goes out early on the first day of the next one.
+func firstRun(from time.Time, report, frequency string) time.Time {
+	if report == "monthly" {
+		from = from.UTC()
+		return time.Date(from.Year(), from.Month()+1, 1, 6, 0, 0, 0, time.UTC)
+	}
+	return nextRun(from, frequency)
+}
+
 func (s *Server) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 	out := []ReportSchedule{}
 	err := db.InTenant(r.Context(), s.dbPool(), userFrom(r.Context()).TenantID, func(tx pgx.Tx) error {
@@ -94,6 +104,9 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	switch req.Report {
 	case "summary", "availability", "capacity", "billing":
 		req.CustomReportID = ""
+	case "monthly":
+		// It covers a calendar month, so it goes out once a month, just after the month ends.
+		req.CustomReportID, req.Frequency, req.Days = "", "monthly", 31
 	case "custom":
 		// The saved report must be this tenant's.
 		if !uuidPattern.MatchString(req.CustomReportID) {
@@ -115,7 +128,7 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	err := db.InTenant(r.Context(), s.dbPool(), user.TenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(r.Context(), `INSERT INTO report_schedules (tenant_id, report, days, frequency, channel_id, next_run_at, custom_report_id) VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::uuid)`,
-			user.TenantID, req.Report, req.Days, req.Frequency, req.ChannelID, nextRun(time.Now(), req.Frequency), req.CustomReportID); err != nil {
+			user.TenantID, req.Report, req.Days, req.Frequency, req.ChannelID, firstRun(time.Now(), req.Report, req.Frequency), req.CustomReportID); err != nil {
 			return err
 		}
 		return auth.Audit(r.Context(), tx, user.TenantID, user.ID, user.Username, "report_schedule.create", req.Report, clientOf(r).IP, map[string]any{"frequency": req.Frequency, "days": req.Days})
@@ -220,6 +233,19 @@ func truncateMessage(s string) string {
 }
 
 func (s *Server) sendScheduled(ctx context.Context, d dueSchedule, now time.Time) error {
+	if d.Report == "monthly" {
+		month, err := parseMonth("", time.UTC, now)
+		if err != nil {
+			return err
+		}
+		name, content, rep, err := s.monthlyFile(ctx, auth.User{TenantID: d.tenantID}, monthlyScope{}, month, now)
+		if err != nil {
+			return err
+		}
+		subject := fmt.Sprintf("%s monthly report, %s", branding.Name(), month.Format("January 2006"))
+		body := fmt.Sprintf("The monthly report for %s is attached, with a page for each of %d devices.\nOpen the file in a browser. To keep it as a PDF, print it from there and choose \"Save as PDF\".\n", month.Format("January 2006"), len(rep.Devices))
+		return s.alerts.SendReport(ctx, d.tenantID, d.ChannelID, subject, body, name, content)
+	}
 	name := d.Report
 	var table reportTable
 	var err error

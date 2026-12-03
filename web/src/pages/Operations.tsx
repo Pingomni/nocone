@@ -2,6 +2,7 @@ import { BellRing, History, Pencil, Plus, Radio, Terminal } from 'lucide-react'
 import { CustomReportView, ReportBuilder, useCustomReports, type CustomReport } from '../components/ReportBuilder'
 import { LogViewer } from '../components/LogViewer'
 import { DowntimeChart } from '../components/DowntimeChart'
+import { MonthlyReport } from '../components/MonthlyReport'
 import { TopTalkers } from '../components/TopTalkers'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -150,8 +151,10 @@ function SummaryView({ rows, days }: { rows: string[][]; days: string }) {
   )
 }
 
+type ReportKind = keyof typeof REPORTS | 'custom' | 'monthly'
+
 // Sends a report on a schedule, by email or to Telegram. Administrators only, since channels are.
-function ReportSchedules({ kind, days, custom }: { kind: keyof typeof REPORTS | 'custom'; days: string; custom?: CustomReport }) {
+function ReportSchedules({ kind, days, custom }: { kind: ReportKind; days: string; custom?: CustomReport }) {
   const queryClient = useQueryClient()
   const schedules = useQuery({ queryKey: ['report-schedules'], queryFn: () => api.get<ReportSchedule[]>('/report-schedules') })
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<Channel[]>('/channels') })
@@ -167,7 +170,7 @@ function ReportSchedules({ kind, days, custom }: { kind: keyof typeof REPORTS | 
   })
   const remove = useMutation({ mutationFn: (s: ReportSchedule) => api.delete(`/report-schedules/${s.id}`), onSuccess: refresh, onError: e => setError(e.message) })
   return (
-    <Card className="print-hide" title="Send on a schedule" note={kind === 'summary' ? 'Telegram gets the summary as a message with the CSV file after it; email gets it as the message with the file attached.' : 'Sent as a CSV file to an email or Telegram channel.'}>
+    <Card className="print-hide" title="Send on a schedule" note={kind === 'monthly' ? 'Sent early on the first day of each month, for the month that just ended, as one file with a page for each device. Open the file in a browser; print it from there to keep a PDF.' : kind === 'summary' ? 'Telegram gets the summary as a message with the CSV file after it; email gets it as the message with the file attached.' : 'Sent as a CSV file to an email or Telegram channel.'}>
       {error && <div className="flash" role="alert">{error}</div>}
       {channels.data && email.length === 0 && <p className="dim">Add an email or Telegram channel under Alerts first.</p>}
       {!!schedules.data?.length && (
@@ -175,9 +178,9 @@ function ReportSchedules({ kind, days, custom }: { kind: keyof typeof REPORTS | 
           <thead><tr><th>Report</th><th>How often</th><th className="num">Period</th><th className="num">Next</th><th>Last result</th><th /></tr></thead>
           <tbody>{schedules.data.map(s => (
             <tr key={s.id}>
-              <td>{s.report === 'custom' ? s.custom_name : REPORTS[s.report as keyof typeof REPORTS]?.label ?? s.report}</td>
+              <td>{s.report === 'custom' ? s.custom_name : s.report === 'monthly' ? 'Monthly device report' : REPORTS[s.report as keyof typeof REPORTS]?.label ?? s.report}</td>
               <td>{s.frequency}</td>
-              <td className="num">{s.days} days</td>
+              <td className="num">{s.report === 'monthly' ? 'last month' : `${s.days} days`}</td>
               <td className="num nw">{new Date(s.next_run_at).toLocaleDateString()}</td>
               <td>{s.last_error ? <Status kind="critical">{s.last_error}</Status> : s.last_run_at ? <Status kind="good">Sent</Status> : <span className="dim">Not yet sent</span>}</td>
               <td className="table-actions"><button className="btn small" onClick={() => remove.mutate(s)}>Stop</button></td>
@@ -187,9 +190,9 @@ function ReportSchedules({ kind, days, custom }: { kind: keyof typeof REPORTS | 
       )}
       {email.length > 0 && (
         <form className="row" style={{ marginTop: 12 }} onSubmit={e => { e.preventDefault(); add.mutate() }}>
-          <label className="field">How often<select className="input" value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
+          {kind !== 'monthly' && <label className="field">How often<select className="input" value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>}
           <label className="field">Send to<select className="input" value={channel} onChange={e => setChannel(e.target.value)}>{email.map(c => <option key={c.id} value={c.id}>{c.name} ({c.kind === 'telegram' ? 'Telegram' : 'email'})</option>)}</select></label>
-          <div className="form-actions"><button className="btn" disabled={add.isPending}>Schedule {kind === 'custom' ? custom?.name : REPORTS[kind].label.toLowerCase()}</button></div>
+          <div className="form-actions"><button className="btn" disabled={add.isPending}>{kind === 'monthly' ? 'Send it every month' : <>Schedule {kind === 'custom' ? custom?.name : REPORTS[kind].label.toLowerCase()}</>}</button></div>
         </form>
       )}
     </Card>
@@ -198,30 +201,33 @@ function ReportSchedules({ kind, days, custom }: { kind: keyof typeof REPORTS | 
 
 export function Reports({ canSchedule, canBuild, canGroups }: { canSchedule: boolean; canBuild: boolean; canGroups: boolean }) {
   usePageTitle('Reports')
-  const [kind, setKind] = useState<keyof typeof REPORTS | 'custom'>('summary')
+  const [kind, setKind] = useState<ReportKind>('summary')
+  const table = kind !== 'custom' && kind !== 'monthly'
   const [days, setDays] = useState('30')
   const custom = useCustomReports()
   const [chosen, setChosen] = useState('')
   const [building, setBuilding] = useState<CustomReport | 'new' | null>(null)
   const selected = custom.data?.reports.find(r => r.id === chosen) ?? custom.data?.reports[0]
-  const report = useQuery({ queryKey: ['report', kind, days], queryFn: () => api.get<{ columns: string[]; rows: string[][] }>(`/reports/${kind}?days=${days}`), enabled: kind !== 'custom' })
-  const csv = kind === 'custom' ? (selected ? `/api/v1/reports/custom/${selected.id}?days=${days}&format=csv` : '') : `/api/v1/reports/${kind}?days=${days}&format=csv`
+  const report = useQuery({ queryKey: ['report', kind, days], queryFn: () => api.get<{ columns: string[]; rows: string[][] }>(`/reports/${kind}?days=${days}`), enabled: table })
+  const csv = kind === 'monthly' ? '' : kind === 'custom' ? (selected ? `/api/v1/reports/custom/${selected.id}?days=${days}&format=csv` : '') : `/api/v1/reports/${kind}?days=${days}&format=csv`
   return (
     <>
       <div className="head">
-        <h1>Reports<span className="sub">{kind === 'custom' ? 'Reports put together from a menu of columns, for every device, a group or a chosen few.' : REPORTS[kind].note}</span></h1>
-        <select className="btn" aria-label={kind === 'capacity' ? 'Days ahead' : 'Period'} value={days} onChange={e => setDays(e.target.value)}>
+        <h1>Reports<span className="sub">{kind === 'monthly' ? 'A document for one month with a page for each device: availability, outages, load, health, traffic, alerts and changes.' : kind === 'custom' ? 'Reports put together from a menu of columns, for every device, a group or a chosen few.' : REPORTS[kind].note}</span></h1>
+        {kind !== 'monthly' && <select className="btn" aria-label={kind === 'capacity' ? 'Days ahead' : 'Period'} value={days} onChange={e => setDays(e.target.value)}>
           {[7, 30, 90, 365].map(d => <option key={d} value={d}>{kind === 'capacity' ? `${d} days ahead` : `Last ${d} days`}</option>)}
-        </select>
+        </select>}
         <Link className="btn" to="/reports/downtime">Downtime calendar</Link>
         {csv && <a className="btn" href={csv}>Download CSV</a>}
-        <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>
+        {kind !== 'monthly' && <button className="btn" onClick={() => window.print()}>Print or save as PDF</button>}
       </div>
       <section className="card">
         <div className="subtabs" role="group" aria-label="Report">
           {Object.entries(REPORTS).map(([k, r]) => <button key={k} aria-pressed={k === kind} onClick={() => setKind(k as keyof typeof REPORTS)}>{r.label}</button>)}
+          <button aria-pressed={kind === 'monthly'} onClick={() => setKind('monthly')}>Monthly, per device</button>
           <button aria-pressed={kind === 'custom'} onClick={() => setKind('custom')}>Your reports</button>
         </div>
+        {kind === 'monthly' && <MonthlyReport canGroups={canGroups} />}
         {kind === 'custom' && custom.data && (
           <>
             <div className="custom-reports-bar print-hide">
@@ -240,12 +246,12 @@ export function Reports({ canSchedule, canBuild, canGroups }: { canSchedule: boo
             {selected && <><p className="summary-when">{selected.name}, the last {days} days</p><CustomReportView report={selected} days={days} /></>}
           </>
         )}
-        {kind !== 'custom' && report.isPending && <p role="status">Building the report…</p>}
-        {kind !== 'custom' && report.isError && <div className="notice" role="alert">{report.error.message}</div>}
-        {kind !== 'custom' && report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
+        {table && report.isPending && <p role="status">Building the report…</p>}
+        {table && report.isError && <div className="notice" role="alert">{report.error.message}</div>}
+        {table && report.data?.rows.length === 0 && <p className="dim">Not enough history yet.</p>}
         {kind === 'summary' && !!report.data?.rows.length && <SummaryView rows={report.data.rows} days={days} />}
         {kind === 'availability' && !!report.data?.rows.length && <DowntimeChart rows={report.data.rows} days={Number(days)} />}
-        {kind !== 'summary' && kind !== 'custom' && !!report.data?.rows.length && (
+        {kind !== 'summary' && table && !!report.data?.rows.length && (
           <div className="tbl"><table>
             <thead><tr>{report.data.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
             <tbody>{report.data.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={/^-?[0-9.]+$/.test(cell) ? 'num' : ''}>{cell}</td>)}</tr>)}</tbody>

@@ -320,7 +320,15 @@ func (c *Client) DeleteTenant(ctx context.Context, tenantID string) error {
 
 // QueryVector runs an instant query and returns each result's value keyed by one of its labels.
 func (c *Client) QueryVector(ctx context.Context, query, label string) (map[string]float64, error) {
+	return c.QueryVectorAt(ctx, query, label, time.Time{})
+}
+
+// QueryVectorAt is QueryVector as it stood at a moment in the past. A zero time means now.
+func (c *Client) QueryVectorAt(ctx context.Context, query, label string, at time.Time) (map[string]float64, error) {
 	form := url.Values{"query": {query}, "latency_offset": {"1s"}}
+	if !at.IsZero() {
+		form.Set("time", strconv.FormatInt(at.Unix(), 10))
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/query", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err

@@ -403,12 +403,16 @@ func SendReport(ctx context.Context, cfg ChannelConfig, subject, body, filename 
 	}
 	lines.WriteString(encoded)
 	const boundary = "nocone-report-boundary"
+	kind := "text/csv"
+	if strings.HasSuffix(filename, ".html") {
+		kind = "text/html"
+	}
 	msg := "From: " + cfg.From + "\r\nTo: " + strings.Join(recipients, ", ") +
 		"\r\nSubject: " + mime.QEncoding.Encode("utf-8", sanitizeHeader(subject)) +
 		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n" +
 		"--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + strings.ReplaceAll(body, "\n", "\r\n") + "\r\n" +
-		"--" + boundary + "\r\nContent-Type: text/csv; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n" +
+		"--" + boundary + "\r\nContent-Type: " + kind + "; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n" +
 		"Content-Disposition: attachment; filename=\"" + sanitizeHeader(filename) + "\"\r\n\r\n" + lines.String() + "\r\n--" + boundary + "--\r\n"
 	return deliverMail(ctx, net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(port)), auth, cfg.From, recipients, msg)
 }
