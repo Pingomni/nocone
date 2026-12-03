@@ -326,7 +326,9 @@ func (v monthlyView) OutageLength(o monthlyOutage) string {
 	return monthlyDuration(o.End.Sub(o.Start))
 }
 
-func (v monthlyView) Strip(md *monthlyDevice) template.HTML { return availabilityStrip(v.monthlyReport, md) }
+func (v monthlyView) Strip(md *monthlyDevice) template.HTML {
+	return availabilityStrip(v.monthlyReport, md)
+}
 
 func (v monthlyView) CPUChart(md *monthlyDevice) template.HTML {
 	return dayChart(v.monthlyReport, md.DayCPU, 100, false, func(x float64) string { return fmt.Sprintf("%.0f%%", x) }, "Highest processor load")
@@ -388,7 +390,8 @@ h3 { font-size: 13px; font-weight: 600; margin: 26px 0 8px; padding-bottom: 5px;
 p { margin: 0; }
 a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--rule); }
 .lead { color: var(--soft); margin-top: 6px; }
-.brand { font-weight: 600; color: var(--mark); margin-bottom: 28px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--mark); margin-bottom: 28px; }
+.brand img, .brand svg { height: 34px; width: auto; max-width: 180px; flex: none; object-fit: contain; }
 .figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 22px 0 4px; border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
 .figure { padding: 10px 12px 11px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
 .figure b { display: block; font-size: 19px; font-weight: 600; line-height: 1.25; }
@@ -432,7 +435,7 @@ td.group { font-weight: 600; background: var(--band); padding-left: 8px; }
 <body>
 {{$v := .}}
 <section class="sheet">
-  <p class="brand">{{.Brand}}</p>
+  <p class="brand">{{if .Logo}}<img src="{{.Logo}}" alt="">{{else}}<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="30" cy="32" r="19" fill="none" stroke="#1D2530" stroke-opacity=".35" stroke-width="5"/><path d="M4 33H17L23 22L31 44L37 33H48" fill="none" stroke="#1D2530" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="54" cy="33" r="5" fill="#0D9488"/></svg>{{end}}<span>{{.Brand}}</span></p>
   <h1>Monthly report, {{.Month.Format "January 2006"}}</h1>
   <p class="lead">{{.Period}}. Times are in {{.Zone}}.</p>
   {{if .NoMetrics}}<p class="note">Graph history could not be read when this report was made, so availability, load and traffic figures are missing.</p>{{end}}

@@ -81,8 +81,16 @@ export function applyBrand(next: Brand) {
     style?.remove()
   }
   if (brand.custom || brand.has_logo) {
-    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-    if (icon && brand.has_logo) icon.href = logoUrl()
+    // A new element, not a new address on the old one: some browsers keep the first icon otherwise.
+    if (brand.has_logo) {
+      for (const rel of ['icon', 'apple-touch-icon']) {
+        document.querySelectorAll(`link[rel="${rel}"]`).forEach(el => el.remove())
+        const link = document.createElement('link')
+        link.rel = rel
+        link.href = logoUrl()
+        document.head.appendChild(link)
+      }
+    }
     if (document.title === DEFAULT_BRAND.name) document.title = brand.name
   }
 }

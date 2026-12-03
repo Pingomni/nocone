@@ -55,6 +55,18 @@ func TestMonthlyReportPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := page.String()
+	if !strings.Contains(html, `<p class="brand"><svg`) || strings.Contains(html, "<img") {
+		t.Error("a report without an uploaded logo should carry the product's mark")
+	}
+	withLogo := build("core-fw")
+	withLogo.Logo = "data:image/png;base64,iVBORw0KGgo="
+	var branded bytes.Buffer
+	if err := renderMonthly(&branded, withLogo); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(branded.String(), `<img src="data:image/png;base64,iVBORw0KGgo=" alt="">`) || strings.Contains(branded.String(), `<p class="brand"><svg`) {
+		t.Error("an uploaded logo should replace the mark in the report")
+	}
 	for _, want := range []string{"Monthly report, November 2026", "core-fw", "99.200%", "3 h 0 min", "still down", "Ethernet1/1", "&lt;b&gt;uplink&lt;/b&gt;", "Power supply 2", "35 site-to-site tunnels, 1 down now",
 		"Inlet", "39 more alerts are not listed", "Configuration changed", `class="day serious"`, `class="day none"`, `class="line"`, `class="bar"`, "Port events", "&lt;script&gt;alert(1)&lt;/script&gt;", `href="#device-1"`} {
 		if !strings.Contains(html, want) {

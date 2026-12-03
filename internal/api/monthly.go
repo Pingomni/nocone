@@ -3,8 +3,10 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"math"
 	"net/http"
@@ -118,7 +120,10 @@ type monthlyDevice struct {
 }
 
 type monthlyReport struct {
-	Brand      string
+	Brand string
+	// Logo is the installation's own logo as a data address, since the page stands alone. Empty
+	// shows the product's mark.
+	Logo       template.URL
 	Month      time.Time
 	Start, End time.Time // End is the month's end, or now for the month in progress
 	Partial    bool
@@ -163,6 +168,14 @@ func (s *Server) buildMonthly(ctx context.Context, user auth.User, scope monthly
 	rep := &monthlyReport{Brand: branding.Name(), Month: month, Start: month, End: month.AddDate(0, 1, 0), Zone: zone, Made: now.In(zone)}
 	if rep.End.After(now) {
 		rep.End, rep.Partial = now, true
+	}
+	if branding.Current().HasLogo {
+		// A report without its logo is still the report, so a failed read is only logged.
+		if data, kind, err := branding.Logo(ctx, s.dbPool()); err != nil {
+			slog.Warn("read logo for report", "error", err)
+		} else if len(data) > 0 && kind != "" {
+			rep.Logo = template.URL("data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data))
+		}
 	}
 	for d := month; d.Before(month.AddDate(0, 1, 0)); d = d.AddDate(0, 0, 1) {
 		rep.Days = append(rep.Days, d)

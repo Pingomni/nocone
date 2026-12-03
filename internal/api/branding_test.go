@@ -125,3 +125,19 @@ func TestInstallationBranding(t *testing.T) {
 		t.Fatalf("after reset: %+v", now)
 	}
 }
+
+func TestBrandPage(t *testing.T) {
+	page := []byte(`<title>NOCOne</title><link rel="manifest" href="/manifest.webmanifest" /><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" /><link rel="icon" href="data:image/svg+xml,%3Csvg%3E" />`)
+	if got := string(brandPage(page, branding.Brand{Name: branding.DefaultName})); got != string(page) {
+		t.Errorf("the default brand changed the page: %s", got)
+	}
+	got := string(brandPage(page, branding.Brand{Name: "A & B", Custom: true, HasLogo: true, Version: 7}))
+	for _, want := range []string{"<title>A &amp; B</title>", `<link rel="icon" href="/api/v1/branding/logo?v=7" />`, `<link rel="apple-touch-icon" href="/api/v1/branding/logo?v=7" />`, `<link rel="manifest" href="/manifest.webmanifest" />`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("page lacks %s: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "data:image/svg") {
+		t.Error("the product's icon is still in the page")
+	}
+}

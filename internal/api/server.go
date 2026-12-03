@@ -2,10 +2,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/Pingomni/nocone/internal/netguard"
+	"html"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -14,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -489,9 +493,39 @@ func (s *Server) uiHandler() http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFileFS(w, r, s.ui, "index.html")
+		s.servePage(w, r)
 	})
+}
+
+var (
+	pageIcon  = regexp.MustCompile(`<link rel="(icon|apple-touch-icon)"[^>]*>`)
+	pageTitle = regexp.MustCompile(`<title>[^<]*</title>`)
+)
+
+// brandPage puts the installation's own name and logo into the app's page, so the browser's tab
+// shows them from the first byte. Left to the script, some browsers keep the icon they saw first.
+func brandPage(page []byte, b branding.Brand) []byte {
+	if b.Custom {
+		page = pageTitle.ReplaceAllLiteral(page, []byte("<title>"+html.EscapeString(b.Name)+"</title>"))
+	}
+	if b.HasLogo {
+		logo := fmt.Sprintf("/api/v1/branding/logo?v=%d", b.Version)
+		page = pageIcon.ReplaceAll(page, []byte(`<link rel="$1" href="`+logo+`" />`))
+	}
+	return page
+}
+
+// servePage sends the app's page, which is never stored: it names the scripts of this version.
+func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
+	page, err := fs.ReadFile(s.ui, "index.html")
+	if err != nil {
+		http.ServeFileFS(w, r, s.ui, "index.html")
+		return
+	}
+	page = brandPage(page, branding.Current())
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(page))
 }
 
 // writeManifest describes the app to a browser that installs it, under the installation's own name.
